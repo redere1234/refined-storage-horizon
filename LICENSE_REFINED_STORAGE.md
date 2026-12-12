@@ -16,7 +16,7 @@ Refined Storage se distribuye con licencia MIT:
 Copyright © 2015 - 2025 Refined Mods. El texto completo de la licencia está en
 más abajo en este mismo archivo.
 
-Ayudantes de Isla no está afiliado a Refined Mods.
+Refined Storage Horizon no está afiliado a Refined Mods.
 
 ---
 

@@ -14,13 +14,13 @@ Controlador con su propia energía (cualquier mod de energía lo carga; se puede
 cargo horizon-mod build --wasm
 ```
 
-Hecho para Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` (Nightly 2026-12-06), API 0.2.
+Hecho para Horizon `f1bb66f353cf67f2aa4665293fc75c8d91186fc7` (Nightly 2026-11-22), API 0.2.
 
 ## Cambios
 
 ### 2.1.0
 - Nuevo nombre: Refined Storage Horizon. Id del mod `refined_storage_horizon` (antes `ayudantes_isla`): los mundos con la versión anterior pierden los bloques del mod.
-- Actualizado al SDK 11cd443.
+- Para Horizon Nightly 2026-11-22 (f1bb66f).
 
 ### 2.0.0
 - Solo Refined Storage 2: quitados los ayudantes de isla y lo que no es de RS 2.
