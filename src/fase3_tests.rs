@@ -52,7 +52,7 @@ fn grid_sizes() {
     use crate::almacen::{rows_for, size_name};
     let k = crate::almacen::kind_of_block("refined_storage_horizon:panel_almacen_1");
     assert_eq!([rows_for(k, 0), rows_for(k, 1), rows_for(k, 2), rows_for(k, 3)], [3, 5, 7, 9]);
-    assert_eq!(size_name(3), "estirar");
+    assert_eq!(size_name(3), "stretch");
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn fluid_helpers() {
     assert_eq!(fluid_of_bucket("minecraft:milk_bucket"), None);
     assert_eq!(fluid_amount(250), "250mB");
     assert_eq!(fluid_amount(3000), "3B");
-    assert_eq!(fluid_name("minecraft:water"), "Agua");
+    assert_eq!(fluid_name("minecraft:water"), "Water");
     assert_eq!(fluid_name("create:honey"), "Honey");
 }
 
@@ -90,7 +90,7 @@ fn permissions() {
     // A fallback with nothing.
     assert!(!decide(&[CardView::Fallback(0)], "bb", rs2::PERM_OPEN));
     assert_eq!(rs2::PERMS.iter().fold(0, |a, b| a | b), rs2::PERM_ALL);
-    assert_eq!(rs2::perm_name(4), ("Construir", "Build"));
+    assert_eq!(rs2::perm_name(4), "Build");
 }
 
 #[test]
@@ -140,6 +140,6 @@ fn transmitter_states() {
     assert_eq!(rs2::transmitter_state(true, false, true, false), rs2::TX_INACTIVE);
     assert_eq!(rs2::transmitter_state(true, false, true, true), rs2::TX_TRANSMITTING);
     assert_eq!(rs2::distance([0, 0, 0], [3, 4, 0]), 5);
-    assert_eq!(rs2::transmitter_status(rs2::TX_TRANSMITTING, 12, false).0, "Transmitiendo: 12 bloque(s)");
-    assert_eq!(rs2::transmitter_status(rs2::TX_MISSING_CARD, 0, true).0, "Missing Network Card");
+    assert_eq!(rs2::transmitter_status(rs2::TX_TRANSMITTING, 12).0, "Transmitting: 12 block(s)");
+    assert_eq!(rs2::transmitter_status(rs2::TX_MISSING_CARD, 0).0, "Missing Network Card");
 }

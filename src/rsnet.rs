@@ -469,7 +469,7 @@ pub fn network_of(host: &dyn Host, level: LevelRef, key: &Key, time: i64) -> Arc
 /// has energy (a Controlador creativo always has).
 pub fn problem(net: &Net, time: i64) -> Option<&'static str> {
     if net.shape.controllers.is_empty() {
-        return Some("Sin Controlador");
+        return Some(trs!("rsh.no_controller"));
     }
     if !net.shape.creative.is_empty() {
         return None;
@@ -477,7 +477,7 @@ pub fn problem(net: &Net, time: i64) -> Option<&'static str> {
     if net.shape.controllers.iter().any(|c| crate::autocraft::controller_powered(&net.dim, *c, time)) {
         None
     } else {
-        Some("Controlador sin energía")
+        Some(trs!("rsh.controller_has_no_energy"))
     }
 }
 

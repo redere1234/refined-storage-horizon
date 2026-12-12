@@ -653,7 +653,7 @@ fn serve_key_open(req: KeyOpenRequest, cx: &mut dyn IPayloadContext) -> Result<(
         }
         return Ok(());
     }
-    let _ = player.action_bar(host, Text::literal("No llevas un Panel inalámbrico"));
+    let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.you_re_not_carrying_a_wireless_grid")));
     Ok(())
 }
 
@@ -2007,7 +2007,7 @@ impl BlockEntityPart for Drive {
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        storage_screen_draw(host, &mut *event.draw, event.origin, event.data, "Unidad de Disco", true);
+        storage_screen_draw(host, &mut *event.draw, event.origin, event.data, tr!("rsh.disk_drive"), true);
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -2033,14 +2033,14 @@ impl BlockEntityPart for Drive {
             let g = |i: usize| d.get(i).copied().unwrap_or(0);
             let used = join15(g(DD_USED_HI), g(DD_USED_LO));
             let cap = join15(g(DD_CAP_HI), g(DD_CAP_LO));
-            event.lines.push("Unidad de Disco".into());
-            event.lines.push(format!("§7Ítems: {used} / {cap}"));
-            event.lines.push(format!("§7Tipos: {} (máx. {DISK_MAX_TYPES} por disco)", g(DD_TYPES)));
-            event.lines.push("§8Las Rejillas en su radio (o en".into());
-            event.lines.push("§8el radio de un Controlador) guardan".into());
-            event.lines.push("§8y sacan ítems de estos discos.".into());
+            event.lines.push(tr!("rsh.disk_drive").into());
+            event.lines.push(tr!("rsh.items", used, cap));
+            event.lines.push(tr!("rsh.types_max_per_disk", g(DD_TYPES), DISK_MAX_TYPES));
+            event.lines.push(tr!("rsh.grids_in_its_radius_or_in").into());
+            event.lines.push(tr!("rsh.a_controller_s_radius_store").into());
+            event.lines.push(tr!("rsh.and_take_items_from_these_disks").into());
         } else if inside(DRIVE_SLOTS_RECT, at) {
-            event.lines.push("§7Discos de almacenamiento 1k / 4k / 16k / 64k".into());
+            event.lines.push(tr!("rsh.1k_4k_16k_64k_storage_disks").into());
         }
     })();
         crate::almacen::compact_tip(_host, &mut event.lines, start);
@@ -2083,14 +2083,14 @@ pub(crate) fn storage_screen_draw(_host: &dyn ClientHost, draw: &mut dyn DrawCon
             draw.fill([o[0] + 60.0, o[1] + 53.0, 36.0, 72.0], 0xFFC6_C6C6);
         }
         crate::rscfg::store_draw(_host, draw, o, d, DD_RS);
-        let n_disks = if disks_shown { format!("{disks}/{DRIVE_SLOTS} discos · ") } else { String::new() };
-        text_fit(draw, &format!("{n_disks}{} tipos", g(DD_TYPES)), [o[0] + 8.0, o[1] + 43.0], 110.0, 0xFF40_4040, false);
+        let n_disks = if disks_shown { tr!("rsh.disks", disks, DRIVE_SLOTS) } else { String::new() };
+        text_fit(draw, &tr!("rsh.types", n_disks, g(DD_TYPES)), [o[0] + 8.0, o[1] + 43.0], 110.0, 0xFF40_4040, false);
         let tx = o[0] + DRIVE_INFO[0];
-        draw.text("Uso", [tx, o[1] + 55.0], 0xFF40_4040, false);
+        draw.text(tr!("rsh.usage"), [tx, o[1] + 55.0], 0xFF40_4040, false);
         draw.text(&format!("{}%", (frac * 100.0).round() as u32), [tx, o[1] + 66.0], 0xFF40_4040, false);
         text_fit(draw, &short_count(used), [tx, o[1] + 82.0], 48.0, 0xFF40_4040, false);
         text_fit(draw, &format!("/{}", short_count(cap)), [tx, o[1] + 93.0], 48.0, 0xFF70_7070, false);
-        draw.text("Inventario", [o[0] + 7.0, o[1] + DRIVE_INV_Y - 12.0], 0xFF40_4040, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 7.0, o[1] + DRIVE_INV_Y - 12.0], 0xFF40_4040, false);
 }
 
 
@@ -2176,7 +2176,7 @@ pub fn compact_lines(added: Vec<String>, shift: bool, titled: bool) -> Vec<Strin
     let dropped = total > kept.len();
     out.extend(kept);
     if dropped {
-        out.push("§8[Shift] más".into());
+        out.push(tr!("rsh.shift_more").into());
     }
     out
 }
@@ -2220,7 +2220,7 @@ impl BlockPart for Panel {
             let net = crate::rsnet::network(&*host, level, &dim, click.pos, time);
             if !net.shape.security.is_empty() && !crate::rs2::allowed(host, level, &net, click.player) {
                 if let Some(p) = host.player(click.player) {
-                    say(host, p, "§cEl Gestor de seguridad no te deja usar esta red");
+                    say(host, p, trs!("rsh.the_security_manager_doesn_t_let_you_use"));
                 }
                 return Some(InteractionResult::Consume);
             }
@@ -2247,7 +2247,7 @@ impl BlockPart for Panel {
 }
 
 fn say(host: &mut dyn ServerHost, player: PlayerRef, line: &str) {
-    let _ = player.action_bar(host, Text::literal(line));
+    let _ = player.action_bar(host, crate::lang::text_of(&line));
 }
 
 #[mod_api::horizon_part]
@@ -2378,9 +2378,9 @@ impl BlockEntityPart for Panel {
                         let po = (is_pattern_grid(&id) && proc_mode(&nbt)).then(|| proc_outputs(&*host, &nbt));
                         if encode(host, level, &mut event.entity.items, po) {
                             cost = ups.cost(COST_PLAYER);
-                            set_status(&key, "Patrón codificado".into());
+                            set_status(&key, trs!("rsh.pattern_encoded").into());
                         } else {
-                            set_status(&key, "Falta patrón en blanco o receta".into());
+                            set_status(&key, trs!("rsh.missing_blank_pattern_or_recipe").into());
                         }
                         crafted = true;
                     }
@@ -2441,7 +2441,7 @@ impl BlockEntityPart for Panel {
                     set_status(&key, msg);
                 }
             } else if crate::autocraft::has_jobs(&key) {
-                set_status(&key, "Fabricación en pausa: sin energía".into());
+                set_status(&key, trs!("rsh.crafting_paused_no_energy").into());
             }
         }
 
@@ -2854,10 +2854,10 @@ fn request_craft(
     qty: u64,
 ) -> String {
     if version_of(listing.iter().map(|l| l.key.as_str())) != version {
-        return "La lista cambió: vuelve a intentarlo".into();
+        return trs!("rsh.the_list_changed_try_again").into();
     }
     let Some(entry) = listing.get(index as usize).filter(|e| e.craft) else {
-        return "No hay patrón para ese ítem".into();
+        return trs!("rsh.no_pattern_for_that_item").into();
     };
     let net = crate::rsnet::network_of(&*host, level, key, time);
     let pats = crate::autocraft::net_patterns(&net, time);
@@ -2892,7 +2892,7 @@ fn preview_craft(host: &mut dyn ServerHost, level: LevelRef, key: &Key, sources:
     let tag = format!("{qty}|{ask}");
     if mode == 1 || mode == 3 {
         let msg = crate::autocraft::start_job(&*host, key, player, ask, qty, &stock, pats, depth, ups.has_priority(), mode == 3, time);
-        let ok = msg.starts_with("Fabricando");
+        let ok = crate::lang::key_of(&msg).as_deref() == Some("rsh.crafting_x_crafts");
         set_status(key, msg);
         if ok {
             return PreviewOut { tag, state: 4, qty, rows: Vec::new(), tree: Vec::new() };
@@ -3087,10 +3087,10 @@ pub fn rows_for(kind: Kind, size: u8) -> usize {
 
 pub fn size_name(size: u8) -> &'static str {
     match size {
-        0 => "pequeño",
-        2 => "grande",
-        3 => "estirar",
-        _ => "mediano",
+        0 => tr!("rsh.small"),
+        2 => tr!("rsh.large"),
+        3 => tr!("rsh.stretch"),
+        _ => tr!("rsh.medium"),
     }
 }
 
@@ -3502,29 +3502,29 @@ fn visible(s: &ClientState) -> Vec<usize> {
 
 pub fn sort_name(sort: u8) -> &'static str {
     match sort {
-        1 => "Nombre",
-        2 => "ID",
-        3 => "Última modificación",
-        _ => "Cantidad",
+        1 => tr!("rsh.name"),
+        2 => tr!("rsh.id"),
+        3 => tr!("rsh.last_modified"),
+        _ => tr!("rsh.quantity"),
     }
 }
 
 pub fn direction_name(sort: u8, reverse: bool) -> &'static str {
     match (sort, reverse) {
-        (0, false) => "de más a menos",
-        (0, true) => "de menos a más",
-        (3, false) => "lo más reciente primero",
-        (3, true) => "lo más antiguo primero",
-        (_, false) => "A → Z",
-        (_, true) => "Z → A",
+        (0, false) => tr!("rsh.most_to_least"),
+        (0, true) => tr!("rsh.least_to_most"),
+        (3, false) => tr!("rsh.newest_first"),
+        (3, true) => tr!("rsh.oldest_first"),
+        (_, false) => tr!("rsh.a_z"),
+        (_, true) => tr!("rsh.z_a"),
     }
 }
 
 /// 1.46.0: a fluid's name from its id (`minecraft:water` → «Agua»).
 pub fn fluid_name(id: &str) -> String {
     match id {
-        "minecraft:water" => "Agua".into(),
-        "minecraft:lava" => "Lava".into(),
+        "minecraft:water" => tr!("rsh.water").into(),
+        "minecraft:lava" => tr!("rsh.lava").into(),
         _ => {
             let p = id.rsplit(':').next().unwrap_or(id).replace('_', " ");
             let mut c = p.chars();
@@ -3571,7 +3571,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
             s.version = (r.version.0 & 0x7F) as u8;
             s.power = r.power;
             s.filter = r.filter;
-            s.status = r.status;
+            s.status = crate::lang::show(&r.status);
             s.received = true;
             let mut entries = Vec::with_capacity(r.items.len() + r.fluids.len());
             // 1.46.0: when each amount last changed, for RS 2's «Última modificación».
@@ -3914,9 +3914,9 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
         }
         // Title, RS's place (7, 7); shortened if it would reach the search field.
-        let mut title = if kind == Kind::Crafting && !plain { "Panel de patrones".to_string() } else if kind == Kind::Crafting { "Rejilla de Fabricación".to_string() } else if crate::rs2::is_portable(block) { "Rejilla portátil".to_string() } else { "Rejilla".to_string() };
+        let mut title = if kind == Kind::Crafting && !plain { tr!("rsh.pattern_grid").to_string() } else if kind == Kind::Crafting { tr!("rsh.crafting_grid").to_string() } else if crate::rs2::is_portable(block) { tr!("rsh.portable_grid").to_string() } else { tr!("rsh.grid").to_string() };
         if draw.text_width(&title) > l.search[0] - MX - 10.0 {
-            title = if kind == Kind::Crafting && !plain { "Patrones".into() } else if kind == Kind::Crafting { "Fabricación".into() } else { "Almacén".into() };
+            title = if kind == Kind::Crafting && !plain { tr!("rsh.patterns").into() } else if kind == Kind::Crafting { tr!("rsh.crafting").into() } else { tr!("rsh.storage").into() };
         }
         draw.text(&title, at(MX + 7.0, 7.0), 0xFF40_4040, false);
         // Search field: RS draws the text straight on the textured box.
@@ -4025,7 +4025,7 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
         }
         // 1.40.0: RS 2's «Inventario» label only (the autocrafting line is in the Monitor).
-        draw.text("Inventario", at(MX + 7.0, l.inv_label_y), 0xFF40_4040, false);
+        draw.text(tr!("rsh.inventory"), at(MX + 7.0, l.inv_label_y), 0xFF40_4040, false);
         // 1.22.0: no network/battery label here (RS's Grid has none); the grid greys out instead.
     });
 }
@@ -4200,37 +4200,37 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             }
             return match b {
                 Side::View => vec![
-                    format!("Tipo de vista: {}", ["Todo", "No autofabricable", "Autofabricable"][(s.view as usize).min(2)]),
-                    "§7Clic: cambiar".into(),
+                    tr!("rsh.view_type", [tr!("rsh.all"), tr!("rsh.not_autocraftable"), tr!("rsh.autocraftable")][(s.view as usize).min(2)]),
+                    tr!("rsh.click_change_2").into(),
                 ],
                 Side::Resource => vec![
-                    format!("Tipo de recurso: {}", ["Todo", "Ítem", "Fluido"][(s.rtype as usize).min(2)]),
-                    "§7Clic: cambiar".into(),
+                    tr!("rsh.resource_type", [tr!("rsh.all"), tr!("rsh.item"), tr!("rsh.fluid")][(s.rtype as usize).min(2)]),
+                    tr!("rsh.click_change_2").into(),
                 ],
-                Side::Sort => vec![format!("Tipo de orden: {}", sort_name(s.sort)), "§7Clic: cantidad → nombre → ID → última modificación".into()],
-                Side::Direction => vec![format!("Orden: {}", direction_name(s.sort, s.reverse)), "§7Clic: invertir".into()],
+                Side::Sort => vec![tr!("rsh.sorting_type", sort_name(s.sort)), tr!("rsh.click_quantity_name_id_last_modified").into()],
+                Side::Direction => vec![tr!("rsh.sorting_direction", direction_name(s.sort, s.reverse)), tr!("rsh.click_reverse").into()],
                 Side::SearchMode => vec![
-                    if s.autofocus { "Búsqueda: automática".into() } else { "Búsqueda: normal".into() },
-                    if s.autofocus { "§7Al abrir, ya puedes escribir.".into() } else { "§7Haz clic en la barra para escribir.".into() },
-                    "§8Clic: cambiar".into(),
+                    if s.autofocus { tr!("rsh.search_automatic").into() } else { tr!("rsh.search_normal").into() },
+                    if s.autofocus { tr!("rsh.you_can_type_as_soon_as_it_opens").into() } else { tr!("rsh.click_the_search_bar_to_type").into() },
+                    tr!("rsh.click_change").into(),
                 ],
                 Side::Size => vec![
-                    format!("Tamaño: {} ({} filas)", size_name(s.size), rows_for(kind, s.size)),
-                    "§7Clic: cambiar (el menú se reabre)".into(),
+                    tr!("rsh.size_rows", size_name(s.size), rows_for(kind, s.size)),
+                    tr!("rsh.click_change_the_menu_reopens").into(),
                 ],
                 Side::Import => vec![
-                    format!("Importar: {}", if flags & F_IMPORT != 0 { "sí" } else { "no" }),
-                    "§7Mete en el almacén lo que tienen los".into(),
-                    "§7inventarios pegados al panel (pasa el filtro).".into(),
+                    tr!("rsh.import", if flags & F_IMPORT != 0 { tr!("rsh.yes") } else { tr!("rsh.no") }),
+                    tr!("rsh.puts_into_storage_what_the_inventories").into(),
+                    tr!("rsh.next_to_the_grid_hold_if_it_passes_the_f").into(),
                 ],
                 Side::Export => vec![
-                    format!("Exportar: {}", if flags & F_EXPORT != 0 { "sí" } else { "no" }),
-                    "§7Mantiene una pila de cada ítem del filtro".into(),
-                    "§7en los inventarios pegados al panel.".into(),
+                    tr!("rsh.export", if flags & F_EXPORT != 0 { tr!("rsh.yes") } else { tr!("rsh.no") }),
+                    tr!("rsh.keeps_a_stack_of_each_filtered_item").into(),
+                    tr!("rsh.in_the_inventories_next_to_the_grid").into(),
                 ],
                 Side::FilterMode => vec![
-                    if flags & F_EXCEPT != 0 { "Filtro: lista negra".into() } else { "Filtro: lista blanca".into() },
-                    "§7Al importar: solo / todo menos la lista.".into(),
+                    if flags & F_EXCEPT != 0 { tr!("rsh.filter_blacklist").into() } else { tr!("rsh.filter_whitelist").into() },
+                    tr!("rsh.when_importing_only_all_but_the_list").into(),
                 ],
             };
         }
@@ -4238,76 +4238,76 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
         if false && inside(l.energy, at) {
             let power = flags & F_POWER != 0;
             return vec![
-                if power { "Con energía".into() } else { "§cSin energía".into() },
-                format!("§7Controlador: ~{}k FE", get(data, D_NET_K).max(0)),
-                format!("§7Gasta {}/s en reposo y {} por movimiento", get(data, D_IDLE), ups.cost(COST_PLAYER)),
-                format!("§7{} Unidades de Disco y {} bloques unidos por Cable", get(data, D_SOURCES), get(data, D_RADIUS)),
-                "§8La energía llega por el Cable desde".into(),
-                "§8el Controlador (uno por red).".into(),
+                if power { tr!("rsh.powered").into() } else { tr!("rsh.no_energy").into() },
+                tr!("rsh.controller_k_fe", get(data, D_NET_K).max(0)),
+                tr!("rsh.uses_s_idle_and_per_move", get(data, D_IDLE), ups.cost(COST_PLAYER)),
+                tr!("rsh.disk_drives_and_blocks_joined_by_cable", get(data, D_SOURCES), get(data, D_RADIUS)),
+                tr!("rsh.energy_comes_through_the_cable_from").into(),
+                tr!("rsh.the_controller_one_per_network").into(),
             ];
         }
         if inside(l.status, at) && !s.status.is_empty() {
-            return vec!["Autofabricación".into(), format!("§7{}", s.status)];
+            return vec![tr!("rsh.autocrafting").into(), format!("§7{}", s.status)];
         }
         if l.ups.iter().any(|p| inside(slot_rect(*p), at)) {
             return vec![
-                "Mejoras de alcance (4 huecos)".into(),
-                if ups.range == 255 { "§7Panel inalámbrico: alcance sin límite".into() } else { format!("§7Panel inalámbrico: +{} bloques", 16 * ups.range as u32) },
-                format!("§7{} Unidades de Disco · {} tipos · ~{}k ítems · {} patrones", get(data, D_SOURCES), get(data, D_TYPES), get(data, D_ITEMS_K), get(data, D_PATTERNS)),
+                tr!("rsh.range_upgrades_4_slots").into(),
+                if ups.range == 255 { tr!("rsh.wireless_grid_unlimited_range").into() } else { tr!("rsh.wireless_grid_blocks", 16 * ups.range as u32) },
+                tr!("rsh.disk_drives_types_k_items_patterns", get(data, D_SOURCES), get(data, D_TYPES), get(data, D_ITEMS_K), get(data, D_PATTERNS)),
             ];
         }
         let plain = plain_craft();
         let proc = !plain && get(data, D_FLAGS) & F_PROC != 0;
         if kind == Kind::Crafting && !plain && inside(l.mode, at) {
             return vec![
-                if proc { "Modo: procesado".into() } else { "Modo: fabricación".into() },
-                "§7Clic para cambiar.".into(),
+                if proc { tr!("rsh.mode_processing").into() } else { tr!("rsh.mode_crafting").into() },
+                tr!("rsh.click_to_change").into(),
             ];
         }
         if kind == Kind::Crafting && proc {
             let p = l.proc_out;
             if at[0] >= p[0] && at[0] < p[0] + 3.0 * CELL && at[1] >= p[1] && at[1] < p[1] + 3.0 * CELL {
-                return vec!["Salida".into(), "§7Clic con un ítem: lo que da la máquina.".into(), "§7Clic derecho: vaciar.".into()];
+                return vec![tr!("rsh.output").into(), tr!("rsh.click_with_an_item_what_the_machine_give").into(), tr!("rsh.right_click_clear_2").into()];
             }
         }
         if kind == Kind::Crafting && !plain {
             if inside(l.encode, at) {
-                return vec!["Codificar patrón".into()];
+                return vec![tr!("rsh.encode_pattern").into()];
             }
             if inside(slot_rect(l.blank), at) {
-                return vec!["Patrón en blanco".into()];
+                return vec![tr!("rsh.blank_pattern").into()];
             }
             if inside(slot_rect(l.encoded), at) {
-                return vec!["Patrón codificado".into(), "§7Ponlo en un Autofabricador.".into()];
+                return vec![tr!("rsh.encoded_pattern").into(), tr!("rsh.put_it_in_an_autocrafter").into()];
             }
         }
         if kind == Kind::Storage && inside(filter_rect(&l), at) {
             return vec![
-                "Red por cable".into(),
-                format!("§7{} Unidades de Disco y {} bloques unidos por Cable", get(data, D_SOURCES), get(data, D_RADIUS)),
-                "§7El almacén son solo los discos de las Unidades de Disco.".into(),
-                "§8Para cofres usa Importador, Exportador o Interfaz.".into(),
+                tr!("rsh.cable_network").into(),
+                tr!("rsh.disk_drives_and_blocks_joined_by_cable", get(data, D_SOURCES), get(data, D_RADIUS)),
+                tr!("rsh.storage_is_only_the_disks_in_the_disk_dr").into(),
+                tr!("rsh.for_chests_use_an_importer_exporter_or_i").into(),
             ];
         }
         if kind == Kind::Crafting {
             if inside(l.clear, at) {
-                return vec!["Vaciar la cuadrícula".into(), "§7Devuelve los ítems al almacén.".into()];
+                return vec![tr!("rsh.clear_the_grid").into(), tr!("rsh.returns_the_items_to_storage").into()];
             }
             if !proc && inside(l.output, at) {
                 let mut v = match &s.output {
                     Some((st, name)) => vec![format!("{name} ×{}", st.count())],
-                    None => vec!["Resultado".into(), "§7Pon una receta en la cuadrícula 3×3.".into()],
+                    None => vec![tr!("rsh.result").into(), tr!("rsh.put_a_recipe_in_the_3x3_grid").into()],
                 };
-                v.push("§8Clic: fabricar · Shift: el máximo".into());
-                v.push("§8Se rellena sola desde el almacén.".into());
+                v.push(tr!("rsh.click_craft_shift_as_many_as_possible").into());
+                v.push(tr!("rsh.it_refills_itself_from_storage").into());
                 return v;
             }
         }
         if inside(slot_rect(l.input), at) {
-            return vec!["Entrada".into(), "§7Lo que pongas aquí va al almacén.".into()];
+            return vec![tr!("rsh.input").into(), tr!("rsh.whatever_you_put_here_goes_into_storage").into()];
         }
         if inside(l.search, at) {
-            return vec!["Buscar por nombre; @mod por mod".into(), "§8Clic derecho: borrar".into()];
+            return vec![tr!("rsh.search_by_name_mod_by_mod").into(), tr!("rsh.right_click_clear").into()];
         }
         let Some(cell) = cell_at(&l, at) else { return Vec::new() };
         let vis = visible(s);
@@ -4316,18 +4316,18 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
         if e.fluid.is_some() {
             return vec![
                 e.name.clone(),
-                format!("§7{} mB en el almacén", crate::extras::thousands(e.count.min(u32::MAX as u64) as u32)),
-                "§8Cubo vacío: saca 1000 mB · Cubo lleno: lo mete".into(),
+                tr!("rsh.mb_in_storage", crate::extras::thousands(e.count.min(u32::MAX as u64) as u32)),
+                tr!("rsh.empty_bucket_takes_1000_mb_full_bucket_p").into(),
             ];
         }
-        let mut v = vec![e.name.clone(), format!("§7{} en el almacén", crate::extras::thousands(e.count.min(u32::MAX as u64) as u32))];
+        let mut v = vec![e.name.clone(), tr!("rsh.in_storage", crate::extras::thousands(e.count.min(u32::MAX as u64) as u32))];
         if e.count > 0 {
-            v.push("§8Izq: pila · Der: mitad · Shift: al inventario".into());
+            v.push(tr!("rsh.left_stack_right_half_shift_to_inventory").into());
         }
         if e.craft {
-            v.push("§aSe puede fabricar (patrón)".into());
-            let pre = if e.count == 0 { "" } else { "Ctrl + " };
-            v.push(format!("§8{pre}clic: 1 · {pre}der: 16 · {pre}Shift: 64"));
+            v.push(tr!("rsh.can_be_crafted_pattern").into());
+            let pre = if e.count == 0 { "" } else { tr!("rsh.ctrl") };
+            v.push(tr!("rsh.click_1_right_16_shift_64", pre));
         }
         v
     })
@@ -4444,7 +4444,7 @@ pub fn draw_dialog(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
         if !draw.sprite(DLG_TEX, [0.0, 0.0, DLG_W, DLG_H], [o[0], o[1], DLG_W, DLG_H], None) {
             machine_frame(draw, o, DLG_W, DLG_H, "");
         }
-        text_fit(draw, "Vista previa de la autofabricación", [o[0] + 7.0, o[1] + 7.0], DLG_W - 14.0, DARK_TEXT, false);
+        text_fit(draw, tr!("rsh.autocrafting_preview"), [o[0] + 7.0, o[1] + 7.0], DLG_W - 14.0, DARK_TEXT, false);
         // Amount: the field, its six buttons, the item and «Máx».
         if !draw.sprite(DLG_TEX, [DLG_FIELD[0], DLG_FIELD[1], DLG_FIELD[2], DLG_FIELD[3]], r(DLG_FIELD), None) {
             draw_inset(draw, r(DLG_FIELD), 0xFF8B_8B8B);
@@ -4456,16 +4456,16 @@ pub fn draw_dialog(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
             dlg_button(draw, r(b), &dlg_inc_label(n), true, inside(b, m));
         }
         draw.item_stack(&d.stack, [o[0] + DLG_SLOT[0] + 5.0, o[1] + DLG_SLOT[1] + 5.0], 16.0);
-        dlg_button(draw, r(DLG_MAXB), "Máx", true, inside(DLG_MAXB, m));
+        dlg_button(draw, r(DLG_MAXB), tr!("rsh.max"), true, inside(DLG_MAXB, m));
         // The request on the left: its name and how it stands.
         text_fit(draw, &d.name, [o[0] + 7.0, o[1] + 26.0], 64.0, DARK_TEXT, false);
         let fresh = d.tag == d.want();
         let (line, color) = match (fresh, d.state) {
-            (false, _) | (_, -1) => ("Calculando…", 0xFF60_6060),
-            (_, 0) => ("Listo para fabricar", 0xFF2E_7D32),
-            (_, 1) => ("Faltan recursos", 0xFFB0_2020),
-            (_, 2) => ("No hay patrón", 0xFFB0_2020),
-            _ => ("Pedido demasiado grande", 0xFFB0_2020),
+            (false, _) | (_, -1) => (tr!("rsh.calculating"), 0xFF60_6060),
+            (_, 0) => (tr!("rsh.ready_to_craft"), 0xFF2E_7D32),
+            (_, 1) => (tr!("rsh.missing_resources_2"), 0xFFB0_2020),
+            (_, 2) => (tr!("rsh.no_pattern"), 0xFFB0_2020),
+            _ => (tr!("rsh.request_too_large"), 0xFFB0_2020),
         };
         text_fit(draw, line, [o[0] + 7.0, o[1] + 52.0], 64.0, color, false);
         // The list: three resources a row, as RS 2's list view.
@@ -4476,7 +4476,7 @@ pub fn draw_dialog(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
         let ms = d.max_scroll();
         d.scroll = d.scroll.min(ms);
         let mut tip: Option<Vec<String>> = None;
-        dlg_button(draw, r(DLG_STYLE), if d.tree_view { "Vista: árbol" } else { "Vista: lista" }, true, inside(DLG_STYLE, m));
+        dlg_button(draw, r(DLG_STYLE), if d.tree_view { tr!("rsh.view_tree") } else { tr!("rsh.view_list") }, true, inside(DLG_STYLE, m));
         if d.tree_view {
             let x0 = o[0] + DLG_LIST[0] + 1.0;
             for vl in 0..DLG_TREE_LINES {
@@ -4488,15 +4488,15 @@ pub fn draw_dialog(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
                     draw.fill([x - 7.0, y - 3.0, 1.0, 12.0], 0xFF8B_8B8B);
                 }
                 let (bg, word, col) = match kind {
-                    2 => (0x60F0_4040, "Falta", 0xFFB0_2020),
-                    1 => (0x4040_80F0, "A fabricar", DARK_TEXT),
-                    _ => (0, "Disponible", 0xFF50_5050),
+                    2 => (0x60F0_4040, tr!("rsh.missing_2"), 0xFFB0_2020),
+                    1 => (0x4040_80F0, tr!("rsh.to_craft_2"), DARK_TEXT),
+                    _ => (0, tr!("rsh.available_2"), 0xFF50_5050),
                 };
                 if bg != 0 {
                     draw.fill([x - 1.0, y - 1.0, (x0 + 227.0 - x).max(20.0), 18.0], bg);
                 }
                 draw.item_stack(st, [x, y], 16.0);
-                let label = format!("{word}: {} × {name}", compact(*qty));
+                let label = tr!("rsh.x", word, compact(*qty), name);
                 text_fit(draw, &label, [x + 19.0, y + 4.0], (x0 + 225.0 - x - 19.0).max(10.0), col, false);
             }
         }
@@ -4518,13 +4518,13 @@ pub fn draw_dialog(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
                 }
                 let mut lines: Vec<(String, u32)> = Vec::new();
                 if *miss > 0 {
-                    lines.push((format!("Falta: {}", compact(*miss)), 0xFFB0_2020));
+                    lines.push((tr!("rsh.missing", compact(*miss)), 0xFFB0_2020));
                 }
                 if *avail > 0 {
-                    lines.push((format!("Disponible: {}", compact(*avail)), DARK_TEXT));
+                    lines.push((tr!("rsh.available", compact(*avail)), DARK_TEXT));
                 }
                 if *craft > 0 {
-                    lines.push((format!("A fabricar: {}", compact(*craft)), DARK_TEXT));
+                    lines.push((tr!("rsh.to_craft", compact(*craft)), DARK_TEXT));
                 }
                 let ty = y + 15.0 - lines.len() as f32 * 3.5;
                 for (i, (t, col)) in lines.iter().enumerate() {
@@ -4546,16 +4546,16 @@ pub fn draw_dialog(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
         if d.notify {
             draw.fill([o[0] + DLG_NOTIFY[0] + 2.0, o[1] + DLG_NOTIFY[1] + 2.0, 6.0, 6.0], 0xFFFF_FFFF);
         }
-        draw.text("Avisar", [o[0] + DLG_NOTIFY[0] + 13.0, o[1] + DLG_NOTIFY[1] + 1.0], DARK_TEXT, false);
-        dlg_button(draw, r(DLG_CANCEL), "Cancelar", true, inside(DLG_CANCEL, m));
+        draw.text(tr!("rsh.notify"), [o[0] + DLG_NOTIFY[0] + 13.0, o[1] + DLG_NOTIFY[1] + 1.0], DARK_TEXT, false);
+        dlg_button(draw, r(DLG_CANCEL), tr!("rsh.cancel"), true, inside(DLG_CANCEL, m));
         let can = fresh && d.state == 0;
-        dlg_button(draw, r(DLG_START), "Iniciar", can, can && inside(DLG_START, m));
+        dlg_button(draw, r(DLG_START), tr!("rsh.start"), can, can && inside(DLG_START, m));
         if inside(DLG_NOTIFY, m) || inside([DLG_NOTIFY[0], DLG_NOTIFY[1], 50.0, 10.0], m) {
-            tip = Some(vec!["Avisar".into(), "§7Te avisa cuando la autofabricación termina.".into()]);
+            tip = Some(vec![tr!("rsh.notify").into(), tr!("rsh.tells_you_when_the_autocrafting_finishes").into()]);
         } else if inside(DLG_MAXB, m) {
-            tip = Some(vec!["Máx".into(), "§7La mayor cantidad que se puede fabricar".into(), "§7con lo que hay en el almacén.".into()]);
+            tip = Some(vec![tr!("rsh.max").into(), tr!("rsh.the_largest_amount_that_can_be_crafted").into(), tr!("rsh.with_what_is_in_storage").into()]);
         } else if inside(DLG_START, m) && !can && fresh && d.state == 1 {
-            tip = Some(vec!["§cFaltan recursos".into()]);
+            tip = Some(vec![tr!("rsh.missing_resources").into()]);
         }
         if let Some(t) = tip {
             let w = t.iter().map(|l| draw.text_width(l.trim_start_matches("§7").trim_start_matches("§c"))).fold(0.0f32, f32::max) + 8.0;
@@ -4656,24 +4656,24 @@ pub fn on_scroll(screen: &ScreenView<'_>, amount: f64) -> bool {
 pub fn tooltip(id: &str) -> Vec<String> {
     if id == DRIVE_BLOCK {
         return vec![
-            "§7Guarda hasta 8 discos de almacenamiento.".into(),
-            "§7Los discos son el almacén de su red: los".into(),
-            "§7Rejillas unidas por Cable guardan".into(),
-            "§7y sacan ítems de ellos.".into(),
-            "§8Clic derecho: abrir".into(),
+            tr!("rsh.holds_up_to_8_storage_disks").into(),
+            tr!("rsh.the_disks_are_its_network_s_storage").into(),
+            tr!("rsh.grids_joined_by_cable_store").into(),
+            tr!("rsh.and_take_items_from_them").into(),
+            tr!("rsh.right_click_open").into(),
         ];
     }
     let Some(t) = tier_of(id) else { return Vec::new() };
     let mut v = vec![
-        "§7Muestra y gestiona los discos de su red".into(),
-        "§7(unida por Cable a un Controlador).".into(),
-        "§7Mejoras de alcance en sus 4 huecos:".into(),
-        "§7+16 bloques al Panel inalámbrico.".into(),
-        "§eEnergía: la del Controlador".into(),
+        tr!("rsh.shows_and_manages_the_disks_of_its_netwo").into(),
+        tr!("rsh.joined_by_cable_to_a_controller").into(),
+        tr!("rsh.range_upgrades_in_its_4_slots").into(),
+        tr!("rsh.16_blocks_for_the_wireless_grid").into(),
+        tr!("rsh.energy_from_the_controller").into(),
     ];
     if t > 1 {
-        v.push("§8Versión antigua: al romperlo da el Panel".into());
-        v.push("§8Rejilla y sus mejoras.".into());
+        v.push(tr!("rsh.old_version_breaking_it_gives_the").into());
+        v.push(tr!("rsh.grid_and_its_upgrades").into());
     }
     v
 }

@@ -232,9 +232,9 @@ impl BlockEntityPart for StorageBlock {
 fn storage_title(block: &str) -> String {
     let size = block.rsplit('_').next().unwrap_or("");
     if block.contains("fluido") {
-        format!("Bloque de fluidos {size}")
+        tr!("rsh.fluid_storage_block", size)
     } else {
-        format!("Bloque de almacén {size}")
+        tr!("rsh.storage_block", size)
     }
 }
 
@@ -480,8 +480,8 @@ impl BlockEntityPart for RelayEntity {
         let draw = &mut *event.draw;
         almacen::machine_frame(draw, o, 176.0, 167.0, "");
         let dark = 0xFF40_4040;
-        draw.text("Relay", [o[0] + 7.0, o[1] + 6.0], dark, false);
-        draw.text("Inventario", [o[0] + 8.0, o[1] + 73.0], dark, false);
+        draw.text(tr!("rsh.relay"), [o[0] + 7.0, o[1] + 6.0], dark, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 73.0], dark, false);
         almacen::player_slots(draw, [o[0], o[1]]);
         crate::rscfg::button(draw, o, relay_button_rect(0), crate::rscfg::IC_RS[rs.clamp(0, 2) as usize]);
         let through = pass & PASS_THROUGH != 0;
@@ -492,14 +492,14 @@ impl BlockEntityPart for RelayEntity {
             let yes = pass & RB_BITS[i] != 0;
             almacen::draw_side_button(draw, o, relay_button_rect(i + 1), 108 + 2 * i as u8 + (!yes) as u8, yes);
         }
-        let state = if on { ("Activo: une las dos redes", 0xFF2E_7D32) } else { ("Inactivo por redstone: separa la red", 0xFFB0_2020) };
+        let state = if on { (tr!("rsh.active_joins_the_two_networks"), 0xFF2E_7D32) } else { (tr!("rsh.inactive_by_redstone_splits_the_network"), 0xFFB0_2020) };
         almacen::text_fit(draw, state.0, [o[0] + 8.0, o[1] + 20.0], 160.0, state.1, false);
         let line = if through {
-            "Pasar todo: la red pasa tal cual".to_string()
+            tr!("rsh.pass_all_the_network_passes_as_is").to_string()
         } else {
-            let names = ["energía", "seguridad", "almacenamiento", "autofabricación"];
+            let names = [tr!("rsh.energy"), tr!("rsh.security_2"), tr!("rsh.storage_2"), tr!("rsh.autocrafting_2")];
             let on: Vec<&str> = (0..4).filter(|&i| pass & RB_BITS[i + 1] != 0).map(|i| names[i]).collect();
-            if on.is_empty() { "Solo une la red: no pasa nada más".into() } else { format!("Pasa: {}", on.join(", ")) }
+            if on.is_empty() { tr!("rsh.only_joins_the_network_nothing_else_pass").into() } else { tr!("rsh.passes", on.join(", ")) }
         };
         almacen::text_fit(draw, &line, [o[0] + 8.0, o[1] + 34.0], 160.0, dark, false);
     }
@@ -525,14 +525,14 @@ impl BlockEntityPart for RelayEntity {
             crate::rscfg::redstone_tip(rs)
         } else {
             let t = [
-                ("Pasar todo", "Pasa la red de entrada a la de salida tal cual. Desactívalo para elegir qué pasa."),
-                ("Pasar energía", "Pasa la energía de la red de entrada a la de salida."),
-                ("Pasar seguridad", "Pasa la seguridad de la red de entrada a la de salida."),
-                ("Pasar almacenamiento", "Pasa el almacenamiento de la red de entrada a la de salida."),
-                ("Pasar autofabricación", "Pasa los patrones de autofabricación de la red de entrada a la de salida."),
+                (tr!("rsh.pass_all"), tr!("rsh.passes_the_input_network_to_the_output_a")),
+                (tr!("rsh.pass_energy"), tr!("rsh.passes_energy_from_the_input_network_to")),
+                (tr!("rsh.pass_security"), tr!("rsh.passes_security_from_the_input_network_t")),
+                (tr!("rsh.pass_storage"), tr!("rsh.passes_storage_from_the_input_network_to")),
+                (tr!("rsh.pass_autocrafting"), tr!("rsh.passes_autocrafting_patterns_from_the_in")),
             ];
             match (0..5).find(|&i| almacen::inside_rect(relay_button_rect(i + 1), at)) {
-                Some(i) => vec![format!("{}: {}", t[i].0, if pass & RB_BITS[i] != 0 { "sí" } else { "no" }), format!("§7{}", t[i].1)],
+                Some(i) => vec![format!("{}: {}", t[i].0, if pass & RB_BITS[i] != 0 { tr!("rsh.yes") } else { tr!("rsh.no") }), format!("§7{}", t[i].1)],
                 None => return,
             }
         };

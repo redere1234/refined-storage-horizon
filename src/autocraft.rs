@@ -230,15 +230,15 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
     let id = crate::rsnet::canon(id);
     match id {
         PATTERN_BLANK => vec![
-            "§7Codifícalo en la Rejilla de Fabricación:".into(),
-            "§7receta en la cuadrícula 3×3 + «Codificar»".into(),
+            tr!("rsh.encode_it_in_the_crafting_grid").into(),
+            tr!("rsh.recipe_in_the_3x3_grid_encode").into(),
         ],
         PATTERN_ENCODED | PATTERN_PROCESSING if pattern_nbt(stack).is_some() => {
-            let Some((cells, out)) = pattern_nbt(stack) else { return vec!["§cPatrón vacío".into()] };
+            let Some((cells, out)) = pattern_nbt(stack) else { return vec![tr!("rsh.empty_pattern").into()] };
             let mut v = Vec::new();
             match host.item_from_snbt(&compound_snbt(&out)) {
-                Some(st) => v.push(format!("§aHace: {} ×{}", host.hover_name(&st), st.count())),
-                None => v.push("§cResultado desconocido".into()),
+                Some(st) => v.push(tr!("rsh.makes_x", host.hover_name(&st), st.count())),
+                None => v.push(tr!("rsh.unknown_result").into()),
             }
             let mut need: BTreeMap<String, u32> = BTreeMap::new();
             for c in cells.iter().filter(|c| !c.is_empty()) {
@@ -246,37 +246,37 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
                 *need.entry(name).or_default() += 1;
             }
             for (name, n) in need {
-                v.push(format!("§7· {n} × {name}"));
+                v.push(tr!("rsh.x_2", n, name));
             }
-            v.push("§8Ponlo en un Autofabricador.".into());
+            v.push(tr!("rsh.put_it_in_an_autocrafter_2").into());
             v
         }
         PATTERN_PROCESSING => vec![
-            "§7Patrón de procesado en blanco (máquinas).".into(),
-            "§7En la Rejilla de Fabricación: ponlo en la ranura del".into(),
-            "§7patrón, el mineral en la cuadrícula y «Codificar».".into(),
-            "§7Lo hace la máquina (horno, etc.) a la que".into(),
-            "§7mira el Autofabricador que lo tenga.".into(),
+            tr!("rsh.blank_processing_pattern_machines").into(),
+            tr!("rsh.in_the_crafting_grid_put_it_in_the_patte").into(),
+            tr!("rsh.slot_the_ore_in_the_grid_and_encode").into(),
+            tr!("rsh.the_machine_furnace_etc_that_the").into(),
+            tr!("rsh.autocrafter_holding_it_faces_does_the_wo").into(),
         ],
         MONITOR => vec![
-            "§7Muestra la cola de fabricación de las Rejillas".into(),
-            "§7de su red (unida por Cable).".into(),
-            "§7Clic derecho: abrir · «x» cancela un trabajo.".into(),
-            "§7Shift+clic derecho: cancelar todos.".into(),
+            tr!("rsh.shows_the_crafting_queue_of_the_grids").into(),
+            tr!("rsh.on_its_network_joined_by_cable").into(),
+            tr!("rsh.right_click_open_x_cancels_a_job").into(),
+            tr!("rsh.shift_right_click_cancel_all").into(),
         ],
         BLOCK => vec![
-            "§7Guarda hasta 9 patrones codificados.".into(),
-            "§7Las Rejillas de su red (Cable) le".into(),
-            "§7piden fabricaciones con los ítems de los discos.".into(),
-            format!("§eEnergía del Controlador: {IDLE_COST}/s, {COST_CRAFT} por fabricación"),
-            format!("§8Cola global: hasta {MAX_JOBS} trabajos, {MAX_CRAFTS} fabricaciones"),
+            tr!("rsh.holds_up_to_9_encoded_patterns").into(),
+            tr!("rsh.the_grids_on_its_network_cable_ask_it").into(),
+            tr!("rsh.for_crafts_using_the_items_in_the_disks").into(),
+            tr!("rsh.controller_energy_s_per_craft", IDLE_COST, COST_CRAFT),
+            tr!("rsh.global_queue_up_to_jobs_crafts", MAX_JOBS, MAX_CRAFTS),
         ],
         id if id.ends_with(":controlador_red") => vec![
-            "§7Núcleo de la red de almacén/fabricación.".into(),
-            format!("§7Guarda {} FE de cualquier mod de energía", crate::energia::CONTROLLER_CAPACITY),
-            "§7y la reparte por el Cable.".into(),
-            format!("§e{CONTROLLER_IDLE}/s más lo que gaste cada bloque"),
-            "§8Varios por red reparten el gasto.".into(),
+            tr!("rsh.core_of_the_storage_crafting_network").into(),
+            tr!("rsh.stores_fe_from_any_energy_mod", crate::energia::CONTROLLER_CAPACITY),
+            tr!("rsh.and_shares_it_through_the_cable").into(),
+            tr!("rsh.s_plus_what_each_block_uses", CONTROLLER_IDLE),
+            tr!("rsh.several_per_network_share_the_cost").into(),
         ],
         _ if almacen::disk_capacity(id) > 0 => {
             storage_disk_tooltip(stack, id)
@@ -289,10 +289,10 @@ fn storage_disk_tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
     let cap = almacen::disk_capacity(id);
     let (types, items) = almacen::disk_usage(stack);
     vec![
-        format!("§7Ítems: {items}/{cap}"),
-        format!("§7Tipos: {types}/{}", almacen::DISK_MAX_TYPES),
-        "§7Colócalo en una Unidad de Disco".into(),
-        "§8Es el único almacén de la red (1.16).".into(),
+        tr!("rsh.items_2", items, cap),
+        tr!("rsh.types_2", types, almacen::DISK_MAX_TYPES),
+        tr!("rsh.put_it_in_a_disk_drive").into(),
+        tr!("rsh.it_is_the_network_s_only_storage_1_16").into(),
     ]
 }
 
@@ -371,13 +371,13 @@ fn lock_reason(host: &mut dyn ServerHost, level: LevelRef, crafter: &Key) -> Opt
     let hkey: Key = (crafter.0.clone(), head);
     let lock = crafter_info(&hkey).or_else(|| crafter_info(crafter)).map_or(LOCK_NEVER, |i| i.lock);
     match lock {
-        LOCK_PULSE if with(&PULSE_LOCKED, |m| m.get(&hkey).copied().unwrap_or(false)) => Some("bloqueado hasta un pulso de redstone"),
+        LOCK_PULSE if with(&PULSE_LOCKED, |m| m.get(&hkey).copied().unwrap_or(false)) => Some(trs!("rsh.locked_until_a_redstone_pulse")),
         LOCK_EMPTY => {
             let (mpos, kind) = find_processing_machine(host, level, &crafter.0, head, 1)?;
-            (!machine_empty(host, level, mpos, kind)).then_some("bloqueado hasta que la máquina se vacíe")
+            (!machine_empty(host, level, mpos, kind)).then_some(trs!("rsh.locked_until_the_machine_is_empty"))
         }
-        LOCK_HIGH if !level.has_neighbor_signal(&*host, head) => Some("bloqueado hasta una señal alta"),
-        LOCK_LOW if level.has_neighbor_signal(&*host, head) => Some("bloqueado hasta una señal baja"),
+        LOCK_HIGH if !level.has_neighbor_signal(&*host, head) => Some(trs!("rsh.locked_until_a_high_signal")),
+        LOCK_LOW if level.has_neighbor_signal(&*host, head) => Some(trs!("rsh.locked_until_a_low_signal")),
         _ => None,
     }
 }
@@ -990,13 +990,21 @@ pub fn has_jobs(panel: &Key) -> bool {
     with(&JOBS, |m| m.get(panel).is_some_and(|q| !q.is_empty()))
 }
 
+/// 2.1.1: whether a step's error only waits (for power or the machine): the job stays first.
+fn waits(e: &str) -> bool {
+    matches!(
+        crate::lang::key_of(e).as_deref(),
+        Some("rsh.network_has_no_energy" | "rsh.waiting_for_machine" | "rsh.waiting_for_machine_2" | "rsh.waiting_for_machine_it_is_full")
+    )
+}
+
 /// «Fabricando X: 3/16 (+1 en cola)» for the running job.
 pub fn progress(panel: &Key) -> Option<String> {
     with(&JOBS, |m| {
         let q = m.get(panel)?;
         let j = q.front()?;
-        let more = if q.len() > 1 { format!(" (+{} en cola)", q.len() - 1) } else { String::new() };
-        Some(format!("Fabricando {}: {}/{}{}", j.label, j.done, j.total, more))
+        let more = if q.len() > 1 { trs!("rsh.queued_2", q.len() - 1) } else { String::new() };
+        Some(trs!("rsh.crafting_2", j.label, j.done, j.total, more))
     })
 }
 
@@ -1033,16 +1041,16 @@ pub fn start_job(
     now: i64,
 ) -> String {
     if with(&JOBS, |m| m.get(panel).map_or(0, VecDeque::len)) >= MAX_JOBS {
-        return format!("Cola de fabricación llena ({MAX_JOBS})");
+        return trs!("rsh.crafting_queue_full", MAX_JOBS);
     }
     let recipes: Vec<Recipe> = pats.iter().map(|(_, p)| Recipe { output: p.out_key.clone(), out_count: p.output.count().max(1) as u64, inputs: p.needs() }).collect();
     let label = name_of(host, &pats, target);
     match plan(target, qty, stock, &recipes, depth, MAX_CRAFTS) {
-        Err(PlanError::NoRecipe) => "No hay patrón para ese ítem".into(),
-        Err(PlanError::TooBig) => format!("Demasiadas fabricaciones (máx. {MAX_CRAFTS})"),
+        Err(PlanError::NoRecipe) => trs!("rsh.no_pattern_for_that_item").into(),
+        Err(PlanError::TooBig) => trs!("rsh.too_many_crafts_max", MAX_CRAFTS),
         Err(PlanError::Missing(miss)) => {
             let list: Vec<String> = miss.iter().take(4).map(|(k, n)| format!("{n} × {}", name_of(host, &pats, k))).collect();
-            format!("Faltan: {}", list.join(", "))
+            trs!("rsh.missing_3", list.join(", "))
         }
         Ok(steps) => {
             let total: u64 = steps.iter().map(|s| s.1).sum();
@@ -1069,7 +1077,7 @@ pub fn start_job(
                     q.push_back(job);
                 }
             });
-            format!("Fabricando {made} × {label} ({total} fabricaciones)")
+            trs!("rsh.crafting_x_crafts", made, label, total)
         }
     }
 }
@@ -1121,19 +1129,19 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
         }
         if time - step.wait_since >= PROCESS_TIMEOUT {
             step.waiting_at = None;
-            return Err(format!("la máquina no devolvió {}", short_id(&step.pattern.output.item().id(&*host))));
+            return Err(trs!("rsh.the_machine_did_not_return", short_id(&step.pattern.output.item().id(&*host))));
         }
-        return Err("Esperando máquina".into());
+        return Err(trs!("rsh.waiting_for_machine").into());
     }
 
     // 1.43.0: RS 2's lock modes keep the machine from being fed.
     if step.pattern.is_processing
         && let Some(why) = lock_reason(host, level, &step.crafter)
     {
-        return Err(format!("Esperando máquina ({why})"));
+        return Err(trs!("rsh.waiting_for_machine_2", why));
     }
     if !crate::rsnet::draw_at(host, level, &step.crafter, time, COST_CRAFT) {
-        return Err("Red sin energía".into());
+        return Err(trs!("rsh.network_has_no_energy").into());
     }
     // 1.42.2: a processing pattern puts the whole order (up to a stack) into the machine at
     // once, as RS 2 does; a crafting pattern still makes one at a time.
@@ -1166,7 +1174,7 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
             for st in taken.into_iter().flatten() {
                 store(host, level, sources, st, player);
             }
-            return Err(format!("Falta {} en el almacén", short_id(&p.item().id(&*host))));
+            return Err(trs!("rsh.missing_from_storage", short_id(&p.item().id(&*host))));
         }
     }
 
@@ -1180,7 +1188,7 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
             for st in taken.into_iter().flatten() {
                 store(host, level, sources, st, player);
             }
-            return Err("No hay horno ni máquina pegada al Autofabricador".into());
+            return Err(trs!("rsh.no_furnace_or_machine_next_to_the_autocr").into());
         };
         step.base = stored_count(host, level, sources, &step.pattern.out_key);
         // 1.42.2: how many of the `n` crafts the machine took (what it refused goes back).
@@ -1214,7 +1222,7 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
                 for st in leftovers {
                     store(host, level, sources, st, player);
                 }
-                return Err("Esperando máquina (está llena)".into());
+                return Err(trs!("rsh.waiting_for_machine_it_is_full").into());
             }
             for st in leftovers {
                 store(host, level, sources, st, player);
@@ -1239,7 +1247,7 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
                 store(host, level, sources, st, player);
             }
             if fed == 0 {
-                return Err("Esperando máquina (está llena)".into());
+                return Err(trs!("rsh.waiting_for_machine_it_is_full").into());
             }
         }
         step.batch = fed.max(1);
@@ -1251,7 +1259,7 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
                 m.insert(hkey, true);
             });
         }
-        return Err("Esperando máquina".into());
+        return Err(trs!("rsh.waiting_for_machine").into());
     }
 
     // --- Normal crafting pattern ---
@@ -1262,7 +1270,7 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
         for st in taken.into_iter().flatten() {
             store(host, level, sources, st, player);
         }
-        return Err("El patrón ya no coincide con ninguna receta".into());
+        return Err(trs!("rsh.the_pattern_no_longer_matches_any_recipe").into());
     };
     store(host, level, sources, m.output, player);
     for r in m.remainders.into_iter().flatten().filter(|r| r.count() > 0) {
@@ -1480,24 +1488,24 @@ pub fn run_jobs(host: &mut dyn ServerHost, level: LevelRef, panel: &Key, sources
                     job.steps.pop_front();
                 }
             }
-            Err(e) if e.contains("energía") || e.contains("Esperando") => {
+            Err(e) if waits(&e) => {
                 // Wait for power or machine: the job stays first in line.
-                msg = Some(format!("En pausa: {e}"));
+                msg = Some(trs!("rsh.paused", e));
                 break;
             }
             Err(e) => {
-                let m = format!("Cancelado: {} ({e})", job.label);
+                let m = trs!("rsh.cancelled_2", job.label, e);
                 return Some(m);
             }
         }
     }
     if job.steps.is_empty() {
-        let m = format!("Listo: {} ×{}", job.label, job.done);
+        let m = trs!("rsh.done_x", job.label, job.done);
         // 1.43.0: RS 2's «Avisar» on the request: a note to whoever asked.
         if job.notify
             && let Some(p) = host.player(job.player)
         {
-            let _ = p.action_bar(host, Text::literal(format!("§aAutofabricación terminada: {}", job.label)));
+            let _ = p.action_bar(host, crate::lang::text_of(&trs!("rsh.autocrafting_finished", job.label)));
         }
         return Some(m);
     }
@@ -1642,7 +1650,7 @@ impl BlockEntityPart for Autocrafter {
                 .and_then(|k| ItemStack::new(k, 1))
                 .map(|st| host.hover_name(&st))
                 .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| "Autofabricador".to_string())
+                .unwrap_or_else(|| tr!("rsh.autocrafter").to_string())
         };
         let draw = &mut *event.draw;
         // 1.43.0: RS 2's side buttons: lock mode, priority, visible to the manager.
@@ -1680,22 +1688,22 @@ impl BlockEntityPart for Autocrafter {
         }
         draw.fill([o[0] + AC_EDIT[0], o[1] + AC_EDIT[1], AC_EDIT[2], AC_EDIT[3]], 0xFF00_0000);
         draw.fill([o[0] + AC_EDIT[0] + 1.0, o[1] + AC_EDIT[1] + 1.0, AC_EDIT[2] - 2.0, AC_EDIT[3] - 2.0], 0xFF6F_6F6F);
-        let ew = draw.text_width("Editar");
-        draw.text("Editar", [o[0] + AC_EDIT[0] + (AC_EDIT[2] - ew) / 2.0, o[1] + AC_EDIT[1] + 2.0], 0xFFFF_FFFF, true);
+        let ew = draw.text_width(tr!("rsh.edit"));
+        draw.text(tr!("rsh.edit"), [o[0] + AC_EDIT[0] + (AC_EDIT[2] - ew) / 2.0, o[1] + AC_EDIT[1] + 2.0], 0xFFFF_FFFF, true);
         if get(1) == 0 {
-            draw.text("Sin energía", [o[0] + 100.0, o[1] + 41.0], 0xFFC0_3030, false);
+            draw.text(tr!("rsh.no_energy_2"), [o[0] + 100.0, o[1] + 41.0], 0xFFC0_3030, false);
         } else if get(27) != 0 {
-            draw.text("Bloqueado", [o[0] + 110.0, o[1] + 41.0], 0xFFC0_3030, false);
+            draw.text(tr!("rsh.locked"), [o[0] + 110.0, o[1] + 41.0], 0xFFC0_3030, false);
         }
         let chain = match get(28) {
-            1 => "En cadena",
-            2 => "Cabeza de cadena",
+            1 => tr!("rsh.chained"),
+            2 => tr!("rsh.chain_head"),
             _ => "",
         };
         if !chain.is_empty() {
             draw.text(chain, [o[0] + 8.0, o[1] + 41.0], 0xFF40_4040, false);
         }
-        draw.text("Inventario", [o[0] + 7.0, o[1] + 43.0 + CR_BAND], 0xFF40_4040, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 7.0, o[1] + 43.0 + CR_BAND], 0xFF40_4040, false);
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -1746,44 +1754,44 @@ impl BlockEntityPart for Autocrafter {
         let g = |i: usize| data.get(i).copied().unwrap_or(0);
         let at = event.at;
         if almacen::inside_rect(AC_LOCK, at) {
-            event.lines.push("Modo de bloqueo".into());
-            event.lines.push(format!("§7{}", LOCK_NAMES[g(24).clamp(0, 5) as usize]));
+            event.lines.push(tr!("rsh.lock_mode").into());
+            event.lines.push(format!("§7{}", lock_names()[g(24).clamp(0, 5) as usize]));
             if g(27) != 0 {
-                event.lines.push("§cEste autofabricador está bloqueado ahora.".into());
+                event.lines.push(tr!("rsh.this_autocrafter_is_locked_right_now").into());
             }
             return;
         }
         if almacen::inside_rect(AC_VISIBLE, at) {
-            event.lines.push("Visible en el Gestor de autofabricación".into());
-            event.lines.push(if g(26) != 0 { "§7Sí".into() } else { "§7No".into() });
-            event.lines.push("§8Si está activo, lo gestionas desde el Gestor.".into());
+            event.lines.push(tr!("rsh.visible_in_the_autocrafter_manager").into());
+            event.lines.push(if g(26) != 0 { tr!("rsh.yes_2").into() } else { tr!("rsh.no_2").into() });
+            event.lines.push(tr!("rsh.when_on_you_manage_it_from_the_manager").into());
             return;
         }
         if almacen::inside_rect(AC_PRIO, at) {
-            event.lines.push(format!("Prioridad: {}", g(25)));
-            event.lines.push("§7El de más prioridad se usa primero.".into());
-            event.lines.push("§8Clic: +1 · clic derecho: −1".into());
+            event.lines.push(tr!("rsh.priority", g(25)));
+            event.lines.push(tr!("rsh.the_one_with_the_highest_priority_is_use").into());
+            event.lines.push(tr!("rsh.click_1_right_click_1").into());
             return;
         }
         if almacen::inside_rect(AC_EDIT, at) {
-            event.lines.push("Editar nombre".into());
-            event.lines.push("§7Escribe y pulsa Intro (vacío: el de la máquina).".into());
+            event.lines.push(tr!("rsh.edit_name").into());
+            event.lines.push(tr!("rsh.type_and_press_enter_empty_the_machine_s").into());
             return;
         }
         if at[1] >= 36.0 && at[1] < 52.0 && at[0] < 100.0 && g(28) != 0 {
-            event.lines.push(if g(28) == 2 { "Cabeza de cadena".into() } else { "En cadena".into() });
-            event.lines.push(if g(28) == 2 { "§7Este autofabricador es la cabeza de la cadena.".into() } else { "§7Este autofabricador es parte de una cadena.".into() });
+            event.lines.push(if g(28) == 2 { tr!("rsh.chain_head").into() } else { tr!("rsh.chained").into() });
+            event.lines.push(if g(28) == 2 { tr!("rsh.this_autocrafter_is_the_head_of_the_chai").into() } else { tr!("rsh.this_autocrafter_is_part_of_a_chain").into() });
             return;
         }
         #[allow(clippy::redundant_closure_call)]
         (|| {
         if at[1] >= 19.0 && at[1] < 52.0 && at[0] < 170.0 {
-            event.lines.push("Patrones codificados (hasta 9)".into());
-            event.lines.push("§7Codifícalos en la Rejilla de Fabricación.".into());
-            event.lines.push("§7Las Rejillas con este bloque".into());
-            event.lines.push("§7en su radio muestran lo que hacen".into());
-            event.lines.push("§7y lo fabrican al hacer clic.".into());
-            event.lines.push(format!("§e{IDLE_COST}/s · {COST_CRAFT} por fabricación (por cable)"));
+            event.lines.push(tr!("rsh.encoded_patterns_up_to_9").into());
+            event.lines.push(tr!("rsh.encode_them_in_the_crafting_grid").into());
+            event.lines.push(tr!("rsh.grids_with_this_block").into());
+            event.lines.push(tr!("rsh.in_their_radius_show_what_they_make").into());
+            event.lines.push(tr!("rsh.and_craft_it_when_clicked").into());
+            event.lines.push(tr!("rsh.s_per_craft_by_cable", IDLE_COST, COST_CRAFT));
         }
     })();
         crate::almacen::compact_tip(_host, &mut event.lines, start);
@@ -1798,14 +1806,16 @@ const AC_LOCK: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
 const AC_VISIBLE: [f32; 4] = [-23.0, 27.0, 18.0, 18.0];
 const AC_PRIO: [f32; 4] = [-23.0, 49.0, 18.0, 18.0];
 const AC_EDIT: [f32; 4] = [136.0, 5.0, 34.0, 12.0];
-const LOCK_NAMES: [&str; 6] = [
-    "Nunca",
-    "Bloquear hasta recibir un pulso de redstone",
-    "Bloquear hasta que la máquina conectada esté vacía",
-    "Bloquear hasta recibir todos los resultados",
-    "Bloquear hasta una señal de redstone alta",
-    "Bloquear hasta una señal de redstone baja",
-];
+fn lock_names() -> [&'static str; 6] {
+    [
+    tr!("rsh.never"),
+    tr!("rsh.lock_until_a_redstone_pulse_is_received"),
+    tr!("rsh.lock_until_the_connected_machine_is_empt"),
+    tr!("rsh.lock_until_all_results_are_received"),
+    tr!("rsh.lock_until_a_high_redstone_signal"),
+    tr!("rsh.lock_until_a_low_redstone_signal"),
+    ]
+}
 
 // ------------------------------------------------------------------------ 1.15.0: jobs control (Monitor)
 
@@ -1813,13 +1823,13 @@ const LOCK_NAMES: [&str; 6] = [
 pub fn cancel_job(panel: &Key, index: usize) -> String {
     with(&JOBS, |m| {
         let Some(q) = m.get_mut(panel) else {
-            return "No hay trabajos en este panel".into();
+            return trs!("rsh.no_jobs_on_this_grid").into();
         };
         if index >= q.len() {
-            return format!("Índice inválido (0..{})", q.len().saturating_sub(1));
+            return trs!("rsh.invalid_index_0", q.len().saturating_sub(1));
         }
         let job = q.remove(index).expect("index checked");
-        format!("Cancelado: {} ({} / {})", job.label, job.done, job.total)
+        trs!("rsh.cancelled", job.label, job.done, job.total)
     })
 }
 
@@ -1827,11 +1837,11 @@ pub fn cancel_job(panel: &Key, index: usize) -> String {
 pub fn cancel_all(panel: &Key) -> String {
     with(&JOBS, |m| {
         let Some(q) = m.get_mut(panel) else {
-            return "No hay trabajos en este panel".into();
+            return trs!("rsh.no_jobs_on_this_grid").into();
         };
         let n = q.len();
         q.clear();
-        format!("Cancelados {n} trabajos")
+        trs!("rsh.cancelled_jobs", n)
     })
 }
 
@@ -2100,8 +2110,8 @@ impl BlockPart for Monitor {
             let now = level.game_time(&*host).unwrap_or(0);
             let (panels, _) = monitor_panels(&*host, level, &dim, pos, now);
             let n = cancel_rows(&job_rows(&dim, &panels));
-            let msg = if n == 0 { "§7No hay trabajos que cancelar".to_string() } else { format!("§cCancelados {n} trabajo(s)") };
-            let _ = player.action_bar(host, Text::literal(&msg));
+            let msg = if n == 0 { trs!("rsh.no_jobs_to_cancel").to_string() } else { trs!("rsh.cancelled_job_s_2", n) };
+            let _ = player.action_bar(host, crate::lang::text_of(&&msg));
             return Some(InteractionResult::Success);
         }
         with(&almacen::OPEN, |m| {
@@ -2242,11 +2252,11 @@ impl BlockEntityPart for Monitor {
         }
         let msg = if id == MB_CANCEL_ALL {
             let n = cancel_rows(&rows);
-            if n == 0 { "No hay trabajos".to_string() } else { format!("Cancelados {n} trabajo(s)") }
+            if n == 0 { trs!("rsh.no_jobs").to_string() } else { trs!("rsh.cancelled_job_s", n) }
         } else if id >= MB_CANCEL {
             match rows.get((id - MB_CANCEL) as usize) {
                 Some(row) => cancel_job(&row.panel, row.index),
-                None => "Ese trabajo ya terminó".into(),
+                None => trs!("rsh.that_job_has_already_finished").into(),
             }
         } else {
             return;
@@ -2310,8 +2320,8 @@ impl BlockEntityPart for Monitor {
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        almacen::machine_frame(draw, o, MON_W, MON_H, "Monitor de autofabricación");
-        let info = format!("{} trabajos", g(0));
+        almacen::machine_frame(draw, o, MON_W, MON_H, tr!("rsh.autocrafting_monitor"));
+        let info = tr!("rsh.jobs", g(0));
         let w = draw.text_width(&info);
         draw.text(&info, [o[0] + MON_W - 8.0 - w, o[1] + 6.0], 0xFF40_4040, false);
         let l = MON_LIST;
@@ -2326,7 +2336,7 @@ impl BlockEntityPart for Monitor {
             let pages = steps.len().div_ceil(MON_ROWS - 1).max(1);
             let page = mon_page().min(pages - 1);
             let title = rows.get(sel).map(|r| r.1.clone()).unwrap_or_default();
-            almacen::text_fit(draw, &format!("Recursos: {title}"), [o[0] + l[0] + 4.0, o[1] + l[1] + 4.0], l[2] - 8.0, 0xFF40_4040, false);
+            almacen::text_fit(draw, &tr!("rsh.resources", title), [o[0] + l[0] + 4.0, o[1] + l[1] + 4.0], l[2] - 8.0, 0xFF40_4040, false);
             draw.fill([o[0] + l[0] + 1.0, o[1] + l[1] + 15.0, l[2] - 2.0, 1.0], 0xFF8B_8B8B);
             for (i, (stack, name, left, state)) in steps.iter().skip(page * (MON_ROWS - 1)).take(MON_ROWS - 1).enumerate() {
                 let y = o[1] + mon_row_y(i + 1);
@@ -2343,16 +2353,16 @@ impl BlockEntityPart for Monitor {
                 let _ = draw.item_stack(stack, [x, y], 16.0);
                 almacen::text_fit(draw, name, [x + 19.0, y], 120.0, 0xFF40_4040, false);
                 let what = match state {
-                    0 => format!("Fabricando ×{left}"),
-                    1 => format!("Procesando ×{left}"),
-                    _ => format!("Programado ×{left}"),
+                    0 => tr!("rsh.crafting_x", left),
+                    1 => tr!("rsh.processing_x", left),
+                    _ => tr!("rsh.scheduled_x", left),
                 };
                 draw.text(&what, [x + 19.0, y + 9.0], 0xFF60_6060, false);
             }
             if steps.is_empty() {
-                draw.text("Terminando…", [o[0] + l[0] + 6.0, o[1] + l[1] + 22.0], 0xFF60_6060, false);
+                draw.text(tr!("rsh.finishing"), [o[0] + l[0] + 6.0, o[1] + l[1] + 22.0], 0xFF60_6060, false);
             }
-            button(draw, o, MON_ALL, "Volver", 0xFF60_6090);
+            button(draw, o, MON_ALL, tr!("rsh.back"), 0xFF60_6090);
             for (r, name, txt, dis) in [(MON_UP, "move_up", "<", page == 0), (MON_DOWN, "move_down", ">", page + 1 >= pages)] {
                 button(draw, o, r, "", 0xFFA8_A8A8);
                 let spr = format!("refined_storage_horizon:gui/rs/{name}{}", if dis { "_disabled" } else { "" });
@@ -2365,19 +2375,19 @@ impl BlockEntityPart for Monitor {
             let pg = format!("{}/{}", page + 1, pages);
             let pw = draw.text_width(&pg);
             draw.text(&pg, [o[0] + 124.0 - pw, o[1] + 118.0], 0xFF40_4040, false);
-            draw.text("Inventario", [o[0] + 8.0, o[1] + MON_INV_Y - 11.0], 0xFF40_4040, false);
+            draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + MON_INV_Y - 11.0], 0xFF40_4040, false);
             almacen::player_slots(draw, [o[0], o[1] + MON_INV_Y - 84.0]);
             return;
         }
         let pages = rows.len().div_ceil(MON_ROWS).max(1);
         let page = mon_page().min(pages - 1);
         if rows.is_empty() {
-            draw.text("Sin trabajos de fabricación", [o[0] + l[0] + 6.0, o[1] + l[1] + 8.0], 0xFF40_4040, false);
-            almacen::text_fit(draw, &format!("Rejillas en la red: {}", g(3)), [o[0] + l[0] + 6.0, o[1] + l[1] + 20.0], l[2] - 12.0, 0xFF60_6060, false);
+            draw.text(tr!("rsh.no_crafting_jobs"), [o[0] + l[0] + 6.0, o[1] + l[1] + 8.0], 0xFF40_4040, false);
+            almacen::text_fit(draw, &tr!("rsh.grids_on_the_network", g(3)), [o[0] + l[0] + 6.0, o[1] + l[1] + 20.0], l[2] - 12.0, 0xFF60_6060, false);
             if g(2) != 0 {
-                draw.text("Red activa", [o[0] + l[0] + 6.0, o[1] + l[1] + 32.0], 0xFF2E_7D32, false);
+                draw.text(tr!("rsh.network_active_2"), [o[0] + l[0] + 6.0, o[1] + l[1] + 32.0], 0xFF2E_7D32, false);
             } else {
-                draw.text("Red sin Controlador/energía", [o[0] + l[0] + 6.0, o[1] + l[1] + 32.0], 0xFFB0_3030, false);
+                draw.text(tr!("rsh.network_without_controller_energy"), [o[0] + l[0] + 6.0, o[1] + l[1] + 32.0], 0xFFB0_3030, false);
             }
         }
         for (i, (stack, name, done, total, state)) in rows.iter().skip(page * MON_ROWS).take(MON_ROWS).enumerate() {
@@ -2416,7 +2426,7 @@ impl BlockEntityPart for Monitor {
                 button(draw, o, xr, "x", 0xFFB0_3030);
             }
         }
-        button(draw, o, MON_ALL, "Cancelar todo", if rows.is_empty() { 0xFF80_8080 } else { 0xFFB0_3030 });
+        button(draw, o, MON_ALL, tr!("rsh.cancel_all"), if rows.is_empty() { 0xFF80_8080 } else { 0xFFB0_3030 });
         for (r, name, txt, dis) in [(MON_UP, "move_up", "<", page == 0), (MON_DOWN, "move_down", ">", page + 1 >= pages)] {
             button(draw, o, r, "", 0xFFA8_A8A8);
             let spr = format!("refined_storage_horizon:gui/rs/{name}{}", if dis { "_disabled" } else { "" });
@@ -2429,7 +2439,7 @@ impl BlockEntityPart for Monitor {
         let pg = format!("{}/{}", page + 1, pages);
         let pw = draw.text_width(&pg);
         draw.text(&pg, [o[0] + 124.0 - pw, o[1] + 118.0], 0xFF40_4040, false);
-        draw.text("Inventario", [o[0] + 8.0, o[1] + MON_INV_Y - 11.0], 0xFF40_4040, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + MON_INV_Y - 11.0], 0xFF40_4040, false);
         almacen::player_slots(draw, [o[0], o[1] + MON_INV_Y - 84.0]);
     }
 
@@ -2486,12 +2496,12 @@ impl BlockEntityPart for Monitor {
         let at = event.at;
         if event.data.get(4).copied().unwrap_or(0) > 0 {
             if almacen::inside_rect(MON_ALL, at) {
-                event.lines.push("Volver a la lista de trabajos".into());
+                event.lines.push(tr!("rsh.back_to_the_job_list").into());
             }
             return;
         }
         if almacen::inside_rect(MON_ALL, at) {
-            event.lines.push("Cancelar todos los trabajos del área".into());
+            event.lines.push(tr!("rsh.cancel_all_jobs_in_the_area").into());
             return;
         }
         let rows = monitor_rows_client();
@@ -2501,26 +2511,26 @@ impl BlockEntityPart for Monitor {
         for i in 0..shown {
             let (_, name, done, total, state) = &rows[page * MON_ROWS + i];
             if almacen::inside_rect(mon_x_rect(i), at) {
-                event.lines.push(format!("§cCancelar: {name}"));
+                event.lines.push(tr!("rsh.cancel_2", name));
                 return;
             }
             let y = mon_row_y(i);
             if at[0] >= MON_LIST[0] && at[0] < MON_LIST[0] + MON_LIST[2] && at[1] >= y && at[1] < y + 18.0 {
                 event.lines.push(name.clone());
-                event.lines.push(format!("§7Fabricaciones: {done}/{total}"));
-                event.lines.push("§8Clic: ver sus recursos".into());
+                event.lines.push(tr!("rsh.crafts", done, total));
+                event.lines.push(tr!("rsh.click_see_its_resources").into());
                 event.lines.push(match state {
-                    0 => "§aEn curso".to_string(),
-                    2 => "§eEsperando a la máquina (patrón de procesado)".to_string(),
-                    _ => "§7En cola".to_string(),
+                    0 => tr!("rsh.running").to_string(),
+                    2 => tr!("rsh.waiting_for_the_machine_processing_patte").to_string(),
+                    _ => tr!("rsh.queued").to_string(),
                 });
                 return;
             }
         }
         if almacen::inside_rect(MON_LIST, at) {
-            event.lines.push("Cola de fabricación de las Rejillas de la red".into());
-            event.lines.push("§7Los unidos por Cable".into());
-            event.lines.push("§8Shift + clic derecho al bloque: cancelar todo".into());
+            event.lines.push(tr!("rsh.crafting_queue_of_the_network_s_grids").into());
+            event.lines.push(tr!("rsh.the_ones_joined_by_cable").into());
+            event.lines.push(tr!("rsh.shift_right_click_the_block_cancel_all").into());
         }
     })();
         crate::almacen::compact_tip(_host, &mut event.lines, start);
@@ -2636,18 +2646,18 @@ fn controller_devices(d: &[i32]) -> Vec<(&'static str, &'static str, i32, u32)> 
     let old = d.len() <= CD_OTHERS;
     let rest = if old { (g(CD_DEVICES) - g(CD_PANELS) - g(CD_DRIVES) - g(CD_CRAFTERS) - g(CD_STORAGES) - 1).max(0) } else { g(CD_OTHERS) };
     [
-        ("Controlador", CONTROLLER, if old { 1 } else { g(CD_CONTROLLERS).max(1) }, CONTROLLER_IDLE),
-        ("Rejilla", "refined_storage_horizon:panel_almacen_1", g(CD_PANELS), r::COST_PANEL),
-        ("Unidad de Disco", "refined_storage_horizon:drive_almacen", g(CD_DRIVES), r::COST_DRIVE),
-        ("Autofabricador", "refined_storage_horizon:autocrafteador", g(CD_CRAFTERS), r::COST_CRAFTER),
-        ("Patrones", "refined_storage_horizon:almacen_patrones", g(CD_STORAGES), r::COST_PATTERNS),
-        ("Monitor", "refined_storage_horizon:monitor_almacen", g(CD_MONITORS), r::COST_MONITOR),
-        ("Puertos", "refined_storage_horizon:importador", g(CD_PORTS), r::COST_PORT),
-        ("Externo", "refined_storage_horizon:almacenamiento_externo", g(CD_EXTERNALS), r::COST_EXTERNAL),
-        ("Transmisor", "refined_storage_horizon:transmisor_red", g(CD_TRANSMITTERS), r::COST_TRANSMITTER),
-        ("Seguridad", "refined_storage_horizon:gestor_seguridad", g(CD_SECURITY), r::COST_SECURITY),
-        ("Enlaces", "refined_storage_horizon:emisor_red", g(CD_LINKS), r::COST_LINK),
-        ("Otros bloques", "refined_storage_horizon:cable_red", rest, r::COST_PER_DEVICE),
+        (tr!("rsh.controller"), CONTROLLER, if old { 1 } else { g(CD_CONTROLLERS).max(1) }, CONTROLLER_IDLE),
+        (tr!("rsh.grid"), "refined_storage_horizon:panel_almacen_1", g(CD_PANELS), r::COST_PANEL),
+        (tr!("rsh.disk_drive"), "refined_storage_horizon:drive_almacen", g(CD_DRIVES), r::COST_DRIVE),
+        (tr!("rsh.autocrafter"), "refined_storage_horizon:autocrafteador", g(CD_CRAFTERS), r::COST_CRAFTER),
+        (tr!("rsh.patterns"), "refined_storage_horizon:almacen_patrones", g(CD_STORAGES), r::COST_PATTERNS),
+        (tr!("rsh.monitor"), "refined_storage_horizon:monitor_almacen", g(CD_MONITORS), r::COST_MONITOR),
+        (tr!("rsh.ports"), "refined_storage_horizon:importador", g(CD_PORTS), r::COST_PORT),
+        (tr!("rsh.external"), "refined_storage_horizon:almacenamiento_externo", g(CD_EXTERNALS), r::COST_EXTERNAL),
+        (tr!("rsh.transmitter"), "refined_storage_horizon:transmisor_red", g(CD_TRANSMITTERS), r::COST_TRANSMITTER),
+        (tr!("rsh.security"), "refined_storage_horizon:gestor_seguridad", g(CD_SECURITY), r::COST_SECURITY),
+        (tr!("rsh.links"), "refined_storage_horizon:emisor_red", g(CD_LINKS), r::COST_LINK),
+        (tr!("rsh.other_blocks"), "refined_storage_horizon:cable_red", rest, r::COST_PER_DEVICE),
     ]
     .into_iter()
     .filter(|e| e.2 > 0)
@@ -2788,7 +2798,7 @@ impl BlockEntityPart for Controller {
                 almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 157.0);
             }
         }
-        let title = if crate::rsnet::canon(event.block) == crate::rs2::CREATIVE_CONTROLLER { "Controlador creativo" } else { "Controlador" };
+        let title = if crate::rsnet::canon(event.block) == crate::rs2::CREATIVE_CONTROLLER { tr!("rsh.creative_controller") } else { tr!("rsh.controller") };
         draw.text(title, [o[0] + 7.0, o[1] + 7.0], 0xFF40_4040, false);
         // RS's energy bar (controller.png at 178, 0), filled from the bottom.
         let stored = g(CD_STORED_K).max(0) as f32;
@@ -2831,7 +2841,7 @@ impl BlockEntityPart for Controller {
         if !draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], kd, None) {
             draw.fill(kd, 0xFFC6_C6C6);
         }
-        draw.text("Inventario", [o[0] + 7.0, o[1] + 87.0], 0xFF40_4040, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 7.0, o[1] + 87.0], 0xFF40_4040, false);
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, _event: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -2845,15 +2855,15 @@ impl BlockEntityPart for Controller {
         if almacen::inside_rect(CT_BAR, event.at) {
             let d = event.data;
             let g = |i: usize| d.get(i).copied().unwrap_or(0);
-            event.lines.push(format!("Uso: {}/s", g(CD_USE)));
+            event.lines.push(tr!("rsh.usage_s", g(CD_USE)));
             event.lines.push(format!("§7{}k / {}k", g(CD_STORED_K), g(CD_CAP_K)));
             event.lines.push(match g(CD_POWER) {
-                1 => "§aRed activa".to_string(),
-                2 => "§cMás de un Controlador".to_string(),
-                _ => "§cSin energía".to_string(),
+                1 => tr!("rsh.network_active").to_string(),
+                2 => tr!("rsh.more_than_one_controller").to_string(),
+                _ => tr!("rsh.no_energy").to_string(),
             });
             if g(CD_JOBS) > 0 {
-                event.lines.push(format!("§7Trabajos de fabricación: {}", g(CD_JOBS)));
+                event.lines.push(tr!("rsh.crafting_jobs", g(CD_JOBS)));
             }
             for (name, _, n, each) in controller_devices(d) {
                 event.lines.push(format!("§7{name}: {n} · {}/s", n as u32 * each));
@@ -2868,21 +2878,21 @@ impl BlockEntityPart for Controller {
             if (0.0..2.0).contains(&cx) && (0.0..2.0).contains(&cy) {
                 if let Some((name, _, n, each)) = devs.get(row * 2 + cy as usize * 2 + cx as usize) {
                     event.lines.push(format!("{name}: {n}"));
-                    event.lines.push(format!("§eGasta {}/s", *n as u32 * each));
+                    event.lines.push(tr!("rsh.uses_s", *n as u32 * each));
                     if *n > 1 {
-                        event.lines.push(format!("§7{each}/s cada uno"));
+                        event.lines.push(tr!("rsh.s_each", each));
                     }
                     return;
                 }
             }
-            event.lines.push("Controlador".into());
-            event.lines.push(format!("§7Guarda {} FE que le da cualquier mod", crate::energia::CONTROLLER_CAPACITY));
-            event.lines.push("§7de energía y la reparte por el Cable".into());
-            event.lines.push("§7de Red a todo lo que esté unido:".into());
-            event.lines.push("§7Rejillas, Unidades de Disco, Autofabricadores, Monitor...".into());
-            event.lines.push(format!("§7Gasta {CONTROLLER_IDLE}/s más lo de cada bloque."));
-            event.lines.push("§8Sin radio: lo que no toca el cable no es".into());
-            event.lines.push("§8de la red. Varios por red reparten el gasto.".into());
+            event.lines.push(tr!("rsh.controller").into());
+            event.lines.push(tr!("rsh.stores_fe_given_by_any", crate::energia::CONTROLLER_CAPACITY));
+            event.lines.push(tr!("rsh.energy_mod_and_shares_it_through_the_cab").into());
+            event.lines.push(tr!("rsh.with_everything_joined_to_it").into());
+            event.lines.push(tr!("rsh.grids_disk_drives_autocrafters_monitor").into());
+            event.lines.push(tr!("rsh.uses_s_plus_each_block_s_cost", CONTROLLER_IDLE));
+            event.lines.push(tr!("rsh.no_radius_what_the_cable_doesn_t_touch_i").into());
+            event.lines.push(tr!("rsh.not_on_the_network_several_per_network_s").into());
         }
     })();
         crate::almacen::compact_tip(_host, &mut event.lines, start);

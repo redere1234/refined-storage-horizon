@@ -1088,13 +1088,13 @@ fn filter_rect() -> [f32; 4] {
 
 fn port_title(block: &str) -> &'static str {
     match port_kind(block) {
-        Some(K_EXPORT) => "Exportador",
-        Some(K_INTERFACE) => "Interfaz",
-        Some(K_CONSTRUCTOR) => "Constructor",
-        Some(K_DESTRUCTOR) => "Destructor",
-        Some(K_DETECTOR) => "Detector",
-        Some(K_EXTERNAL) => "Almacenamiento externo",
-        _ => "Importador",
+        Some(K_EXPORT) => tr!("rsh.exporter"),
+        Some(K_INTERFACE) => tr!("rsh.interface"),
+        Some(K_CONSTRUCTOR) => tr!("rsh.constructor"),
+        Some(K_DESTRUCTOR) => tr!("rsh.destructor"),
+        Some(K_DETECTOR) => tr!("rsh.detector"),
+        Some(K_EXTERNAL) => tr!("rsh.external_storage"),
+        _ => tr!("rsh.importer"),
     }
 }
 
@@ -1136,11 +1136,11 @@ fn det_amount_of(data: &[i32]) -> i64 {
 /// The network line of the status.
 pub fn network_line(data: &[i32]) -> String {
     match get(data, P_LINK) {
-        1 => format!("Red activa (controlador {}, {}, {})", get(data, P_DX), get(data, P_DY), get(data, P_DZ)),
-        2 => "Red sin Controlador".into(),
-        3 => "Controlador sin energía".into(),
-        4 => "Más de un Controlador".into(),
-        _ => "Sin Cable".into(),
+        1 => tr!("rsh.network_active_controller", get(data, P_DX), get(data, P_DY), get(data, P_DZ)),
+        2 => tr!("rsh.network_without_a_controller").into(),
+        3 => tr!("rsh.controller_has_no_energy").into(),
+        4 => tr!("rsh.more_than_one_controller_2").into(),
+        _ => tr!("rsh.no_cable").into(),
     }
 }
 
@@ -1148,17 +1148,17 @@ pub fn network_line(data: &[i32]) -> String {
 pub fn status_lines(block: &str, data: &[i32]) -> [String; 2] {
     let ok = get(data, P_FLAGS) & 4 != 0;
     let second = match port_kind(block) {
-        Some(K_CONSTRUCTOR) => format!("Delante: {}", if ok { "libre" } else { "ocupado" }),
-        Some(K_EXTERNAL) => (if ok { "Inventario conectado" } else { "Sin inventario delante" }).to_string(),
-        Some(K_DESTRUCTOR) => format!("Delante: {}", if ok { "bloque a romper" } else { "nada que romper" }),
+        Some(K_CONSTRUCTOR) => tr!("rsh.in_front", if ok { tr!("rsh.free") } else { tr!("rsh.occupied") }),
+        Some(K_EXTERNAL) => (if ok { tr!("rsh.inventory_connected") } else { tr!("rsh.no_inventory_in_front") }).to_string(),
+        Some(K_DESTRUCTOR) => tr!("rsh.in_front", if ok { tr!("rsh.block_to_break") } else { tr!("rsh.nothing_to_break") }),
         Some(K_DETECTOR) => {
             let on = get(data, P_FLAGS) & 8 != 0;
-            format!("Hay {} · señal {}", get(data, P_COUNT), if on { "ON" } else { "off" })
+            tr!("rsh.has_signal", get(data, P_COUNT), if on { tr!("rsh.on") } else { tr!("rsh.off") })
         }
         _ => {
             let ups = PortUps::unpack(get(data, P_SPEED));
             let n = items_per_move(ups.speed) * if ups.stack { STACK_MULT } else { 1 };
-            format!("Inventario: {} · {n}/0,5 s", if ok { "sí" } else { "no" })
+            tr!("rsh.inventory_0_5_s", if ok { tr!("rsh.yes") } else { tr!("rsh.no") }, n)
         }
     };
     [network_line(data), second]
@@ -1180,9 +1180,9 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
         for i in 1..PORT_UPGRADE_SLOTS {
             almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
         }
-        draw.text("Interfaz", at(7.0, 7.0), 0xFF40_4040, false);
-        draw.text("Exportando", at(7.0, IF_OUT_Y - 11.0), 0xFF40_4040, false);
-        draw.text("Inventario", at(7.0, 89.0), 0xFF40_4040, false);
+        draw.text(tr!("rsh.interface"), at(7.0, 7.0), 0xFF40_4040, false);
+        draw.text(tr!("rsh.exporting"), at(7.0, IF_OUT_Y - 11.0), 0xFF40_4040, false);
+        draw.text(tr!("rsh.inventory"), at(7.0, 89.0), 0xFF40_4040, false);
         for k in 0..IF_N {
             let Some((id, n)) = filter.get(k).and_then(|e| e.split_once('*')) else { continue };
             let x = o[0] + 8.0 + 18.0 * k as f32;
@@ -1241,7 +1241,7 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
         }
     }
     if kind == Some(K_EXTERNAL) {
-        crate::rscfg::stepper(draw, o, P_PRIO_ROW, &format!("Prioridad {}", get(data, P_PRIO)));
+        crate::rscfg::stepper(draw, o, P_PRIO_ROW, &tr!("rsh.priority_2", get(data, P_PRIO)));
     }
     if kind == Some(K_DETECTOR) {
         crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_DET[get(data, P_MODE2).clamp(0, 2) as usize]);
@@ -1286,11 +1286,11 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
     draw.text(&l1, at(8.0, 40.0), if get(data, P_LINK) != 1 { 0xFFA0_3030 } else { 0xFF40_4040 }, false);
     draw.text(&l2, at(8.0, 50.0), 0xFF40_4040, false);
     if flags & 16 != 0 {
-        draw.text("Apagado por redstone", at(112.0, 63.0), 0xFFC0_3030, false);
+        draw.text(tr!("rsh.turned_off_by_redstone"), at(112.0, 63.0), 0xFFC0_3030, false);
     } else if flags & 2 == 0 && kind != Some(K_EXTERNAL) && kind != Some(K_DETECTOR) {
-        draw.text("Sin energía", at(8.0, 63.0), 0xFFC0_3030, false);
+        draw.text(tr!("rsh.no_energy_2"), at(8.0, 63.0), 0xFFC0_3030, false);
     }
-    draw.text("Inventario", at(7.0, 43.0 + P_BAND), 0xFF40_4040, false);
+    draw.text(tr!("rsh.inventory"), at(7.0, 43.0 + P_BAND), 0xFF40_4040, false);
 }
 
 fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
@@ -1347,20 +1347,20 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i3
 fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     let kind = port_kind(block);
     if inside(filter_rect(), at) {
-        let mut v: Vec<String> = vec!["Filtro (hasta 9)".into()];
+        let mut v: Vec<String> = vec![tr!("rsh.filter_up_to_9").into()];
         v.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
         v.push(
             match kind {
-                Some(K_EXPORT) => "§7Exporta solo estos ítems.",
-                Some(K_INTERFACE) => "§7Deja una pila de cada uno; lo demás entra.",
-                Some(K_CONSTRUCTOR) => "§7Coloca el primero que sea un bloque.",
-                Some(K_DESTRUCTOR) => "§7Vacío: rompe cualquier bloque.",
-                Some(K_DETECTOR) => "§7Cuenta estos ítems (vacío: todos).",
-                _ => "§7Vacío: importa todo.",
+                Some(K_EXPORT) => tr!("rsh.exports_only_these_items"),
+                Some(K_INTERFACE) => tr!("rsh.keeps_a_stack_of_each_the_rest_goes_in"),
+                Some(K_CONSTRUCTOR) => tr!("rsh.places_the_first_one_that_is_a_block"),
+                Some(K_DESTRUCTOR) => tr!("rsh.empty_breaks_any_block"),
+                Some(K_DETECTOR) => tr!("rsh.counts_these_items_empty_all"),
+                _ => tr!("rsh.empty_imports_everything"),
             }
             .into(),
         );
-        v.push("§8Clic con un ítem: añadir/quitar · vacío: borrar".into());
+        v.push(tr!("rsh.click_with_an_item_add_remove_empty_clea").into());
         return v;
     }
     for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
@@ -1371,11 +1371,11 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
                 crate::rscfg::B_ACCESS => crate::rscfg::access_tip(get(data, P_ACCESS)),
                 crate::rscfg::B_VOID => crate::rscfg::void_tip(get(data, P_VOID) != 0),
                 crate::rscfg::B_SCHED => vec![
-                    "Modo de reparto".into(),
-                    format!("§7{}", match m2 { 1 => "Por turnos: cada vez el siguiente", 2 => "Aleatorio", _ => "Por defecto: el primero que pueda" }),
+                    tr!("rsh.distribution_mode").into(),
+                    format!("§7{}", match m2 { 1 => tr!("rsh.round_robin_the_next_one_each_time"), 2 => tr!("rsh.random"), _ => tr!("rsh.default_the_first_one_that_can") }),
                 ],
-                crate::rscfg::B_DROP => vec!["Soltar ítems".into(), format!("§7{}", if m2 != 0 { "Sí: suelta el ítem delante" } else { "No: coloca el bloque" })],
-                crate::rscfg::B_PICKUP => vec!["Recoger ítems".into(), format!("§7{}", if m2 != 0 { "Sí: guarda los ítems tirados delante" } else { "No" })],
+                crate::rscfg::B_DROP => vec![tr!("rsh.drop_items").into(), format!("§7{}", if m2 != 0 { tr!("rsh.yes_drops_the_item_in_front") } else { tr!("rsh.no_places_the_block") })],
+                crate::rscfg::B_PICKUP => vec![tr!("rsh.pick_up_items").into(), format!("§7{}", if m2 != 0 { tr!("rsh.yes_stores_items_dropped_in_front") } else { tr!("rsh.no_3") })],
                 _ => Vec::new(),
             };
         }
@@ -1385,16 +1385,16 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     }
     if kind == Some(K_DETECTOR) && inside(P_MODE, at) {
         return vec![
-            "Modo del Detector".into(),
+            tr!("rsh.detector_mode").into(),
             format!(
                 "§7{}",
                 match get(data, P_MODE2) {
-                    crate::rscfg::DET_UNDER => "Señal si hay MENOS que la cantidad",
-                    crate::rscfg::DET_EQUAL => "Señal si hay JUSTO la cantidad",
-                    _ => "Señal si hay MÁS que la cantidad",
+                    crate::rscfg::DET_UNDER => tr!("rsh.signal_if_there_is_less_than_the_amount"),
+                    crate::rscfg::DET_EQUAL => tr!("rsh.signal_if_there_is_exactly_the_amount"),
+                    _ => tr!("rsh.signal_if_there_is_more_than_the_amount"),
                 }
             ),
-            "§8Clic: cambiar · clic derecho: atrás".into(),
+            tr!("rsh.click_change_right_click_back").into(),
         ];
     }
     if has_mode(kind) && inside(P_MODE, at) {
@@ -1403,43 +1403,43 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     if kind == Some(K_DETECTOR) {
         if inside([P_MINUS[0], P_MINUS[1], P_PLUS[0] + P_PLUS[2] - P_MINUS[0], P_MINUS[3]], at) {
             return vec![
-                format!("Cantidad: {}", det_amount_of(data)),
-                "§7«−» / «+»: 1 · clic derecho: 64".into(),
-                "§7Da señal de redstone 15 por todos sus lados.".into(),
+                tr!("rsh.amount", det_amount_of(data)),
+                tr!("rsh.1_right_click_64").into(),
+                tr!("rsh.gives_a_redstone_signal_of_15_on_all_sid").into(),
             ];
         }
     } else if false && inside(P_BAR, at) {
         return vec![
-            format!("Energía de la red: ~{}", crate::extras::thousands(get(data, P_ENERGY).max(0) as u32 * 10)),
-            format!("§7{COST_PER_16} por cada 16 ítems · {IDLE_COST}/s en reposo"),
-            format!("§7La da el Controlador · ~{} hace poco", get(data, P_MOVED)),
+            tr!("rsh.network_energy", crate::extras::thousands(get(data, P_ENERGY).max(0) as u32 * 10)),
+            tr!("rsh.per_16_items_s_idle", COST_PER_16, IDLE_COST),
+            tr!("rsh.given_by_the_controller_recently", get(data, P_MOVED)),
         ];
     }
     if inside([P_UP[0] - 1.0, P_UP[1] - 1.0, 18.0, 18.0 * PORT_UPGRADE_SLOTS as f32], at) {
         let u = PortUps::unpack(get(data, P_SPEED));
         let mut v = vec![
-            "Mejoras (4 huecos)".into(),
-            format!("§7Velocidad: {} (hasta 4)", u.speed),
-            format!("§7Pila: {}", if u.stack { "sí (×4 ítems)" } else { "no" }),
+            tr!("rsh.upgrades_4_slots").into(),
+            tr!("rsh.speed_up_to_4", u.speed),
+            tr!("rsh.stack", if u.stack { tr!("rsh.yes_x4_items") } else { tr!("rsh.no") }),
         ];
         if kind == Some(K_DESTRUCTOR) {
-            v.push(format!("§7Fortuna: {}", u.fortune));
-            v.push(format!("§7Toque de seda: {}", if u.silk { "sí" } else { "no" }));
+            v.push(tr!("rsh.fortune", u.fortune));
+            v.push(tr!("rsh.silk_touch", if u.silk { tr!("rsh.yes") } else { tr!("rsh.no") }));
         }
         return v;
     }
     if inside([8.0, 39.0, 140.0, 20.0], at) {
         let mut v = vec![
-            "Red por cable".into(),
-            "§7Únelo con Cable a un Controlador".into(),
-            "§7de Red: usa los discos de sus Unidades de Disco.".into(),
+            tr!("rsh.cable_network").into(),
+            tr!("rsh.join_it_with_cable_to_a_controller").into(),
+            tr!("rsh.network_it_uses_the_disks_in_its_disk_dr").into(),
         ];
         match kind {
-            Some(K_CONSTRUCTOR) | Some(K_DESTRUCTOR) => v.push("§7Actúa sobre el bloque delante de su cara.".into()),
+            Some(K_CONSTRUCTOR) | Some(K_DESTRUCTOR) => v.push(tr!("rsh.acts_on_the_block_in_front_of_its_face").into()),
             Some(K_DETECTOR) => {}
             _ => {
-                v.push("§7Trabaja con el inventario de detrás".into());
-                v.push("§7(o, si no hay, el de delante).".into());
+                v.push(tr!("rsh.works_with_the_inventory_behind_it").into());
+                v.push(tr!("rsh.or_if_there_is_none_the_one_in_front").into());
             }
         }
         return v;
@@ -1490,7 +1490,7 @@ pub(crate) fn with_link(stack: &ItemStack, dim: &str, pos: [i32; 3]) -> Option<I
 }
 
 fn say(host: &mut dyn ServerHost, player: PlayerRef, line: &str) {
-    let _ = player.action_bar(host, Text::literal(line));
+    let _ = player.action_bar(host, crate::lang::text_of(&line));
 }
 
 pub(crate) fn sneaking(host: &dyn Host, player: PlayerRef) -> bool {
@@ -1559,12 +1559,12 @@ pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
     {
         let player = host.player(who)?;
         let Some((dim, pos)) = link_of(stack) else {
-            say(host, player, "Sin enlazar: Shift + clic derecho en un bloque de la red");
+            say(host, player, trs!("rsh.not_linked_shift_right_click_a_network_b"));
             return Some(InteractionResult::SuccessServer);
         };
         let pdim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_default();
         if !dim.is_empty() && !pdim.is_empty() && !almacen::same_dim(&dim, &pdim) {
-            say(host, player, "La red está en otra dimensión");
+            say(host, player, trs!("rsh.the_network_is_in_another_dimension"));
             return Some(InteractionResult::SuccessServer);
         }
         let level = player.level(&*host)?;
@@ -1572,11 +1572,11 @@ pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
         let d = if pdim.is_empty() { dim.clone() } else { pdim.clone() };
         let net = rsnet::network(&*host, level, &d, pos, time);
         if net.shape.members.is_empty() {
-            say(host, player, "El bloque enlazado ya no es de una red (¿roto o sin cargar?)");
+            say(host, player, trs!("rsh.the_linked_block_is_no_longer_part_of_a"));
             return Some(InteractionResult::SuccessServer);
         }
         if let Some(why) = rsnet::problem(&net, time) {
-            say(host, player, &format!("La red no funciona: {why}"));
+            say(host, player, &trs!("rsh.the_network_is_not_working_2", why));
             return Some(InteractionResult::SuccessServer);
         }
         let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
@@ -1586,17 +1586,17 @@ pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
             return Some(InteractionResult::SuccessServer);
         }
         let Some((tx, dist)) = rsnet::nearest_transmitter(&net, me) else {
-            say(host, player, "La red no tiene Transmisor inalámbrico");
+            say(host, player, trs!("rsh.the_network_has_no_wireless_transmitter"));
             return Some(InteractionResult::SuccessServer);
         };
         let Some((key, info)) = panel_to_open(&*host, level, &net, pos, &d, time) else {
-            say(host, player, "La red no tiene ninguna Rejilla");
+            say(host, player, trs!("rsh.the_network_has_no_grid"));
             return Some(InteractionResult::SuccessServer);
         };
         let creative = stack.item().id(&*host) == crate::rs2::CREATIVE_TERMINAL;
         let range = if creative { f64::MAX } else { info.range };
         if dist > range {
-            say(host, player, &format!("Fuera de alcance: {} bloques del transmisor (máx. {})", dist.round() as i64, range as i64));
+            say(host, player, &trs!("rsh.out_of_range_blocks_from_the_transmitter", dist.round() as i64, range as i64));
             return Some(InteractionResult::SuccessServer);
         }
         with(&almacen::WIRELESS, |m| {
@@ -1613,66 +1613,66 @@ pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
     match id {
         TERMINAL => {
             let mut v = match link_of(stack) {
-                Some((_, p)) => vec![format!("§aEnlazado a la red de {} {} {}", p[0], p[1], p[2])],
-                None => vec!["§cSin enlazar".into()],
+                Some((_, p)) => vec![tr!("rsh.linked_to_the_network_at", p[0], p[1], p[2])],
+                None => vec![tr!("rsh.not_linked").into()],
             };
-            v.push("§7Clic derecho: abre un Panel de la red".into());
-            v.push(format!("§7a {} bloques de un Transmisor inalámbrico", rsnet::TRANSMITTER_RANGE as i64));
-            v.push("§7(+32 si el panel tiene mejora inalámbrica)".into());
-            v.push("§8Shift + clic derecho en un bloque de la red: enlazar".into());
+            v.push(tr!("rsh.right_click_opens_a_grid_of_the_network").into());
+            v.push(tr!("rsh.within_blocks_of_a_wireless_transmitter", rsnet::TRANSMITTER_RANGE as i64));
+            v.push(tr!("rsh.32_if_the_grid_has_a_wireless_upgrade").into());
+            v.push(tr!("rsh.shift_right_click_a_network_block_link").into());
             v
         }
         IMPORTER => vec![
-            "§7Mete en los discos de su red lo que hay".into(),
-            "§7en el inventario de detrás (filtro de hasta 9)".into(),
-            format!("§e16 ítems/0,5 s (+16 por mejora de velocidad, ×4 con pila) · {COST_PER_16} por 16"),
-            "§8Únelo con Cable".into(),
+            tr!("rsh.puts_into_its_network_s_disks_what_is").into(),
+            tr!("rsh.in_the_inventory_behind_it_filter_of_up").into(),
+            tr!("rsh.16_items_0_5_s_16_per_speed_upgrade_x4_w", COST_PER_16),
+            tr!("rsh.join_it_with_cable_2").into(),
         ],
         EXPORTER => vec![
-            "§7Saca de los discos de su red los ítems".into(),
-            "§7del filtro al inventario de detrás".into(),
-            format!("§e16 ítems/0,5 s (+16 por mejora de velocidad, ×4 con pila) · {COST_PER_16} por 16"),
-            "§8Únelo con Cable".into(),
+            tr!("rsh.takes_the_filtered_items_out_of_its").into(),
+            tr!("rsh.network_s_disks_into_the_inventory_behin").into(),
+            tr!("rsh.16_items_0_5_s_16_per_speed_upgrade_x4_w", COST_PER_16),
+            tr!("rsh.join_it_with_cable_2").into(),
         ],
         INTERFACE => vec![
-            "§7Importador y exportador en uno sobre el".into(),
-            "§7inventario de detrás: deja una pila de cada".into(),
-            "§7ítem del filtro y mete lo demás en los discos.".into(),
-            "§8Únela con Cable".into(),
+            tr!("rsh.importer_and_exporter_in_one_on_the").into(),
+            tr!("rsh.inventory_behind_it_keeps_a_stack_of_eac").into(),
+            tr!("rsh.filtered_item_and_puts_the_rest_in_the_d").into(),
+            tr!("rsh.join_it_with_cable").into(),
         ],
         CONSTRUCTOR => vec![
-            "§7Coloca delante de su cara el primer bloque".into(),
-            "§7del filtro, sacado de los discos de la red.".into(),
-            format!("§e1 bloque/s (2/s con mejora de velocidad) · {COST_BLOCK} c/u"),
+            tr!("rsh.places_in_front_of_its_face_the_first_bl").into(),
+            tr!("rsh.of_the_filter_taken_from_the_network_s_d").into(),
+            tr!("rsh.1_block_s_2_s_with_speed_upgrade_each", COST_BLOCK),
         ],
         DESTRUCTOR => vec![
-            "§7Rompe el bloque delante de su cara y guarda".into(),
-            "§7lo que suelta en los discos de la red.".into(),
-            "§7Filtro: solo esos bloques (o todos menos).".into(),
-            "§7Mejoras: fortuna I-III o toque de seda.".into(),
-            format!("§e1 bloque/s (2/s con mejora de velocidad) · {COST_BLOCK} c/u"),
+            tr!("rsh.breaks_the_block_in_front_of_its_face_an").into(),
+            tr!("rsh.its_drops_in_the_network_s_disks").into(),
+            tr!("rsh.filter_only_those_blocks_or_all_but_them").into(),
+            tr!("rsh.upgrades_fortune_i_iii_or_silk_touch").into(),
+            tr!("rsh.1_block_s_2_s_with_speed_upgrade_each", COST_BLOCK),
         ],
         DETECTOR => vec![
-            "§7Señal de redstone cuando la red tiene al".into(),
-            "§7menos (o menos de) una cantidad de los".into(),
-            "§7ítems del filtro.".into(),
+            tr!("rsh.redstone_signal_when_the_network_has_at").into(),
+            tr!("rsh.least_or_less_than_an_amount_of_the").into(),
+            tr!("rsh.filtered_items").into(),
         ],
         rsnet::NET_CABLE => vec![
-            "§7Une los bloques de la red de almacén:".into(),
-            "§7Controlador, Unidades de Disco, Rejillas, Autofabricador...".into(),
-            "§8La energía la da el Controlador.".into(),
+            tr!("rsh.joins_the_blocks_of_the_storage_network").into(),
+            tr!("rsh.controller_disk_drives_grids_autocrafter").into(),
+            tr!("rsh.the_controller_provides_the_energy").into(),
         ],
         rsnet::TRANSMITTER => vec![
-            "§7Da alcance al Panel inalámbrico:".into(),
-            format!("§7{} bloques a su alrededor.", rsnet::TRANSMITTER_RANGE as i64),
-            "§8Únelo a la red con Cable".into(),
+            tr!("rsh.gives_range_to_the_wireless_grid").into(),
+            tr!("rsh.blocks_around_it", rsnet::TRANSMITTER_RANGE as i64),
+            tr!("rsh.join_it_to_the_network_with_cable").into(),
         ],
         almacen::CRAFT_BLOCK => vec![
-            "§7Rejilla con una mesa de fabricación 3×3".into(),
-            "§7que se rellena de los discos, y «Codificar»".into(),
-            "§7para escribir recetas en Patrones.".into(),
-            "§7Mejoras de alcance en sus 4 huecos.".into(),
-            "§eEnergía: la del Controlador".into(),
+            tr!("rsh.grid_with_a_3x3_crafting_table").into(),
+            tr!("rsh.that_refills_from_the_disks_and_encode").into(),
+            tr!("rsh.to_write_recipes_onto_patterns").into(),
+            tr!("rsh.range_upgrades_in_its_4_slots_2").into(),
+            tr!("rsh.energy_from_the_controller").into(),
         ],
         _ => Vec::new(),
     }

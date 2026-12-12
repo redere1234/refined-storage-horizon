@@ -76,7 +76,7 @@ fn simple_screen(slots: Vec<Option<[f32; 2]>>, inv_y: f32) -> Screen {
 fn frame(draw: &mut dyn DrawContext, o: [f32; 2], inv_y: f32, title: &str) {
     machine_frame(draw, o, W, inv_y + 83.0, "");
     draw.text(title, [o[0] + 7.0, o[1] + 6.0], DARK, false);
-    draw.text("Inventario", [o[0] + 8.0, o[1] + inv_y - 11.0], DARK, false);
+    draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + inv_y - 11.0], DARK, false);
     player_slots(draw, [o[0], o[1] + inv_y - 84.0]);
 }
 
@@ -186,10 +186,10 @@ impl BlockEntityPart for Emitter {
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        frame(draw, o, 84.0, "Emisor de red");
+        frame(draw, o, 84.0, tr!("rsh.network_transmitter"));
         draw_slot(draw, o[0] + 79.0, o[1] + 21.0);
         // 1.46.0: RS 2's status line, then where it points and what it uses.
-        let (line, col) = transmitter_status(g(1), g(5), english());
+        let (line, col) = transmitter_status(g(1), g(5));
         text_fit(draw, &line, [o[0] + 8.0, o[1] + 44.0], 160.0, col, false);
         if g(1) != TX_MISSING_CARD {
             text_fit(draw, &format!("→ {} {} {}", g(2), g(3), g(4)), [o[0] + 8.0, o[1] + 56.0], 160.0, DARK, false);
@@ -233,19 +233,14 @@ pub fn distance(a: [i32; 3], b: [i32; 3]) -> i32 {
 }
 
 /// The status text and colour of a state (RS 2's lang lines).
-pub fn transmitter_status(state: i32, dist: i32, en: bool) -> (String, u32) {
+pub fn transmitter_status(state: i32, dist: i32) -> (String, u32) {
     let red_c = 0xFFB0_2020;
-    match (state, en) {
-        (TX_MISSING_CARD, false) => ("Falta la Tarjeta de red".into(), red_c),
-        (TX_MISSING_CARD, true) => ("Missing Network Card".into(), red_c),
-        (TX_UNREACHABLE, false) => ("Receptor inalcanzable".into(), red_c),
-        (TX_UNREACHABLE, true) => ("Unreachable".into(), red_c),
-        (TX_OTHER_DIMENSION, false) => ("El Receptor está en otra dimensión".into(), red_c),
-        (TX_OTHER_DIMENSION, true) => ("Receiver in a different dimension".into(), red_c),
-        (TX_TRANSMITTING, false) => (format!("Transmitiendo: {dist} bloque(s)"), 0xFF2E_7D32),
-        (TX_TRANSMITTING, true) => (format!("{dist} block(s)"), 0xFF2E_7D32),
-        (_, false) => ("Inactivo".into(), 0xFF80_8080),
-        (_, true) => ("Inactive".into(), 0xFF80_8080),
+    match state {
+        TX_MISSING_CARD => (tr!("rsh.missing_network_card").into(), red_c),
+        TX_UNREACHABLE => (tr!("rsh.receiver_unreachable").into(), red_c),
+        TX_OTHER_DIMENSION => (tr!("rsh.receiver_in_a_different_dimension").into(), red_c),
+        TX_TRANSMITTING => (tr!("rsh.transmitting_blocks", dist), 0xFF2E_7D32),
+        _ => (tr!("rsh.inactive").into(), 0xFF80_8080),
     }
 }
 
@@ -277,7 +272,7 @@ impl ItemPart for NetworkCard {
             let mut s = event.stack.clone();
             s.apply_components(&patch).ok()?;
             let _ = player.set_inventory_slot(host, slot, Some(s));
-            let _ = player.action_bar(host, Text::literal("Tarjeta de red sin enlace."));
+            let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.network_card_unlinked")));
             return Some(InteractionResult::SuccessServer);
         }
         if rsnet::canon(&id) != RECEIVER {
@@ -288,7 +283,7 @@ impl ItemPart for NetworkCard {
         let _ = player.set_inventory_slot(host, slot, Some(new));
         // RS 2: «Enlazado a %d, %d, %d en %s.»
         let p = event.pos;
-        let _ = player.action_bar(host, Text::literal(&format!("Enlazado a {}, {}, {} en {}.", p[0], p[1], p[2], dim)));
+        let _ = player.action_bar(host, crate::lang::text_of(&&trs!("rsh.linked_to_in", p[0], p[1], p[2], dim)));
         Some(InteractionResult::SuccessServer)
     }
 }
@@ -332,9 +327,9 @@ pub const PERM_ALL: i32 = 63;
 pub const PERMS: [i32; 6] = [PERM_INSERT, PERM_EXTRACT, PERM_AUTOCRAFTING, PERM_OPEN, PERM_BUILD, PERM_SECURITY];
 const PERM_KEY: &str = "ayudantes_permisos";
 
-/// RS 2's names (es_es / en_us), in the order of [`PERMS`].
-pub fn perm_name(i: usize) -> (&'static str, &'static str) {
-    [("Insertar", "Insert"), ("Extraer", "Extract"), ("Autofabricación", "Autocrafting"), ("Abrir", "Open"), ("Construir", "Build"), ("Seguridad", "Security")][i.min(5)]
+/// RS 2's names, in the order of [`PERMS`].
+pub fn perm_name(i: usize) -> &'static str {
+    [tr!("rsh.perm_insert"), tr!("rsh.perm_extract"), tr!("rsh.perm_autocrafting"), tr!("rsh.perm_open"), tr!("rsh.perm_build"), tr!("rsh.perm_security")][i.min(5)]
 }
 
 /// The permissions a card grants (a card saved before 1.46.0 grants all of them).
@@ -418,12 +413,12 @@ pub fn permitted(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net, p
 /// The RS 2 message for a missing permission.
 pub fn no_permission(perm: i32) -> &'static str {
     match perm {
-        PERM_INSERT => "§cNo tienes permiso para insertar.",
-        PERM_EXTRACT => "§cNo tienes permiso para extraer.",
-        PERM_AUTOCRAFTING => "§cNo tienes permiso de autofabricación.",
-        PERM_BUILD => "§cNo tienes permiso para construir aquí.",
-        PERM_SECURITY => "§cNo tienes permiso de seguridad.",
-        _ => "§cNo tienes permiso para abrir esto.",
+        PERM_INSERT => trs!("rsh.you_don_t_have_permission_to_insert"),
+        PERM_EXTRACT => trs!("rsh.you_don_t_have_permission_to_extract"),
+        PERM_AUTOCRAFTING => trs!("rsh.you_don_t_have_permission_to_autocraft"),
+        PERM_BUILD => trs!("rsh.you_don_t_have_permission_to_build_here"),
+        PERM_SECURITY => trs!("rsh.you_don_t_have_security_permission"),
+        _ => trs!("rsh.you_don_t_have_permission_to_open_this"),
     }
 }
 
@@ -450,7 +445,7 @@ pub fn build_allowed(host: &mut dyn ServerHost, event: &EntityPlaceEvent) -> boo
         }
         let net = rsnet::network(&*host, level, &dim, n, time);
         if !permitted(host, level, &net, who, PERM_BUILD) {
-            let _ = player.action_bar(host, Text::literal(no_permission(PERM_BUILD)));
+            let _ = player.action_bar(host, crate::lang::text_of(&no_permission(PERM_BUILD)));
             return false;
         }
     }
@@ -471,13 +466,8 @@ pub fn check_at(host: &mut dyn ServerHost, player: u128, dim: &str, pos: [i32; 3
         return true;
     }
     if let Some(p) = host.player(player) {
-        let _ = p.action_bar(host, Text::literal(no_permission(perm)));
+        let _ = p.action_bar(host, crate::lang::text_of(&no_permission(perm)));
     }
-    false
-}
-
-/// 1.46.0: whether the screens speak English (the mod's screens are in Spanish).
-pub fn english() -> bool {
     false
 }
 
@@ -591,9 +581,8 @@ impl BlockEntityPart for SecurityManager {
         let o = event.origin;
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
-        let en = english();
         let draw = &mut *event.draw;
-        frame(draw, o, SEC_INV_Y, if en { "Security Manager" } else { "Gestor de seguridad" });
+        frame(draw, o, SEC_INV_Y, tr!("rsh.security_manager"));
         for i in 0..SECURITY_SLOTS {
             draw_slot(draw, o[0] + 7.0 + i as f32 * 18.0, o[1] + 21.0);
         }
@@ -603,13 +592,11 @@ impl BlockEntityPart for SecurityManager {
             draw.fill([x, o[1] + 40.0, 16.0, 5.0], if g(3) == i as i32 { 0xFF2E_7D32 } else { 0xFF8B_8B8B });
         }
         let line = if g(5) == 0 {
-            if en { "Click a card to edit it".to_string() } else { "Pulsa una tarjeta para editarla".to_string() }
+            tr!("rsh.click_a_card_to_edit_it")
         } else if g(5) == 2 {
-            if en { "Fallback Security Card".to_string() } else { "Tarjeta de seguridad de respaldo".to_string() }
-        } else if en {
-            "Security Card".to_string()
+            tr!("rsh.fallback_security_card")
         } else {
-            "Tarjeta de seguridad".to_string()
+            tr!("rsh.security_card")
         };
         text_fit(draw, &line, [o[0] + 8.0, o[1] + 48.0], 92.0, DARK, false);
         if g(5) != 0 {
@@ -622,17 +609,16 @@ impl BlockEntityPart for SecurityManager {
                 if m & bit != 0 {
                     draw.fill([x + 2.0, y + 2.0, 5.0, 5.0], 0xFF2E_7D32);
                 }
-                let (es, eng) = perm_name(i);
-                draw.text(if en { eng } else { es }, [x + 12.0, y + 1.0], DARK, false);
+                draw.text(perm_name(i), [x + 12.0, y + 1.0], DARK, false);
             }
-            draw.text(if en { "[Reset]" } else { "[Restablecer]" }, [o[0] + 104.0, o[1] + 48.0], 0xFF20_4080, false);
+            draw.text(tr!("rsh.reset"), [o[0] + 104.0, o[1] + 48.0], 0xFF20_4080, false);
         } else if g(2) == 0 && g(1) == 0 {
-            text_fit(draw, if en { "No cards: the network is open" } else { "Sin tarjetas: la red está abierta" }, [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
+            text_fit(draw, tr!("rsh.no_cards_the_network_is_open"), [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
         } else if g(2) == 0 {
-            text_fit(draw, if en { "No fallback card: others can't do anything" } else { "Sin tarjeta de respaldo: los demás no pueden nada" }, [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
+            text_fit(draw, tr!("rsh.no_fallback_card_others_can_t_do_anything"), [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
         }
         if g(0) == 0 {
-            draw.text(if en { "The network is not working" } else { "La red no funciona" }, [o[0] + 100.0, o[1] + 6.0], 0xFFB0_2020, false);
+            draw.text(tr!("rsh.the_network_is_not_working"), [o[0] + 100.0, o[1] + 6.0], 0xFFB0_2020, false);
         }
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -686,8 +672,8 @@ impl ItemPart for SecurityCard {
 
 /// 1.46.0: «Permisos: Insertar, Extraer…» of a card.
 pub fn perm_line(mask: i32) -> String {
-    let on: Vec<&str> = (0..6).filter(|&i| mask & PERMS[i] != 0).map(|i| perm_name(i).0).collect();
-    if on.is_empty() { "§cSin permisos".into() } else { format!("§7Permisos: {}", on.join(", ")) }
+    let on: Vec<&str> = (0..6).filter(|&i| mask & PERMS[i] != 0).map(perm_name).collect();
+    if on.is_empty() { tr!("rsh.no_permissions").into() } else { tr!("rsh.permissions", on.join(", ")) }
 }
 
 /// The tooltips of the cards.
@@ -695,24 +681,24 @@ pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
     match id {
         SECURITY_CARD => {
             let mut v = match card_owner(stack) {
-                Some((_, n)) => vec![format!("§aDe {}", if n.is_empty() { "un jugador".into() } else { n })],
-                None => vec!["§7Clic derecho: ponla a tu nombre".into(), "§7y métela en el Gestor de seguridad".into()],
+                Some((_, n)) => vec![tr!("rsh.owner", if n.is_empty() { tr!("rsh.a_player").into() } else { n })],
+                None => vec![tr!("rsh.right_click_bind_it_to_yourself").into(), tr!("rsh.and_put_it_in_the_security_manager").into()],
             };
             v.push(perm_line(card_mask(stack)));
             v
         }
-        FALLBACK_SECURITY_CARD => vec!["§7En el Gestor de seguridad: para quien no tenga tarjeta".into(), perm_line(card_mask(stack))],
-        CONFIGURATION_CARD => vec!["§7Shift + clic derecho en un puerto: copia".into(), "§7Clic derecho en otro: pega filtro y modo".into()],
-        RANGE_UPGRADE => vec!["§7En un Panel: +16 bloques de alcance".into(), "§7para el Panel inalámbrico (hasta 4)".into()],
-        CREATIVE_RANGE_UPGRADE => vec!["§7En un Panel: alcance sin límite".into()],
-        REGULATOR_UPGRADE => vec!["§7En un Exportador: solo rellena hasta".into(), "§7una pila de cada ítem del filtro".into()],
+        FALLBACK_SECURITY_CARD => vec![tr!("rsh.in_the_security_manager_for_anyone_witho").into(), perm_line(card_mask(stack))],
+        CONFIGURATION_CARD => vec![tr!("rsh.shift_right_click_a_port_copy").into(), tr!("rsh.right_click_another_paste_filter_and_mod").into()],
+        RANGE_UPGRADE => vec![tr!("rsh.in_a_grid_16_blocks_of_range").into(), tr!("rsh.for_the_wireless_grid_up_to_4").into()],
+        CREATIVE_RANGE_UPGRADE => vec![tr!("rsh.in_a_grid_unlimited_range").into()],
+        REGULATOR_UPGRADE => vec![tr!("rsh.in_an_exporter_only_fills_up_to").into(), tr!("rsh.one_stack_of_each_filtered_item").into()],
         WIRELESS_MONITOR | CREATIVE_WIRELESS_MONITOR => match red::link_of(stack) {
-            Some((_, p)) => vec![format!("§aEnlazado a la red de {} {} {}", p[0], p[1], p[2]), "§7Clic derecho: abre el Monitor de autofabricación".into()],
-            None => vec!["§cSin enlazar".into(), "§8Shift + clic derecho en un bloque de la red".into()],
+            Some((_, p)) => vec![tr!("rsh.linked_to_the_network_at", p[0], p[1], p[2]), tr!("rsh.right_click_opens_the_autocrafting_monit").into()],
+            None => vec![tr!("rsh.not_linked").into(), tr!("rsh.shift_right_click_a_network_block").into()],
         },
         NETWORK_CARD => match red::link_of(stack) {
-            Some((_, p)) => vec![format!("§aReceptor en {} {} {}", p[0], p[1], p[2]), "§7Métela en el Emisor de red".into()],
-            None => vec!["§7Clic derecho en un Receptor de red".into(), "§7y métela en el Emisor de red".into()],
+            Some((_, p)) => vec![tr!("rsh.receiver_at", p[0], p[1], p[2]), tr!("rsh.put_it_in_the_network_transmitter").into()],
+            None => vec![tr!("rsh.right_click_a_network_receiver").into(), tr!("rsh.and_put_it_in_the_network_transmitter").into()],
         },
         _ => Vec::new(),
     }
@@ -899,12 +885,12 @@ impl BlockEntityPart for DiskInterface {
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        frame(draw, o, DIF_INV_Y, "Interfaz de discos");
+        frame(draw, o, DIF_INV_Y, tr!("rsh.disk_interface"));
         // 1.43.0: RS 2's buttons and filter row.
         crate::rscfg::button(draw, o, DIF_RS, crate::rscfg::IC_RS[g(3).clamp(0, 2) as usize]);
         crate::rscfg::button(draw, o, DIF_TRANSFER, crate::rscfg::IC_TRANSFER[g(4).clamp(0, 1) as usize]);
         crate::rscfg::button(draw, o, DIF_MODE, crate::rscfg::IC_FILTER[g(5).clamp(0, 1) as usize]);
-        draw.text("Filtro", [o[0] + 8.0, o[1] + DIF_FILTER[1] - 10.0], DARK, false);
+        draw.text(tr!("rsh.filter"), [o[0] + 8.0, o[1] + DIF_FILTER[1] - 10.0], DARK, false);
         let filter = almacen::client_touch();
         for k in 0..9 {
             let x = o[0] + 8.0 + 18.0 * k as f32;
@@ -919,15 +905,15 @@ impl BlockEntityPart for DiskInterface {
         }
         draw.text("→", [o[0] + 84.0, o[1] + 31.0], DARK, false);
         let line = if g(0) == 0 {
-            ("La red no funciona".to_string(), 0xFFB0_2020)
+            (tr!("rsh.the_network_is_not_working").to_string(), 0xFFB0_2020)
         } else if g(6) != 0 {
-            ("Apagado por redstone".to_string(), 0xFFB0_2020)
+            (tr!("rsh.turned_off_by_redstone").to_string(), 0xFFB0_2020)
         } else if g(1) > 0 && g(4) != 0 {
-            (format!("Llenando: {} /0,5 s", g(2)), 0xFF2E_7D32)
+            (tr!("rsh.filling_0_5_s", g(2)), 0xFF2E_7D32)
         } else if g(1) > 0 {
-            (format!("Vaciando: {} /0,5 s", g(2)), 0xFF2E_7D32)
+            (tr!("rsh.emptying_0_5_s", g(2)), 0xFF2E_7D32)
         } else {
-            ("Pon discos a la izquierda".to_string(), 0xFF80_8080)
+            (tr!("rsh.put_disks_on_the_left").to_string(), 0xFF80_8080)
         };
         text_fit(draw, &line.0, [o[0] + 8.0, o[1] + 62.0], 160.0, line.1, false);
     }
@@ -953,16 +939,16 @@ impl BlockEntityPart for DiskInterface {
         if inside_rect(DIF_RS, at) {
             e.lines.extend(crate::rscfg::redstone_tip(g(3)));
         } else if inside_rect(DIF_TRANSFER, at) {
-            e.lines.push("Modo de transferencia".into());
-            e.lines.push(if g(4) != 0 { "§7Desde la red: llena los discos".into() } else { "§7A la red: vacía los discos".into() });
-            e.lines.push("§8El disco pasa a la derecha al terminar.".into());
+            e.lines.push(tr!("rsh.transfer_mode").into());
+            e.lines.push(if g(4) != 0 { tr!("rsh.from_the_network_fills_the_disks").into() } else { tr!("rsh.to_the_network_empties_the_disks").into() });
+            e.lines.push(tr!("rsh.the_disk_moves_to_the_right_when_done").into());
         } else if inside_rect(DIF_MODE, at) {
             e.lines.extend(crate::rscfg::filter_mode_tip(g(5) != 0));
         } else if inside_rect(DIF_FILTER, at) {
-            e.lines.push("Filtro (hasta 9)".into());
+            e.lines.push(tr!("rsh.filter_up_to_9").into());
             e.lines.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
-            e.lines.push("§7Qué ítems mueve (vacío: todos).".into());
-            e.lines.push("§8Clic con un ítem: añadir/quitar · vacío: borrar".into());
+            e.lines.push(tr!("rsh.which_items_it_moves_empty_all").into());
+            e.lines.push(tr!("rsh.click_with_an_item_add_remove_empty_clea").into());
         }
     }
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
@@ -1171,23 +1157,23 @@ impl BlockEntityPart for StorageMonitor {
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let item = crate::menu::unpack_id(d).and_then(|id| Identifier::parse(&id).ok()).and_then(|i| host.item_key(&i));
         let draw = &mut *event.draw;
-        frame(draw, o, 84.0, "Monitor de almacenamiento");
+        frame(draw, o, 84.0, tr!("rsh.storage_monitor"));
         draw_slot(draw, o[0] + MON_GHOST[0], o[1] + MON_GHOST[1]);
         if let Some(k) = item {
             draw.item(k, [o[0] + MON_GHOST[0] + 1.0, o[1] + MON_GHOST[1] + 1.0], 16.0);
             let n = ((g(1) as u64) << 15) | g(2) as u64;
-            let s = format!("{} en la red", n);
+            let s = tr!("rsh.in_the_network", n);
             text_fit(draw, &s, [o[0] + 104.0, o[1] + 26.0], 66.0, DARK, false);
-            for (r, label) in [(MON_B1, "Sacar 1"), (MON_B64, "Sacar 64")] {
+            for (r, label) in [(MON_B1, tr!("rsh.take_1")), (MON_B64, tr!("rsh.take_64"))] {
                 draw_inset(draw, [o[0] + r[0], o[1] + r[1], r[2], r[3]], 0xFFB8_B8B8);
                 let w = draw.text_width(label);
                 draw.text(label, [o[0] + r[0] + (r[2] - w) / 2.0, o[1] + r[1] + 3.0], DARK, false);
             }
         } else {
-            text_fit(draw, "Clic en el hueco con un ítem", [o[0] + 8.0, o[1] + 46.0], 160.0, 0xFF80_8080, false);
+            text_fit(draw, tr!("rsh.click_the_slot_with_an_item"), [o[0] + 8.0, o[1] + 46.0], 160.0, 0xFF80_8080, false);
         }
         if g(0) == 0 {
-            draw.text("La red no funciona", [o[0] + 8.0, o[1] + 62.0], 0xFFB0_2020, false);
+            draw.text(tr!("rsh.the_network_is_not_working"), [o[0] + 8.0, o[1] + 62.0], 0xFFB0_2020, false);
         }
     }
     fn screen_click(&self, _h: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -1346,7 +1332,7 @@ fn man_rows(host: &dyn ClientHost) -> Vec<ManRow> {
             typed
         } else {
             let n = id_name(host, f[1]);
-            if n.is_empty() { "Autofabricador".to_string() } else { n }
+            if n.is_empty() { tr!("rsh.autocrafter").to_string() } else { n }
         };
         let ci: usize = f[2].parse().unwrap_or(usize::MAX);
         let mut slots = Vec::new();
@@ -1543,16 +1529,16 @@ impl BlockEntityPart for AutocrafterManager {
             draw_inset(draw, [o[0] + MAN_SEARCH[0], o[1] + MAN_SEARCH[1], MAN_SEARCH[2], MAN_SEARCH[3]], 0xFF8B_8B8B);
             player_slots(draw, [o[0], o[1] + 90.0 - 84.0]);
         }
-        text_fit(draw, "Gestor de autofabricación", [o[0] + 7.0, o[1] + 6.0], MAN_SEARCH[0] - 10.0, DARK, false);
+        text_fit(draw, tr!("rsh.autocrafter_manager"), [o[0] + 7.0, o[1] + 6.0], MAN_SEARCH[0] - 10.0, DARK, false);
         let shown = if focused { format!("{search}_") } else { search.clone() };
         text_fit(draw, &shown, [o[0] + MAN_SEARCH[0] + 2.0, o[1] + MAN_SEARCH[1] + 2.0], MAN_SEARCH[2] - 4.0, 0xFFFF_FFFF, false);
-        draw.text("Inventario", [o[0] + 8.0, o[1] + 79.0], DARK, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 79.0], DARK, false);
         if g(0) == 0 {
-            text_fit(draw, "La red no funciona", [o[0] + 10.0, o[1] + 23.0], 156.0, 0xFFB0_2020, false);
+            text_fit(draw, tr!("rsh.the_network_is_not_working"), [o[0] + 10.0, o[1] + 23.0], 156.0, 0xFFB0_2020, false);
             return;
         }
         if rows.is_empty() {
-            let t = if g(1) == 0 { "No hay autofabricadores" } else { "Nada coincide con la búsqueda" };
+            let t = if g(1) == 0 { tr!("rsh.no_autocrafters") } else { tr!("rsh.nothing_matches_the_search") };
             text_fit(draw, t, [o[0] + 10.0, o[1] + 23.0], 156.0, 0xFF60_6060, false);
         }
         for r in 0..MAN_VIS {
@@ -1584,18 +1570,18 @@ impl BlockEntityPart for AutocrafterManager {
         let at = e.at;
         if inside_rect(MAN_VIEW_BTN, at) {
             let v = e.data.get(5).copied().unwrap_or(0).clamp(0, 2) as usize;
-            e.lines.push("Tipo de vista".into());
-            e.lines.push(format!("§7{}", ["Visibles", "Sin llenar", "Todos"][v]));
-            e.lines.push(format!("§8{}", ["Los autofabricadores visibles en el Gestor.", "Los que aún tienen huecos de patrón libres.", "Todos los autofabricadores."][v]));
+            e.lines.push(tr!("rsh.view_type_2").into());
+            e.lines.push(format!("§7{}", [tr!("rsh.visible"), tr!("rsh.not_full"), tr!("rsh.all_2")][v]));
+            e.lines.push(format!("§8{}", [tr!("rsh.the_autocrafters_visible_in_the_manager"), tr!("rsh.the_ones_that_still_have_free_pattern_sl"), tr!("rsh.all_autocrafters")][v]));
             return;
         }
         if inside_rect(MAN_MODE_BTN, at) {
             let m = man_client(|c| c.mode.min(3)) as usize;
-            e.lines.push("Modo de búsqueda".into());
-            e.lines.push(format!("§7{}", ["Todo", "Ingredientes del patrón", "Resultados del patrón", "Nombres de autofabricador"][m]));
+            e.lines.push(tr!("rsh.search_mode").into());
+            e.lines.push(format!("§7{}", [tr!("rsh.all"), tr!("rsh.pattern_inputs"), tr!("rsh.pattern_outputs"), tr!("rsh.autocrafter_names")][m]));
             e.lines.push(format!(
                 "§8{}",
-                ["Busca en ingredientes, resultados y nombres.", "Busca en los ingredientes de los patrones.", "Busca en los resultados de los patrones.", "Busca en los nombres de los autofabricadores."][m]
+                [tr!("rsh.searches_inputs_outputs_and_names"), tr!("rsh.searches_the_patterns_inputs"), tr!("rsh.searches_the_patterns_outputs"), tr!("rsh.searches_the_autocrafters_names")][m]
             ));
             return;
         }
@@ -1790,7 +1776,7 @@ pub fn open_wireless_monitor(host: &mut dyn ServerHost, who: u128, stack: &ItemS
         let net = rsnet::network(&*host, level, &d, pos, time);
         // 1.46.0: RS 2's «Autofabricación» permission.
         if !permitted(host, level, &net, who, PERM_AUTOCRAFTING) {
-            let _ = player.action_bar(host, Text::literal(no_permission(PERM_AUTOCRAFTING)));
+            let _ = player.action_bar(host, crate::lang::text_of(&no_permission(PERM_AUTOCRAFTING)));
             return Some(InteractionResult::SuccessServer);
         }
         let Some(&monitor) = net.shape.monitors.first() else { return Some(InteractionResult::SuccessServer) };

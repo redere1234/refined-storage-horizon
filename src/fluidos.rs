@@ -294,7 +294,7 @@ fn fluid_resource(host: &dyn Host, id: &str) -> Option<FluidResource> {
 }
 
 fn say(host: &mut dyn ServerHost, player: PlayerRef, line: &str) {
-    let _ = player.action_bar(host, Text::literal(line));
+    let _ = player.action_bar(host, crate::lang::text_of(&line));
 }
 
 
@@ -328,10 +328,10 @@ fn fluid_code(id: &str) -> i32 {
 
 fn code_name(code: i32) -> &'static str {
     match code {
-        1 => "Agua",
-        2 => "Lava",
-        3 => "Experiencia",
-        _ => "Otro líquido",
+        1 => tr!("rsh.water"),
+        2 => tr!("rsh.lava"),
+        3 => tr!("rsh.experience"),
+        _ => tr!("rsh.other_liquid"),
     }
 }
 
@@ -405,7 +405,7 @@ impl BlockPart for FluidGrid {
         let pos = click.pos;
         let Some((level, net, time, ok)) = Self::network(host, &dim, pos) else { return Some(InteractionResult::Consume) };
         if !ok {
-            say(host, player, "§cLa red no funciona (mira el Controlador)");
+            say(host, player, trs!("rsh.the_network_is_not_working_check_the_con"));
             return Some(InteractionResult::Consume);
         }
         let want = with(&CHOSEN, |m| m.get(&(dim.clone(), pos)).cloned());
@@ -524,11 +524,11 @@ impl BlockEntityPart for FluidGrid {
         let draw = &mut *event.draw;
         almacen::machine_frame(draw, o, FG_W, FG_H, "");
         let t = 0xFF40_4040;
-        draw.text("Panel de Fluidos", [o[0] + 7.0, o[1] + 6.0], t, false);
+        draw.text(tr!("rsh.fluid_grid"), [o[0] + 7.0, o[1] + 6.0], t, false);
         if g(FD_OK) == 1 {
-            draw.text(&format!("{} / {} cubos", g(FD_USED), g(FD_CAP)), [o[0] + 7.0, o[1] + 18.0], 0xFF2E_7D32, false);
+            draw.text(&tr!("rsh.buckets_2", g(FD_USED), g(FD_CAP)), [o[0] + 7.0, o[1] + 18.0], 0xFF2E_7D32, false);
         } else {
-            draw.text("La red no funciona", [o[0] + 7.0, o[1] + 18.0], 0xFFB0_2020, false);
+            draw.text(tr!("rsh.the_network_is_not_working"), [o[0] + 7.0, o[1] + 18.0], 0xFFB0_2020, false);
         }
         // 1.26.0: RS 2's light list look instead of the dark one.
         almacen::draw_inset(draw, [o[0] + FG_LIST[0] - 1.0, o[1] + FG_LIST[1] - 1.0, FG_LIST[2] + 2.0, FG_LIST[3] + 2.0], 0xFFDB_DBDB);
@@ -547,16 +547,16 @@ impl BlockEntityPart for FluidGrid {
             draw.fill([x, y + r[3] - 1.0, r[2], 1.0], 0xFF8B_8B8B);
             draw.fill([x + 2.0, y + 2.0, 11.0, 11.0], code_color(code));
             draw.text(code_name(code), [x + 17.0, y + 4.0], 0xFF40_4040, false);
-            let n = format!("{} cubos", g(FD_ROWS + 2 * i + 1));
+            let n = tr!("rsh.buckets", g(FD_ROWS + 2 * i + 1));
             let w = draw.text_width(&n);
             draw.text(&n, [x + r[2] - 3.0 - w, y + 4.0], 0xFF40_4040, false);
         }
         if !any {
-            draw.text("Sin líquidos: pon Discos de", [o[0] + 10.0, o[1] + FG_LIST[1] + 4.0], 0xFF60_6060, false);
-            draw.text("fluidos en la Unidad de Disco", [o[0] + 10.0, o[1] + FG_LIST[1] + 15.0], 0xFF60_6060, false);
-            draw.text("o Bloques de fluidos.", [o[0] + 10.0, o[1] + FG_LIST[1] + 26.0], 0xFF60_6060, false);
+            draw.text(tr!("rsh.no_liquids_put_fluid_storage"), [o[0] + 10.0, o[1] + FG_LIST[1] + 4.0], 0xFF60_6060, false);
+            draw.text(tr!("rsh.disks_in_the_disk_drive"), [o[0] + 10.0, o[1] + FG_LIST[1] + 15.0], 0xFF60_6060, false);
+            draw.text(tr!("rsh.or_fluid_storage_blocks"), [o[0] + 10.0, o[1] + FG_LIST[1] + 26.0], 0xFF60_6060, false);
         }
-        draw.text("Inventario", [o[0] + 8.0, o[1] + FG_INV - 11.0], t, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + FG_INV - 11.0], t, false);
         almacen::player_slots(draw, [o[0], o[1] + FG_INV - 84.0]);
     }
 
@@ -572,10 +572,10 @@ impl BlockEntityPart for FluidGrid {
     fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
         let start = event.lines.len();
         if almacen::inside_rect(FG_LIST, event.at) {
-            event.lines.push("Panel de Fluidos".into());
-            event.lines.push("§7Clic en un líquido: lo sacarán los cubos vacíos".into());
-            event.lines.push("§7Cubo lleno en el bloque: lo guarda en la red".into());
-            event.lines.push("§7Las tuberías también pueden meter líquido".into());
+            event.lines.push(tr!("rsh.fluid_grid").into());
+            event.lines.push(tr!("rsh.click_a_liquid_empty_buckets_will_take_i").into());
+            event.lines.push(tr!("rsh.full_bucket_on_the_block_stores_it_in_th").into());
+            event.lines.push(tr!("rsh.pipes_can_also_put_liquid_in").into());
         }
         almacen::compact_tip(host, &mut event.lines, start);
     }
@@ -732,23 +732,23 @@ impl BlockEntityPart for FluidInterface {
         let draw = &mut *event.draw;
         almacen::machine_frame(draw, o, IF_W, IF_H, "");
         let t = 0xFF40_4040;
-        draw.text("Interfaz de Fluidos", [o[0] + 7.0, o[1] + 6.0], t, false);
+        draw.text(tr!("rsh.fluid_interface"), [o[0] + 7.0, o[1] + 6.0], t, false);
         almacen::draw_inset(draw, [o[0] + 7.0, o[1] + 18.0, 162.0, 52.0], 0xFF8B_8B8B);
         let w = 0xFFFF_FFFF;
         if g(ID_OK) != 1 {
-            draw.text("La red no funciona", [o[0] + 11.0, o[1] + 22.0], 0xFFFF_8080, false);
+            draw.text(tr!("rsh.the_network_is_not_working"), [o[0] + 11.0, o[1] + 22.0], 0xFFFF_8080, false);
         } else {
-            draw.text(&format!("Red: {} cubos guardados", g(ID_STORED)), [o[0] + 11.0, o[1] + 22.0], w, false);
-            draw.text(&format!("Movido: {} L/s", g(ID_MOVED)), [o[0] + 11.0, o[1] + 33.0], w, false);
+            draw.text(&tr!("rsh.network_buckets_stored", g(ID_STORED)), [o[0] + 11.0, o[1] + 22.0], w, false);
+            draw.text(&tr!("rsh.moved_l_s", g(ID_MOVED)), [o[0] + 11.0, o[1] + 33.0], w, false);
             let side = |c: i32| match c {
-                -1 => "nada (pon un tanque)".to_string(),
-                0 => "tanque vacío".to_string(),
+                -1 => tr!("rsh.nothing_place_a_tank").to_string(),
+                0 => tr!("rsh.empty_tank").to_string(),
                 c => code_name(c).to_string(),
             };
-            draw.text(&format!("Detrás: {}", side(g(ID_BEHIND))), [o[0] + 11.0, o[1] + 44.0], w, false);
-            draw.text(&format!("Delante: {}", side(g(ID_FRONT))), [o[0] + 11.0, o[1] + 55.0], w, false);
+            draw.text(&tr!("rsh.behind", side(g(ID_BEHIND))), [o[0] + 11.0, o[1] + 44.0], w, false);
+            draw.text(&tr!("rsh.in_front", side(g(ID_FRONT))), [o[0] + 11.0, o[1] + 55.0], w, false);
         }
-        draw.text("Inventario", [o[0] + 8.0, o[1] + IF_INV - 11.0], t, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + IF_INV - 11.0], t, false);
         almacen::player_slots(draw, [o[0], o[1] + IF_INV - 84.0]);
     }
 
@@ -759,9 +759,9 @@ impl BlockEntityPart for FluidInterface {
     fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
         let start = event.lines.len();
         if almacen::inside_rect([7.0, 18.0, 162.0, 52.0], event.at) {
-            event.lines.push("Interfaz de Fluidos".into());
-            event.lines.push("§7Vacía el tanque de detrás en la red".into());
-            event.lines.push("§7y rellena el de delante con su líquido".into());
+            event.lines.push(tr!("rsh.fluid_interface").into());
+            event.lines.push(tr!("rsh.empties_the_tank_behind_into_the_network").into());
+            event.lines.push(tr!("rsh.and_fills_the_one_in_front_with_its_liqu").into());
         }
         almacen::compact_tip(host, &mut event.lines, start);
     }

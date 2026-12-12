@@ -13,6 +13,8 @@
 
 use mod_api::*;
 
+#[macro_use]
+mod lang;
 mod almacen;
 mod autocraft;
 mod energia;
@@ -260,6 +262,7 @@ impl Hooks for Mod {
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        lang::sync(&*host);
         // 1.46.0: RS 2's keys to open the wireless grid / crafting monitor from the inventory.
         if host.consume_click(MOD_ID, "abrir_panel_inalambrico") && host.mod_screen().is_none() {
             almacen::send_key_open(host, 0);
@@ -325,6 +328,7 @@ impl Hooks for Mod {
     }
 
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+        lang::sync(host);
         let id = event.stack.item().id(host);
         let mut lines = almacen::tooltip(&id);
         lines.extend(autocraft::tooltip(host, event.stack, &id));

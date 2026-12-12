@@ -292,28 +292,28 @@ pub fn with_right(id: i32, right: bool) -> i32 {
 
 pub fn redstone_tip(mode: i32) -> Vec<String> {
     vec![
-        "Modo redstone".into(),
+        tr!("rsh.redstone_mode").into(),
         format!(
             "§7{}",
             match mode {
-                1 => "Funciona solo con señal",
-                2 => "Funciona solo sin señal",
-                _ => "Ignora la redstone",
+                1 => tr!("rsh.works_only_with_a_signal"),
+                2 => tr!("rsh.works_only_without_a_signal"),
+                _ => tr!("rsh.ignores_redstone"),
             }
         ),
-        "§8Clic: cambiar · clic derecho: atrás".into(),
+        tr!("rsh.click_change_right_click_back").into(),
     ]
 }
 
 pub fn access_tip(mode: i32) -> Vec<String> {
     vec![
-        "Modo de acceso".into(),
+        tr!("rsh.access_mode").into(),
         format!(
             "§7{}",
             match mode {
-                1 => "Solo meter",
-                2 => "Solo sacar",
-                _ => "Meter y sacar",
+                1 => tr!("rsh.insert_only"),
+                2 => tr!("rsh.extract_only"),
+                _ => tr!("rsh.insert_and_extract"),
             }
         ),
     ]
@@ -321,26 +321,26 @@ pub fn access_tip(mode: i32) -> Vec<String> {
 
 pub fn void_tip(on: bool) -> Vec<String> {
     vec![
-        "Vaciar excedente".into(),
-        format!("§7{}", if on { "Sí" } else { "No" }),
-        "§8Con lista blanca: lo que no cabe de sus".into(),
-        "§8ítems se destruye.".into(),
+        tr!("rsh.void_excess").into(),
+        format!("§7{}", if on { tr!("rsh.yes_3") } else { tr!("rsh.no_3") }),
+        tr!("rsh.with_a_whitelist_what_doesn_t_fit_of_its").into(),
+        tr!("rsh.items_is_destroyed").into(),
     ]
 }
 
 pub fn filter_mode_tip(black: bool) -> Vec<String> {
     vec![
-        "Modo de filtro".into(),
-        format!("§7{}", if black { "Bloquear: todo menos la lista" } else { "Permitir: solo la lista" }),
+        tr!("rsh.filter_mode").into(),
+        format!("§7{}", if black { tr!("rsh.block_all_but_the_list") } else { tr!("rsh.allow_only_the_list") }),
     ]
 }
 
 pub fn prio_tip(p: i32) -> Vec<String> {
     vec![
-        format!("Prioridad: {p}"),
-        "§7La red mete y saca primero en la de".into(),
-        "§7prioridad más alta.".into(),
-        "§8«−» / «+»: 1 · clic derecho: 10".into(),
+        tr!("rsh.priority", p),
+        tr!("rsh.the_network_inserts_into_and_extracts_fr").into(),
+        tr!("rsh.the_highest_priority_first").into(),
+        tr!("rsh.1_right_click_10").into(),
     ]
 }
 
@@ -383,7 +383,7 @@ pub fn store_draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2]
     button(draw, o, ST_VOID, IC_VOID[g(data, b + 2).clamp(0, 1) as usize]);
     stepper(draw, o, ST_PRIO, &g(data, b + 3).to_string());
     if g(data, b + 5) != 0 {
-        draw.text("Apagado", [o[0] + 8.0, o[1] + 114.0], 0xFFC0_3030, false);
+        draw.text(tr!("rsh.off_2"), [o[0] + 8.0, o[1] + 114.0], 0xFFC0_3030, false);
     }
 }
 
@@ -409,16 +409,16 @@ pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool) -> Option<
 
 pub fn store_tooltip(data: &[i32], b: usize, at: [f32; 2]) -> Vec<String> {
     if almacen::inside_rect(ST_FILTER, at) {
-        let mut v: Vec<String> = vec!["Filtro (hasta 9)".into()];
+        let mut v: Vec<String> = vec![tr!("rsh.filter_up_to_9").into()];
         v.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
-        v.push("§7Qué puede entrar aquí (vacío: todo).".into());
-        v.push("§8Clic con un ítem: añadir/quitar · vacío: borrar".into());
+        v.push(tr!("rsh.what_can_go_in_here_empty_everything").into());
+        v.push(tr!("rsh.click_with_an_item_add_remove_empty_clea").into());
         return v;
     }
     if almacen::inside_rect(ST_RS, at) {
         let mut v = redstone_tip(g(data, b));
         if g(data, b + 5) != 0 {
-            v.push("§cAhora apagado: la red no lo usa".into());
+            v.push(tr!("rsh.off_right_now_the_network_doesn_t_use_it").into());
         }
         return v;
     }
