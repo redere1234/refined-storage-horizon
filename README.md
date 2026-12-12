@@ -1,31 +1,122 @@
-# Refined Storage Horizon
+<p align="center">
+  <img src="icon.png" alt="Refined Storage Horizon" width="160">
+</p>
 
-Port de **Refined Storage 2** (Refined Mods, licencia MIT) para [Horizon](https://playhorizon.dev) (Minecraft 26.3).
+<h1 align="center">Refined Storage Horizon</h1>
 
-Autores: **Dinorap** ([redere1234](https://github.com/redere1234)).
+<p align="center">
+  <b>Toda tu base en una sola red. · Your whole base in one network.</b><br>
+  <sub>Port de / Port of <a href="https://github.com/refinedmods/refinedstorage2">Refined Storage 2</a> para <a href="https://playhorizon.dev">Horizon</a></sub>
+</p>
 
-## Qué trae
+<p align="center">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.0-3b82f6?style=for-the-badge" alt="version 2.1.0">
+  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--11--22-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-11-22">
+  <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
+  <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
+</p>
 
-Controlador con su propia energía (cualquier mod de energía lo carga; se puede desactivar en Opciones > Mods), Cable en 16 colores, Unidad de Disco, bloques de almacenamiento de ítems y fluidos, Rejillas (almacenamiento, fabricación, patrones y fluidos), Rejilla portátil, Panel y Transmisor inalámbricos, Importador, Exportador, Interfaz, Constructor, Destructor, Detector, Almacenamiento externo, Autofabricador con Gestor y Monitor, Relay, Emisor y Receptor de red, Gestor de seguridad, Interfaz de discos, Monitor de almacenamiento, mejoras y logros.
+<p align="center">
+  <a href="#-español">🇪🇸 Español</a> · <a href="#-english">🇺🇸 English</a>
+</p>
 
-## Compilar
+---
 
-```
+## 🇪🇸 Español
+
+> Se acabaron los cofres por todas partes. Mete cada ítem y cada fluido en discos, conéctalo todo con cable y sácalo desde una sola rejilla. Busca, fabrica y automatiza sin moverte.
+
+### ✨ Qué trae
+
+| | Bloque | Para qué sirve |
+|---|---|---|
+| ⚡ | **Controlador** | El corazón de la red. Tiene su propia energía (cualquier mod de energía lo carga; se desactiva en *Opciones > Mods*) y guarda 32 000 FE. |
+| 🔌 | **Cable** | Une la red. En 16 colores para separar redes vecinas. |
+| 💾 | **Unidad de Disco y bloques de almacenamiento** | Discos de ítems (1k a 64k y creativo) y de fluidos (64k a 4096k y creativo). |
+| 🧮 | **Rejillas** | De almacenamiento, de fabricación, de patrones y de fluidos. También **Rejilla portátil** y **Panel inalámbrico**. |
+| 🔁 | **Importador / Exportador / Interfaz** | Mueven ítems entre la red y tus máquinas o cofres. |
+| 🏗️ | **Constructor / Destructor** | Colocan y rompen bloques por ti. |
+| 📦 | **Almacenamiento externo** | Lee el contenido de otros inventarios como parte de la red. |
+| 🤖 | **Autofabricador** | Con su **Gestor** y **Monitor**: pide 64 de algo y la red lo fabrica, probando todos los patrones de un mismo ítem. |
+| 📡 | **Relay, Emisor y Receptor de red, Transmisor inalámbrico** | Lleva la red lejos o enciéndela y apágala con redstone. |
+| 🔒 | **Gestor de seguridad** | Tarjetas y permisos por jugador. |
+| 📊 | **Detector, Monitor de almacenamiento, Interfaz de discos** | Vigila cantidades y gestiona discos. |
+| ⬆️ | **Mejoras y logros** | Velocidad, stack, fortuna, toque de seda y regulador. |
+
+### 📥 Instalar
+
+1. Usa **Horizon Nightly 2026-11-22** (build `f1bb66f`).
+2. Descarga `refined_storage_horizon-2.1.0.hmod` desde [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
+3. Ponlo en tu carpeta de mods de Horizon y abre el juego.
+
+### 🛠️ Compilar
+
+```sh
 cargo horizon-mod build --wasm
 ```
 
-Hecho para Horizon `f1bb66f353cf67f2aa4665293fc75c8d91186fc7` (Nightly 2026-11-22), API 0.2.
+SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 
-## Cambios
+### 📜 Cambios
 
-### 2.1.0
-- Nuevo nombre: Refined Storage Horizon. Id del mod `refined_storage_horizon` (antes `ayudantes_isla`): los mundos con la versión anterior pierden los bloques del mod.
-- Para Horizon Nightly 2026-11-22 (f1bb66f).
+**2.1.0**
+- Nuevo nombre: **Refined Storage Horizon**, id `refined_storage_horizon` (antes `ayudantes_isla`). Los mundos con la versión anterior pierden los bloques del mod.
+- Para Horizon Nightly 2026-11-22 (`f1bb66f`).
 
-### 2.0.0
-- Solo Refined Storage 2: quitados los ayudantes de isla y lo que no es de RS 2.
+**2.0.0**
+- Solo Refined Storage 2: fuera los ayudantes de isla.
 - El Controlador guarda 32 000 FE; la autofabricación prueba todos los patrones de un mismo ítem.
 
-## Licencia
+---
 
-MIT. Basado en Refined Storage 2 de Refined Mods (ver `LICENSE_REFINED_STORAGE.md`).
+## 🇺🇸 English
+
+> No more chests everywhere. Store every item and every fluid on disks, link it all with cable and pull it out from a single grid. Search, craft and automate without moving.
+
+### ✨ Features
+
+| | Block | What it does |
+|---|---|---|
+| ⚡ | **Controller** | The heart of the network. It has its own energy (any energy mod can charge it; turn it off in *Options > Mods*) and holds 32,000 FE. |
+| 🔌 | **Cable** | Connects the network. Comes in 16 colors to keep neighbouring networks apart. |
+| 💾 | **Disk Drive and storage blocks** | Item disks (1k to 64k and creative) and fluid disks (64k to 4096k and creative). |
+| 🧮 | **Grids** | Storage, crafting, pattern and fluid grids, plus the **Portable Grid** and **Wireless Grid**. |
+| 🔁 | **Importer / Exporter / Interface** | Move items between the network and your machines or chests. |
+| 🏗️ | **Constructor / Destructor** | Place and break blocks for you. |
+| 📦 | **External Storage** | Reads other inventories as part of the network. |
+| 🤖 | **Autocrafter** | With its **Manager** and **Monitor**: ask for 64 of something and the network crafts it, trying every pattern for that item. |
+| 📡 | **Relay, Network Transmitter and Receiver, Wireless Transmitter** | Take the network far away, or switch it with redstone. |
+| 🔒 | **Security Manager** | Cards and per-player permissions. |
+| 📊 | **Detector, Storage Monitor, Disk Interface** | Watch amounts and manage disks. |
+| ⬆️ | **Upgrades and advancements** | Speed, stack, fortune, silk touch and regulator. |
+
+### 📥 Install
+
+1. Run **Horizon Nightly 2026-11-22** (build `f1bb66f`).
+2. Download `refined_storage_horizon-2.1.0.hmod` from [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
+3. Drop it in your Horizon mods folder and launch the game.
+
+### 🛠️ Build
+
+```sh
+cargo horizon-mod build --wasm
+```
+
+SDK pinned to `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
+
+### 📜 Changelog
+
+**2.1.0**
+- New name: **Refined Storage Horizon**, id `refined_storage_horizon` (was `ayudantes_isla`). Worlds from the previous version lose the mod's blocks.
+- Built for Horizon Nightly 2026-11-22 (`f1bb66f`).
+
+**2.0.0**
+- Refined Storage 2 only: the island helpers are gone.
+- The Controller holds 32,000 FE; autocrafting tries every pattern for the same item.
+
+---
+
+<p align="center">
+  Hecho por / Made by <b>Dinorap</b> · <a href="https://github.com/redere1234">@redere1234</a><br>
+  <sub>Basado en / Based on Refined Storage 2 © Refined Mods (MIT). No afiliado a Refined Mods / Not affiliated with Refined Mods. Ver / See <a href="LICENSE_REFINED_STORAGE.md">LICENSE_REFINED_STORAGE.md</a>.</sub>
+</p>
