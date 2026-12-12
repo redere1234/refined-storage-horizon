@@ -1,0 +1,1809 @@
+//! 1.27.0: bloques de Refined Storage 2 que faltaban (Emisor/Receptor de red, Gestor de
+//! seguridad, Interfaz de discos, Gestor de autofabricación, Monitor de almacenamiento, Controlador
+//! creativo). Base: ids y enlaces inalámbricos Emisor -> Receptor (con Tarjeta de red).
+//! Pendiente: comportamiento de cada pantalla (ver README_1.27.0.md).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+pub const CREATIVE_CONTROLLER: &str = "refined_storage_horizon:controlador_creativo";
+pub const SECURITY_MANAGER: &str = "refined_storage_horizon:gestor_seguridad";
+pub const EMITTER: &str = "refined_storage_horizon:emisor_red";
+pub const RECEIVER: &str = "refined_storage_horizon:receptor_red";
+pub const DISK_INTERFACE: &str = "refined_storage_horizon:interfaz_discos";
+pub const AUTOCRAFTER_MANAGER: &str = "refined_storage_horizon:gestor_autocrafteo";
+pub const STORAGE_MONITOR: &str = "refined_storage_horizon:monitor_almacen";
+pub const PATTERN_GRID: &str = "refined_storage_horizon:panel_patrones";
+pub const PORTABLE_GRID: &str = "refined_storage_horizon:panel_portatil";
+pub const CREATIVE_PORTABLE_GRID: &str = "refined_storage_horizon:panel_portatil_creativo";
+
+pub const NETWORK_CARD: &str = "refined_storage_horizon:tarjeta_red";
+pub const CREATIVE_TERMINAL: &str = "refined_storage_horizon:terminal_inalambrico_creativo";
+pub const SECURITY_CARD: &str = "refined_storage_horizon:tarjeta_seguridad";
+pub const FALLBACK_SECURITY_CARD: &str = "refined_storage_horizon:tarjeta_seguridad_respaldo";
+pub const CONFIGURATION_CARD: &str = "refined_storage_horizon:tarjeta_configuracion";
+pub const RANGE_UPGRADE: &str = "refined_storage_horizon:mejora_alcance";
+pub const CREATIVE_RANGE_UPGRADE: &str = "refined_storage_horizon:mejora_alcance_creativa";
+pub const REGULATOR_UPGRADE: &str = "refined_storage_horizon:mejora_regulador";
+
+/// Enlaces Emisor -> Receptor por dimensión: (dimensión, emisor) -> receptor, y al revés.
+static LINKS: Mutex<Option<HashMap<(String, [i32; 3]), Vec<[i32; 3]>>>> = Mutex::new(None);
+
+/// Guarda el enlace de un Emisor con la Tarjeta de red que apunta a `receiver`.
+pub fn set_link(dim: &str, emitter: [i32; 3], receiver: Option<[i32; 3]>) {
+    let mut g = LINKS.lock().unwrap();
+    let m = g.get_or_insert_with(HashMap::new);
+    let dk = dim.trim_start_matches("minecraft:").to_string();
+    // quita el enlace viejo en ambos sentidos
+    if let Some(old) = m.remove(&(dk.clone(), emitter)) {
+        for r in old {
+            if let Some(v) = m.get_mut(&(dk.clone(), r)) {
+                v.retain(|p| *p != emitter);
+            }
+        }
+    }
+    if let Some(r) = receiver {
+        m.entry((dk.clone(), emitter)).or_default().push(r);
+        m.entry((dk, r)).or_default().push(emitter);
+    }
+}
+
+/// Posiciones enlazadas sin cable con `p` (Emisor <-> Receptor), en la misma dimensión.
+pub fn links_of(dk: &str, p: [i32; 3]) -> Vec<[i32; 3]> {
+    LINKS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(&(dk.to_string(), p)).cloned())
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------------------
+// 1.28.0: the parts of the RS 2 blocks and items above.
+
+use mod_api::*;
+
+use crate::almacen::{self, draw_inset, draw_slot, inside_rect, machine_frame, player_slots, text_fit};
+use crate::{fluidos, red, rsnet};
+
+const W: f32 = 176.0;
+const DARK: u32 = 0xFF40_4040;
+
+fn simple_screen(slots: Vec<Option<[f32; 2]>>, inv_y: f32) -> Screen {
+    Screen { width: W, height: inv_y + 83.0, slots, inventory_y: inv_y, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None }
+}
+
+fn frame(draw: &mut dyn DrawContext, o: [f32; 2], inv_y: f32, title: &str) {
+    machine_frame(draw, o, W, inv_y + 83.0, "");
+    draw.text(title, [o[0] + 7.0, o[1] + 6.0], DARK, false);
+    draw.text("Inventario", [o[0] + 8.0, o[1] + inv_y - 11.0], DARK, false);
+    player_slots(draw, [o[0], o[1] + inv_y - 84.0]);
+}
+
+fn net_at(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<(LevelRef, std::sync::Arc<rsnet::Net>, i64, bool)> {
+    let dim = host.dimension().to_string();
+    let level = host.level(&dim)?;
+    let time = level.game_time(&*host).unwrap_or(0);
+    let net = rsnet::network(&*host, level, &dim, pos, time);
+    let ok = rsnet::active(&net, time) && rsnet::problem(&net, time).is_none();
+    rsnet::show_active(host, level, pos, ok);
+    Some((level, net, time, ok))
+}
+
+fn every(time: i64, pos: [i32; 3], n: i64) -> bool {
+    (time + (pos[0] * 7 + pos[2] * 3 + pos[1]) as i64).rem_euclid(n) == 0
+}
+
+fn put_data(event: &mut BlockEntityTickEvent<'_>, data: Vec<i32>) {
+    if event.entity.data != data {
+        event.entity.data = data;
+    } else {
+        *event.reply = BlockEntityTickReply::Unchanged;
+    }
+}
+
+
+fn container(slots: usize, menu: &str) -> ModContainer {
+    ModContainer { slots, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(menu.into()) }
+}
+
+fn bump_parts() {
+    crate::energia::bump();
+}
+
+// ----------------------------------------------------------------- Emisor / Receptor
+
+pub const EMITTER_MENU: &str = "refined_storage_horizon:emisor_red";
+pub fn emitter_container() -> ModContainer {
+    container(1, EMITTER_MENU)
+}
+
+/// Emisor de red: with a Tarjeta de red (linked to a Receptor) in its slot, the Receptor's
+/// network and its own are one, without cable.
+pub struct Emitter;
+
+#[mod_api::horizon_part]
+impl BlockPart for Emitter {
+    fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        bump_parts();
+        None
+    }
+    fn affect_neighbors_after_removal(&self, _l: &dyn LevelHost, _e: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        bump_parts();
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for Emitter {
+    fn block_entity_ticks(&self, _h: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let dim = host.dimension().to_string();
+        let Some(level) = host.level(&dim) else { return };
+        let time = level.game_time(&*host).unwrap_or(0);
+        if !every(time, pos, 20) {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        }
+        let card = event.entity.items.first().and_then(|s| s.as_ref()).filter(|s| s.item().id(&*host) == NETWORK_CARD).and_then(red::link_of);
+        // 1.46.0: RS 2 only links within one dimension.
+        let other_dim = card.as_ref().is_some_and(|(d, _)| !d.is_empty() && !almacen::same_dim(d, &dim));
+        let target = card.as_ref().filter(|_| !other_dim).map(|(_, p)| *p);
+        let dk = dim.trim_start_matches("minecraft:").to_string();
+        let now = links_of(&dk, pos);
+        let want: Vec<[i32; 3]> = target.into_iter().collect();
+        if now != want {
+            // 1.31.1: the Receptor it no longer reaches goes dark (RS 2's `active`).
+            for old in now.iter().filter(|p| !want.contains(p)) {
+                if level.block(&*host, *old).is_some_and(|b| rsnet::canon(&b.id(&*host)) == RECEIVER) {
+                    rsnet::show_active(host, level, *old, false);
+                }
+            }
+            set_link(&dim, pos, target);
+            bump_parts();
+        }
+        let ok = net_at(host, pos).is_some_and(|n| n.3);
+        let linked = target.is_some_and(|r| level.block(&*host, r).is_some_and(|b| rsnet::canon(&b.id(&*host)) == RECEIVER));
+        // 1.31.1: as in RS 2, the Receptor (and the Emisor) light up while the link carries
+        // a working network.
+        if let Some(r) = target.filter(|_| linked) {
+            rsnet::show_active(host, level, r, ok);
+        }
+        rsnet::show_active(host, level, pos, ok && linked);
+        let t = card.as_ref().map(|c| c.1).unwrap_or([0; 3]);
+        let state = transmitter_state(card.is_some(), other_dim, linked, ok);
+        let dist = distance(pos, t);
+        let energy = if state == TX_TRANSMITTING { 2 * rsnet::COST_LINK as i32 } else { 0 };
+        put_data(event, vec![ok as i32, state, t[0], t[1], t[2], dist, energy]);
+    }
+    fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
+        Some(simple_screen(vec![Some([80.0, 22.0])], 84.0))
+    }
+    fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = event.origin;
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let draw = &mut *event.draw;
+        frame(draw, o, 84.0, "Emisor de red");
+        draw_slot(draw, o[0] + 79.0, o[1] + 21.0);
+        // 1.46.0: RS 2's status line, then where it points and what it uses.
+        let (line, col) = transmitter_status(g(1), g(5), english());
+        text_fit(draw, &line, [o[0] + 8.0, o[1] + 44.0], 160.0, col, false);
+        if g(1) != TX_MISSING_CARD {
+            text_fit(draw, &format!("→ {} {} {}", g(2), g(3), g(4)), [o[0] + 8.0, o[1] + 56.0], 160.0, DARK, false);
+        }
+        if g(6) > 0 {
+            draw.text(&format!("{} FE/t", g(6)), [o[0] + 120.0, o[1] + 56.0], DARK, false);
+        }
+    }
+    fn screen_click(&self, _h: &dyn ClientHost, _e: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        None
+    }
+}
+
+// 1.46.0: the Network Transmitter's states, as RS 2 shows them.
+pub const TX_MISSING_CARD: i32 = 0;
+pub const TX_UNREACHABLE: i32 = 1;
+pub const TX_OTHER_DIMENSION: i32 = 2;
+pub const TX_TRANSMITTING: i32 = 3;
+pub const TX_INACTIVE: i32 = 4;
+
+/// The state from: a card in the slot, its Receptor in another dimension, the Receptor there,
+/// the network working.
+pub fn transmitter_state(card: bool, other_dim: bool, linked: bool, working: bool) -> i32 {
+    if !card {
+        TX_MISSING_CARD
+    } else if other_dim {
+        TX_OTHER_DIMENSION
+    } else if !working {
+        TX_INACTIVE
+    } else if !linked {
+        TX_UNREACHABLE
+    } else {
+        TX_TRANSMITTING
+    }
+}
+
+/// Blocks between two positions, rounded.
+pub fn distance(a: [i32; 3], b: [i32; 3]) -> i32 {
+    let d = |i: usize| (a[i] - b[i]) as f64;
+    (d(0) * d(0) + d(1) * d(1) + d(2) * d(2)).sqrt().round().min(i32::MAX as f64) as i32
+}
+
+/// The status text and colour of a state (RS 2's lang lines).
+pub fn transmitter_status(state: i32, dist: i32, en: bool) -> (String, u32) {
+    let red_c = 0xFFB0_2020;
+    match (state, en) {
+        (TX_MISSING_CARD, false) => ("Falta la Tarjeta de red".into(), red_c),
+        (TX_MISSING_CARD, true) => ("Missing Network Card".into(), red_c),
+        (TX_UNREACHABLE, false) => ("Receptor inalcanzable".into(), red_c),
+        (TX_UNREACHABLE, true) => ("Unreachable".into(), red_c),
+        (TX_OTHER_DIMENSION, false) => ("El Receptor está en otra dimensión".into(), red_c),
+        (TX_OTHER_DIMENSION, true) => ("Receiver in a different dimension".into(), red_c),
+        (TX_TRANSMITTING, false) => (format!("Transmitiendo: {dist} bloque(s)"), 0xFF2E_7D32),
+        (TX_TRANSMITTING, true) => (format!("{dist} block(s)"), 0xFF2E_7D32),
+        (_, false) => ("Inactivo".into(), 0xFF80_8080),
+        (_, true) => ("Inactive".into(), 0xFF80_8080),
+    }
+}
+
+/// Tarjeta de red: clic derecho sobre un Receptor de red la enlaza a él.
+pub struct NetworkCard;
+
+#[mod_api::horizon_part]
+impl ItemPart for NetworkCard {
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return Some(InteractionResult::Success) };
+        let player = host.player(event.player)?;
+        let level = player.level(&*host)?;
+        let id = level.block(&*host, event.pos)?.id(&*host);
+        let slot = match event.hand {
+            Hand::Off => 40,
+            _ => player.selected_slot(&*host)? as u32,
+        };
+        // 1.35.2: as in RS 2, a click on a Receptor links (crouching or not); crouching
+        // elsewhere clears the link. Before, Shift on the Receptor cleared it instead.
+        if red::sneaking(&*host, player) && rsnet::canon(&id) != RECEIVER {
+            if red::link_of(event.stack).is_none() {
+                return Some(InteractionResult::SuccessServer);
+            }
+            let mut data = crate::autocraft::custom_data(event.stack).unwrap_or_default();
+            data.remove(&red::LINK_KEY.into());
+            data.remove(&red::DIM_KEY.into());
+            let mut patch = Compound::new();
+            patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+            let mut s = event.stack.clone();
+            s.apply_components(&patch).ok()?;
+            let _ = player.set_inventory_slot(host, slot, Some(s));
+            let _ = player.action_bar(host, Text::literal("Tarjeta de red sin enlace."));
+            return Some(InteractionResult::SuccessServer);
+        }
+        if rsnet::canon(&id) != RECEIVER {
+            return None;
+        }
+        let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let new = red::with_link(event.stack, &dim, event.pos)?;
+        let _ = player.set_inventory_slot(host, slot, Some(new));
+        // RS 2: «Enlazado a %d, %d, %d en %s.»
+        let p = event.pos;
+        let _ = player.action_bar(host, Text::literal(&format!("Enlazado a {}, {}, {} en {}.", p[0], p[1], p[2], dim)));
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+// ----------------------------------------------------------------- Gestor de seguridad
+
+pub const SECURITY_MENU: &str = "refined_storage_horizon:gestor_seguridad";
+pub const SECURITY_SLOTS: usize = 9;
+const OWNER_KEY: &str = "ayudantes_dueno";
+const OWNER_NAME: &str = "ayudantes_dueno_nombre";
+
+pub fn security_container() -> ModContainer {
+    container(SECURITY_SLOTS, SECURITY_MENU)
+}
+
+fn card_owner(stack: &ItemStack) -> Option<(String, String)> {
+    let data = crate::autocraft::custom_data(stack)?;
+    let id = match data.get(&OWNER_KEY.into()) {
+        Some(Tag::String(s)) => s.to_string_lossy(),
+        _ => return None,
+    };
+    let name = match data.get(&OWNER_NAME.into()) {
+        Some(Tag::String(s)) => s.to_string_lossy(),
+        _ => String::new(),
+    };
+    Some((id, name))
+}
+
+fn uuid_str(u: u128) -> String {
+    format!("{u:032x}")
+}
+
+// 1.46.0: RS 2's six permissions on each Tarjeta de seguridad (and the fallback card).
+pub const PERM_INSERT: i32 = 1;
+pub const PERM_EXTRACT: i32 = 2;
+pub const PERM_AUTOCRAFTING: i32 = 4;
+pub const PERM_OPEN: i32 = 8;
+pub const PERM_BUILD: i32 = 16;
+pub const PERM_SECURITY: i32 = 32;
+pub const PERM_ALL: i32 = 63;
+pub const PERMS: [i32; 6] = [PERM_INSERT, PERM_EXTRACT, PERM_AUTOCRAFTING, PERM_OPEN, PERM_BUILD, PERM_SECURITY];
+const PERM_KEY: &str = "ayudantes_permisos";
+
+/// RS 2's names (es_es / en_us), in the order of [`PERMS`].
+pub fn perm_name(i: usize) -> (&'static str, &'static str) {
+    [("Insertar", "Insert"), ("Extraer", "Extract"), ("Autofabricación", "Autocrafting"), ("Abrir", "Open"), ("Construir", "Build"), ("Seguridad", "Security")][i.min(5)]
+}
+
+/// The permissions a card grants (a card saved before 1.46.0 grants all of them).
+pub fn card_mask(stack: &ItemStack) -> i32 {
+    match crate::autocraft::custom_data(stack).and_then(|d| d.get(&PERM_KEY.into()).cloned()) {
+        Some(Tag::Int(v)) => v & PERM_ALL,
+        Some(Tag::Byte(v)) => v as i32 & PERM_ALL,
+        _ => PERM_ALL,
+    }
+}
+
+/// The card with `mask` written into it.
+pub fn with_mask(stack: &ItemStack, mask: i32) -> Option<ItemStack> {
+    let mut data = crate::autocraft::custom_data(stack).unwrap_or_default();
+    data.insert(PERM_KEY.into(), Tag::Int(mask & PERM_ALL));
+    let mut patch = Compound::new();
+    patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+    let mut s = stack.clone();
+    s.apply_components(&patch).ok()?;
+    Some(s)
+}
+
+/// A card as the rule sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CardView {
+    /// A Tarjeta de seguridad bound to this player id, with its permissions.
+    Player(String, i32),
+    /// A Tarjeta de seguridad de respaldo with its permissions.
+    Fallback(i32),
+}
+
+/// RS 2's rule: the player's own card decides; else the fallback card; else nothing is
+/// allowed. Kept from 1.28.0: a network whose managers hold no card at all stays open.
+pub fn decide(cards: &[CardView], me: &str, perm: i32) -> bool {
+    if cards.is_empty() {
+        return true;
+    }
+    if let Some(m) = cards.iter().find_map(|c| match c {
+        CardView::Player(o, m) if o == me => Some(*m),
+        _ => None,
+    }) {
+        return m & perm == perm;
+    }
+    if let Some(m) = cards.iter().find_map(|c| match c {
+        CardView::Fallback(m) => Some(*m),
+        _ => None,
+    }) {
+        return m & perm == perm;
+    }
+    false
+}
+
+fn net_cards(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net) -> Vec<CardView> {
+    let mut v = Vec::new();
+    for &p in &net.shape.security {
+        let Some(e) = host.block_entity(level, p) else { continue };
+        for i in 0..SECURITY_SLOTS {
+            let Some(card) = almacen::be_slot(&*host, e, i) else { continue };
+            let id = card.item().id(&*host);
+            if id == FALLBACK_SECURITY_CARD {
+                v.push(CardView::Fallback(card_mask(&card)));
+            } else if id == SECURITY_CARD
+                && let Some((o, _)) = card_owner(&card)
+            {
+                v.push(CardView::Player(o, card_mask(&card)));
+            }
+        }
+    }
+    v
+}
+
+/// 1.46.0: whether `player` holds `perm` (one of `PERM_*`) on the network.
+pub fn permitted(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net, player: u128, perm: i32) -> bool {
+    if net.shape.security.is_empty() {
+        return true;
+    }
+    let cards = net_cards(host, level, net);
+    decide(&cards, &uuid_str(player), perm)
+}
+
+/// The RS 2 message for a missing permission.
+pub fn no_permission(perm: i32) -> &'static str {
+    match perm {
+        PERM_INSERT => "§cNo tienes permiso para insertar.",
+        PERM_EXTRACT => "§cNo tienes permiso para extraer.",
+        PERM_AUTOCRAFTING => "§cNo tienes permiso de autofabricación.",
+        PERM_BUILD => "§cNo tienes permiso para construir aquí.",
+        PERM_SECURITY => "§cNo tienes permiso de seguridad.",
+        _ => "§cNo tienes permiso para abrir esto.",
+    }
+}
+
+/// 1.46.0: RS 2's «Construir»: placing a network block next to a network needs it there.
+/// (Breaking is not checked: the game's break hook does not say who breaks.)
+pub fn build_allowed(host: &mut dyn ServerHost, event: &EntityPlaceEvent) -> bool {
+    let Some(placer) = event.placer else { return true };
+    let Some(who) = placer.uuid(host) else { return true };
+    let Some(player) = host.player(who) else { return true };
+    let sel = player.selected_slot(&*host).unwrap_or(0) as u32;
+    let slots = player.inventory_slots(&*host).unwrap_or_default();
+    let network_item = slots.iter().filter(|(i, _)| *i == sel || *i == 40).any(|(_, st)| rsnet::node_of(&st.item().id(&*host)).is_some());
+    if !network_item {
+        return true;
+    }
+    let Some(level) = player.level(&*host) else { return true };
+    let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+    let time = level.game_time(&*host).unwrap_or(0);
+    let p = [event.pos.x, event.pos.y, event.pos.z];
+    for off in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
+        let n = [p[0] + off[0], p[1] + off[1], p[2] + off[2]];
+        if !level.block(&*host, n).is_some_and(|b| rsnet::node_of(&b.id(&*host)).is_some()) {
+            continue;
+        }
+        let net = rsnet::network(&*host, level, &dim, n, time);
+        if !permitted(host, level, &net, who, PERM_BUILD) {
+            let _ = player.action_bar(host, Text::literal(no_permission(PERM_BUILD)));
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `player` may use the network (the «Abrir» permission).
+pub fn allowed(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net, player: u128) -> bool {
+    permitted(host, level, net, player, PERM_OPEN)
+}
+
+/// Checks `perm` for the player at the network of `pos` (in the player's level); says why not.
+pub fn check_at(host: &mut dyn ServerHost, player: u128, dim: &str, pos: [i32; 3], perm: i32) -> bool {
+    let Some(level) = host.level(dim) else { return true };
+    let time = level.game_time(&*host).unwrap_or(0);
+    let net = rsnet::network(&*host, level, dim, pos, time);
+    if permitted(host, level, &net, player, perm) {
+        return true;
+    }
+    if let Some(p) = host.player(player) {
+        let _ = p.action_bar(host, Text::literal(no_permission(perm)));
+    }
+    false
+}
+
+/// 1.46.0: whether the screens speak English (the mod's screens are in Spanish).
+pub fn english() -> bool {
+    false
+}
+
+// 1.46.0: the manager's screen: card slots, then the six checkboxes of the chosen card.
+pub const SEC_INV_Y: f32 = 108.0;
+pub const SB_SELECT: i32 = 100;
+pub const SB_TOGGLE: i32 = 200;
+pub const SB_RESET: i32 = 300;
+fn perm_box(i: usize) -> [f32; 4] {
+    [8.0 + (i % 2) as f32 * 82.0, 60.0 + (i / 2) as f32 * 13.0, 9.0, 9.0]
+}
+
+pub struct SecurityManager;
+
+#[mod_api::horizon_part]
+impl BlockPart for SecurityManager {
+    /// 1.46.0: opening the manager needs the «Seguridad» permission (RS 2).
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.side != LogicalSide::Server {
+            return None;
+        }
+        let dim = click.dimension.key().id().to_string();
+        if !check_at(host, click.player, &dim, click.pos, PERM_SECURITY) {
+            return Some(InteractionResult::Consume);
+        }
+        None
+    }
+    fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        bump_parts();
+        None
+    }
+    fn affect_neighbors_after_removal(&self, _l: &dyn LevelHost, _e: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        bump_parts();
+    }
+}
+
+fn is_card(id: &str) -> bool {
+    id == SECURITY_CARD || id == FALLBACK_SECURITY_CARD
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for SecurityManager {
+    fn block_entity_ticks(&self, _h: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let Some(level) = host.level(host.dimension()) else { return };
+        let time = level.game_time(&*host).unwrap_or(0);
+        if !every(time, pos, 10) {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        }
+        let ok = net_at(host, pos).is_some_and(|n| n.3) as i32;
+        let mut cards = 0;
+        let mut fallback = 0;
+        for s in event.entity.items.iter().flatten() {
+            let id = s.item().id(&*host);
+            if id == SECURITY_CARD && card_owner(s).is_some() {
+                cards += 1;
+            } else if id == FALLBACK_SECURITY_CARD {
+                fallback = 1;
+            }
+        }
+        let sel = almacen::read_int(&event.entity.nbt, "sel").clamp(0, SECURITY_SLOTS as i32 - 1);
+        let (mask, kind) = match event.entity.items.get(sel as usize).and_then(|s| s.as_ref()) {
+            Some(c) if is_card(&c.item().id(&*host)) => (card_mask(c), if c.item().id(&*host) == FALLBACK_SECURITY_CARD { 2 } else { 1 }),
+            _ => (-1, 0),
+        };
+        put_data(event, vec![ok, cards, fallback, sel, mask, kind]);
+    }
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        let id = event.context.id;
+        let dim = host.dimension().to_string();
+        if !check_at(host, event.context.player, &dim, event.context.pos, PERM_SECURITY) {
+            return;
+        }
+        if (SB_SELECT..SB_SELECT + SECURITY_SLOTS as i32).contains(&id) {
+            event.entity.nbt.insert("sel".into(), Tag::Int(id - SB_SELECT));
+        } else if (SB_TOGGLE..SB_TOGGLE + 6).contains(&id) || id == SB_RESET {
+            let sel = almacen::read_int(&event.entity.nbt, "sel").clamp(0, SECURITY_SLOTS as i32 - 1) as usize;
+            let Some(Some(card)) = event.entity.items.get(sel).cloned() else { return };
+            if !is_card(&card.item().id(&*host)) {
+                return;
+            }
+            let mask = if id == SB_RESET { PERM_ALL } else { card_mask(&card) ^ PERMS[(id - SB_TOGGLE) as usize] };
+            if let Some(new) = with_mask(&card, mask) {
+                event.entity.items[sel] = Some(new);
+            }
+        } else {
+            return;
+        }
+        // The screen shows it at once; the networks read the cards again.
+        if event.entity.data.len() >= 6 {
+            let sel = almacen::read_int(&event.entity.nbt, "sel").clamp(0, SECURITY_SLOTS as i32 - 1) as usize;
+            let (m, k) = match event.entity.items.get(sel).and_then(|s| s.as_ref()) {
+                Some(c) if is_card(&c.item().id(&*host)) => (card_mask(c), if c.item().id(&*host) == FALLBACK_SECURITY_CARD { 2 } else { 1 }),
+                _ => (-1, 0),
+            };
+            event.entity.data[3] = sel as i32;
+            event.entity.data[4] = m;
+            event.entity.data[5] = k;
+        }
+        bump_parts();
+    }
+    fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
+        Some(simple_screen((0..SECURITY_SLOTS).map(|i| Some([8.0 + i as f32 * 18.0, 22.0])).collect(), SEC_INV_Y))
+    }
+    fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = event.origin;
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let en = english();
+        let draw = &mut *event.draw;
+        frame(draw, o, SEC_INV_Y, if en { "Security Manager" } else { "Gestor de seguridad" });
+        for i in 0..SECURITY_SLOTS {
+            draw_slot(draw, o[0] + 7.0 + i as f32 * 18.0, o[1] + 21.0);
+        }
+        // 1.46.0: a tab under each slot picks the card to edit (green: the chosen one).
+        for i in 0..SECURITY_SLOTS {
+            let x = o[0] + 8.0 + i as f32 * 18.0;
+            draw.fill([x, o[1] + 40.0, 16.0, 5.0], if g(3) == i as i32 { 0xFF2E_7D32 } else { 0xFF8B_8B8B });
+        }
+        let line = if g(5) == 0 {
+            if en { "Click a card to edit it".to_string() } else { "Pulsa una tarjeta para editarla".to_string() }
+        } else if g(5) == 2 {
+            if en { "Fallback Security Card".to_string() } else { "Tarjeta de seguridad de respaldo".to_string() }
+        } else if en {
+            "Security Card".to_string()
+        } else {
+            "Tarjeta de seguridad".to_string()
+        };
+        text_fit(draw, &line, [o[0] + 8.0, o[1] + 48.0], 92.0, DARK, false);
+        if g(5) != 0 {
+            let m = g(4);
+            for (i, bit) in PERMS.iter().enumerate() {
+                let r = perm_box(i);
+                let (x, y) = (o[0] + r[0], o[1] + r[1]);
+                draw.fill([x, y, 9.0, 9.0], 0xFF37_3737);
+                draw.fill([x + 1.0, y + 1.0, 7.0, 7.0], 0xFFFF_FFFF);
+                if m & bit != 0 {
+                    draw.fill([x + 2.0, y + 2.0, 5.0, 5.0], 0xFF2E_7D32);
+                }
+                let (es, eng) = perm_name(i);
+                draw.text(if en { eng } else { es }, [x + 12.0, y + 1.0], DARK, false);
+            }
+            draw.text(if en { "[Reset]" } else { "[Restablecer]" }, [o[0] + 104.0, o[1] + 48.0], 0xFF20_4080, false);
+        } else if g(2) == 0 && g(1) == 0 {
+            text_fit(draw, if en { "No cards: the network is open" } else { "Sin tarjetas: la red está abierta" }, [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
+        } else if g(2) == 0 {
+            text_fit(draw, if en { "No fallback card: others can't do anything" } else { "Sin tarjeta de respaldo: los demás no pueden nada" }, [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
+        }
+        if g(0) == 0 {
+            draw.text(if en { "The network is not working" } else { "La red no funciona" }, [o[0] + 100.0, o[1] + 6.0], 0xFFB0_2020, false);
+        }
+    }
+    fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        let at = e.at;
+        let d = e.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        // The tabs under the slots pick the card to edit.
+        if at[1] >= 39.0 && at[1] < 46.0 && at[0] >= 7.0 && at[0] < 7.0 + 18.0 * SECURITY_SLOTS as f32 {
+            return Some(SB_SELECT + (((at[0] - 7.0) / 18.0) as i32).min(SECURITY_SLOTS as i32 - 1));
+        }
+        if g(5) == 0 {
+            return None;
+        }
+        if at[1] >= 47.0 && at[1] < 57.0 && at[0] >= 100.0 && at[0] < 168.0 {
+            return Some(SB_RESET);
+        }
+        for i in 0..6 {
+            let r = perm_box(i);
+            if at[0] >= r[0] && at[0] < r[0] + 78.0 && at[1] >= r[1] && at[1] < r[1] + r[3] + 2.0 {
+                return Some(SB_TOGGLE + i as i32);
+            }
+        }
+        None
+    }
+}
+
+/// Tarjeta de seguridad: clic derecho al aire la pone a tu nombre.
+pub struct SecurityCard;
+
+#[mod_api::horizon_part]
+impl ItemPart for SecurityCard {
+    fn use_item(&self, host: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return Some(InteractionResult::Success) };
+        let player = host.player(event.player)?;
+        let name = player.name(&*host).unwrap_or_default();
+        let mut data = crate::autocraft::custom_data(event.stack).unwrap_or_default();
+        data.insert(OWNER_KEY.into(), Tag::String(uuid_str(event.player).as_str().into()));
+        data.insert(OWNER_NAME.into(), Tag::String(name.as_str().into()));
+        let mut patch = Compound::new();
+        patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+        let mut s = event.stack.clone();
+        s.apply_components(&patch).ok()?;
+        let slot = match event.hand {
+            Hand::Off => 40,
+            _ => player.selected_slot(&*host)? as u32,
+        };
+        let _ = player.set_inventory_slot(host, slot, Some(s));
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+/// 1.46.0: «Permisos: Insertar, Extraer…» of a card.
+pub fn perm_line(mask: i32) -> String {
+    let on: Vec<&str> = (0..6).filter(|&i| mask & PERMS[i] != 0).map(|i| perm_name(i).0).collect();
+    if on.is_empty() { "§cSin permisos".into() } else { format!("§7Permisos: {}", on.join(", ")) }
+}
+
+/// The tooltips of the cards.
+pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
+    match id {
+        SECURITY_CARD => {
+            let mut v = match card_owner(stack) {
+                Some((_, n)) => vec![format!("§aDe {}", if n.is_empty() { "un jugador".into() } else { n })],
+                None => vec!["§7Clic derecho: ponla a tu nombre".into(), "§7y métela en el Gestor de seguridad".into()],
+            };
+            v.push(perm_line(card_mask(stack)));
+            v
+        }
+        FALLBACK_SECURITY_CARD => vec!["§7En el Gestor de seguridad: para quien no tenga tarjeta".into(), perm_line(card_mask(stack))],
+        CONFIGURATION_CARD => vec!["§7Shift + clic derecho en un puerto: copia".into(), "§7Clic derecho en otro: pega filtro y modo".into()],
+        RANGE_UPGRADE => vec!["§7En un Panel: +16 bloques de alcance".into(), "§7para el Panel inalámbrico (hasta 4)".into()],
+        CREATIVE_RANGE_UPGRADE => vec!["§7En un Panel: alcance sin límite".into()],
+        REGULATOR_UPGRADE => vec!["§7En un Exportador: solo rellena hasta".into(), "§7una pila de cada ítem del filtro".into()],
+        WIRELESS_MONITOR | CREATIVE_WIRELESS_MONITOR => match red::link_of(stack) {
+            Some((_, p)) => vec![format!("§aEnlazado a la red de {} {} {}", p[0], p[1], p[2]), "§7Clic derecho: abre el Monitor de autofabricación".into()],
+            None => vec!["§cSin enlazar".into(), "§8Shift + clic derecho en un bloque de la red".into()],
+        },
+        NETWORK_CARD => match red::link_of(stack) {
+            Some((_, p)) => vec![format!("§aReceptor en {} {} {}", p[0], p[1], p[2]), "§7Métela en el Emisor de red".into()],
+            None => vec!["§7Clic derecho en un Receptor de red".into(), "§7y métela en el Emisor de red".into()],
+        },
+        _ => Vec::new(),
+    }
+}
+
+// ----------------------------------------------------------------- Interfaz de discos
+
+pub const DISK_IF_MENU: &str = "refined_storage_horizon:interfaz_discos";
+pub fn disk_interface_container() -> ModContainer {
+    container(12, DISK_IF_MENU)
+}
+/// Items (or millibuckets) it moves each half second.
+const DISK_IF_RATE: u64 = 64;
+
+/// Interfaz de discos (RS's Disk Interface): the discs in its 6 left slots are emptied into the
+/// network and then moved to the 6 right slots.
+pub struct DiskInterface;
+
+#[mod_api::horizon_part]
+impl BlockPart for DiskInterface {
+    fn use_without_item(&self, _host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.side == LogicalSide::Server {
+            crate::rscfg::remember_open(click.player, click.dimension.key().id().to_string(), click.pos);
+        }
+        None
+    }
+    fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        bump_parts();
+        None
+    }
+    fn affect_neighbors_after_removal(&self, _l: &dyn LevelHost, _e: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        bump_parts();
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for DiskInterface {
+    fn block_entity_ticks(&self, _h: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let Some(level) = host.level(host.dimension()) else { return };
+        let time = level.game_time(&*host).unwrap_or(0);
+        if every(time, pos, 5) {
+            crate::rscfg::publish_filter(&(host.dimension().to_string(), pos), &event.entity.nbt, true, time);
+        }
+        if !every(time, pos, 10) {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        }
+        let Some((level, net, time, ok)) = net_at(host, pos) else { return };
+        if event.entity.items.len() < 12 {
+            event.entity.items.resize(12, None);
+        }
+        let mut moved = 0u64;
+        let mut working = 0;
+        // 1.43.0: RS 2's redstone mode, transfer mode and filter.
+        let redstone_off = !crate::rscfg::redstone_ok(&*host, level, pos, &event.entity.nbt);
+        let extract_mode = almacen::read_int(&event.entity.nbt, crate::rscfg::K_TRANSFER) != 0;
+        let filter = almacen::Filter::read(&event.entity.nbt);
+        let passes = |id: &str| filter.ids.is_empty() || filter.ids.iter().any(|f| f == id) != filter.except;
+        if ok && !redstone_off && extract_mode {
+            // From the network into the disc, until it is full or nothing passes.
+            for i in 0..6 {
+                let Some(disk) = event.entity.items[i].clone() else { continue };
+                let id = disk.item().id(&*host);
+                let mut done = true;
+                if almacen::disk_capacity(&id) > 0 {
+                    let sources = net.sources();
+                    let all = almacen::aggregate(host, level, &sources);
+                    for (_, (proto, n)) in all {
+                        if n == 0 || !passes(&proto.item().id(&*host)) {
+                            continue;
+                        }
+                        let want = n.min(DISK_IF_RATE) as u32;
+                        // How many the disc takes, before taking them out.
+                        let Some((_, fits)) = almacen::disk_add(&*host, &disk, &proto, want) else { continue };
+                        let got = almacen::extract(host, level, &sources, &proto, fits);
+                        if got == 0 {
+                            continue;
+                        }
+                        if let Some((d, put)) = almacen::disk_add(&*host, &disk, &proto, got) {
+                            event.entity.items[i] = Some(d);
+                            moved += put as u64;
+                            if put < got
+                                && let Some(back) = almacen::keep_count(proto.clone(), got - put)
+                            {
+                                let _ = almacen::insert(host, level, &sources, back);
+                            }
+                            done = false;
+                        } else if let Some(back) = almacen::keep_count(proto.clone(), got) {
+                            let _ = almacen::insert(host, level, &sources, back);
+                        }
+                        break;
+                    }
+                }
+                if done {
+                    if let Some(j) = (6..12).find(|&j| event.entity.items[j].is_none()) {
+                        event.entity.items[j] = event.entity.items[i].take();
+                    }
+                } else {
+                    working += 1;
+                }
+                break;
+            }
+            if moved > 0 {
+                let _ = rsnet::draw(host, level, &net, time, (moved.div_ceil(16) as u32).saturating_mul(red::COST_PER_16 as u32));
+            }
+        }
+        if ok && !redstone_off && !extract_mode {
+            for i in 0..6 {
+                let Some(disk) = event.entity.items[i].clone() else { continue };
+                let id = disk.item().id(&*host);
+                let empty;
+                if almacen::is_storage_disk_id(&id) {
+                    match almacen::disk_first(&*host, &disk).filter(|(_, p, _)| passes(&p.item().id(&*host))) {
+                        Some((key, proto, n)) => {
+                            let take = n.min(DISK_IF_RATE) as u32;
+                            let mut st = proto.clone();
+                            let _ = st.set_count(take.min(host.max_stack_size(proto.item()).unwrap_or(64)));
+                            let tried = st.count();
+                            let left = almacen::insert(host, level, &net.sources(), st).map_or(0, |l| l.count());
+                            let got = (tried - left) as u64;
+                            if got > 0 {
+                                event.entity.items[i] = almacen::disk_sub(&disk, &key, got);
+                                moved += got;
+                            }
+                            empty = false;
+                        }
+                        None => empty = true,
+                    }
+                } else if fluidos::fluid_capacity(&id) > 0 {
+                    let mut e = fluidos::entries(&disk);
+                    match e.first().cloned() {
+                        Some((f, n)) => {
+                            let got = fluidos::insert(host, level, fluidos::Store::Net(&net), &f, n.min(DISK_IF_RATE * 1000));
+                            if got > 0 {
+                                e[0].1 -= got;
+                                event.entity.items[i] = fluidos::with_entries(&disk, &e);
+                                moved += got / 1000;
+                            }
+                            empty = false;
+                        }
+                        None => empty = true,
+                    }
+                } else {
+                    empty = true;
+                }
+                if empty {
+                    if let Some(j) = (6..12).find(|&j| event.entity.items[j].is_none()) {
+                        event.entity.items[j] = event.entity.items[i].take();
+                    }
+                } else {
+                    working += 1;
+                }
+                break;
+            }
+            if moved > 0 {
+                let _ = rsnet::draw(host, level, &net, time, (moved.div_ceil(16) as u32).saturating_mul(red::COST_PER_16 as u32));
+            }
+        }
+        let data = vec![
+            ok as i32,
+            working,
+            moved.min(32767) as i32,
+            almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2),
+            extract_mode as i32,
+            filter.except as i32,
+            redstone_off as i32,
+        ];
+        if event.entity.data != data {
+            event.entity.data = data;
+        }
+    }
+    fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
+        let mut s: Vec<Option<[f32; 2]>> = (0..6).map(|i| Some([26.0 + (i % 3) as f32 * 18.0, 22.0 + (i / 3) as f32 * 18.0])).collect();
+        s.extend((0..6).map(|i| Some([98.0 + (i % 3) as f32 * 18.0, 22.0 + (i / 3) as f32 * 18.0])));
+        Some(simple_screen(s, DIF_INV_Y))
+    }
+    fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = event.origin;
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let draw = &mut *event.draw;
+        frame(draw, o, DIF_INV_Y, "Interfaz de discos");
+        // 1.43.0: RS 2's buttons and filter row.
+        crate::rscfg::button(draw, o, DIF_RS, crate::rscfg::IC_RS[g(3).clamp(0, 2) as usize]);
+        crate::rscfg::button(draw, o, DIF_TRANSFER, crate::rscfg::IC_TRANSFER[g(4).clamp(0, 1) as usize]);
+        crate::rscfg::button(draw, o, DIF_MODE, crate::rscfg::IC_FILTER[g(5).clamp(0, 1) as usize]);
+        draw.text("Filtro", [o[0] + 8.0, o[1] + DIF_FILTER[1] - 10.0], DARK, false);
+        let filter = almacen::client_touch();
+        for k in 0..9 {
+            let x = o[0] + 8.0 + 18.0 * k as f32;
+            draw_slot(draw, x, o[1] + DIF_FILTER[1] + 1.0);
+            if let Some(key) = filter.get(k).and_then(|id| Identifier::parse(id).ok()).and_then(|i| _h.item_key(&i)) {
+                draw.item(key, [x, o[1] + DIF_FILTER[1] + 1.0], 16.0);
+            }
+        }
+        for i in 0..6 {
+            draw_slot(draw, o[0] + 25.0 + (i % 3) as f32 * 18.0, o[1] + 21.0 + (i / 3) as f32 * 18.0);
+            draw_slot(draw, o[0] + 97.0 + (i % 3) as f32 * 18.0, o[1] + 21.0 + (i / 3) as f32 * 18.0);
+        }
+        draw.text("→", [o[0] + 84.0, o[1] + 31.0], DARK, false);
+        let line = if g(0) == 0 {
+            ("La red no funciona".to_string(), 0xFFB0_2020)
+        } else if g(6) != 0 {
+            ("Apagado por redstone".to_string(), 0xFFB0_2020)
+        } else if g(1) > 0 && g(4) != 0 {
+            (format!("Llenando: {} /0,5 s", g(2)), 0xFF2E_7D32)
+        } else if g(1) > 0 {
+            (format!("Vaciando: {} /0,5 s", g(2)), 0xFF2E_7D32)
+        } else {
+            ("Pon discos a la izquierda".to_string(), 0xFF80_8080)
+        };
+        text_fit(draw, &line.0, [o[0] + 8.0, o[1] + 62.0], 160.0, line.1, false);
+    }
+    fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        use crate::rscfg::{B_RS, B_TRANSFER, with_right};
+        if inside_rect(DIF_RS, e.at) {
+            return Some(with_right(B_RS, e.right));
+        }
+        if inside_rect(DIF_TRANSFER, e.at) {
+            return Some(with_right(B_TRANSFER, e.right));
+        }
+        if inside_rect(DIF_MODE, e.at) {
+            return Some(almacen::B_FILTER_MODE);
+        }
+        if inside_rect(DIF_FILTER, e.at) {
+            return Some(almacen::B_FILTER);
+        }
+        None
+    }
+    fn screen_tooltip(&self, _h: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
+        let g = |i: usize| e.data.get(i).copied().unwrap_or(0);
+        let at = e.at;
+        if inside_rect(DIF_RS, at) {
+            e.lines.extend(crate::rscfg::redstone_tip(g(3)));
+        } else if inside_rect(DIF_TRANSFER, at) {
+            e.lines.push("Modo de transferencia".into());
+            e.lines.push(if g(4) != 0 { "§7Desde la red: llena los discos".into() } else { "§7A la red: vacía los discos".into() });
+            e.lines.push("§8El disco pasa a la derecha al terminar.".into());
+        } else if inside_rect(DIF_MODE, at) {
+            e.lines.extend(crate::rscfg::filter_mode_tip(g(5) != 0));
+        } else if inside_rect(DIF_FILTER, at) {
+            e.lines.push("Filtro (hasta 9)".into());
+            e.lines.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
+            e.lines.push("§7Qué ítems mueve (vacío: todos).".into());
+            e.lines.push("§8Clic con un ítem: añadir/quitar · vacío: borrar".into());
+        }
+    }
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        if !crate::rscfg::handle(event.context.id, &mut event.entity.nbt) {
+            crate::rscfg::handle_filter(&*host, event.context.id, &mut event.entity.nbt, event.carried.as_ref());
+        }
+    }
+}
+
+const DIF_INV_Y: f32 = 112.0;
+const DIF_RS: [f32; 4] = [5.0, 21.0, 18.0, 18.0];
+const DIF_TRANSFER: [f32; 4] = [5.0, 40.0, 18.0, 18.0];
+const DIF_MODE: [f32; 4] = [153.0, 21.0, 18.0, 18.0];
+const DIF_FILTER: [f32; 4] = [7.0, 76.0, 162.0, 18.0];
+
+// ----------------------------------------------------------------- Monitor de almacenamiento
+
+pub const MONITOR_MENU: &str = "refined_storage_horizon:monitor_almacen";
+pub fn monitor_container() -> ModContainer {
+    container(1, MONITOR_MENU)
+}
+const MON_KEY: &str = "ayudantes_monitor_item";
+const VIS_ITEM: &str = "vis_item";
+const VIS_COUNT: &str = "vis_cantidad";
+const MB_SET: i32 = 1;
+const MB_TAKE1: i32 = 2;
+const MB_TAKE64: i32 = 3;
+const MON_GHOST: [f32; 4] = [79.0, 21.0, 18.0, 18.0];
+const MON_B1: [f32; 4] = [40.0, 46.0, 44.0, 14.0];
+const MON_B64: [f32; 4] = [92.0, 46.0, 44.0, 14.0];
+
+fn mon_item(host: &dyn Host, nbt: &Compound) -> Option<ItemStack> {
+    match nbt.get(&MON_KEY.into()) {
+        Some(Tag::Compound(c)) => ItemStack::from_nbt(host, c),
+        _ => None,
+    }
+}
+
+/// Monitor de almacenamiento: shows on its front how many of one item the network holds; its
+/// screen sets the item (click the box with it) and takes 1 or 64.
+pub struct StorageMonitor;
+
+#[mod_api::horizon_part]
+impl BlockPart for StorageMonitor {
+    fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        bump_parts();
+        None
+    }
+    fn affect_neighbors_after_removal(&self, _l: &dyn LevelHost, _e: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        bump_parts();
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for StorageMonitor {
+    fn block_entity_ticks(&self, _h: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let Some(level) = host.level(host.dimension()) else { return };
+        let time = level.game_time(&*host).unwrap_or(0);
+        if !every(time, pos, 20) {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        }
+        let Some((level, net, _, ok)) = net_at(host, pos) else { return };
+        let item = mon_item(&*host, &event.entity.nbt);
+        let count = match (&item, ok) {
+            (Some(it), true) => {
+                let key = almacen::stack_key(&*host, it);
+                let all = almacen::aggregate(host, level, &net.sources());
+                key.and_then(|k| all.get(&k).map(|v| v.1)).unwrap_or(0)
+            }
+            _ => 0,
+        };
+        let mut data = vec![0i32; crate::menu::DATA_FILTER_ID + crate::menu::FILTER_ID_SLOTS];
+        data[0] = ok as i32;
+        data[1] = (count >> 15).min(32767) as i32;
+        data[2] = (count & 0x7FFF) as i32;
+        let id = item.as_ref().map(|s| s.item().id(&*host));
+        for (i, v) in crate::menu::pack_id(id.as_deref()).into_iter().enumerate() {
+            data[crate::menu::DATA_FILTER_ID + i] = v;
+        }
+        let old = match event.entity.nbt.get(&VIS_COUNT.into()) {
+            Some(Tag::Long(v)) => *v,
+            _ => -1,
+        };
+        let mut changed = false;
+        if old != count as i64 {
+            event.entity.nbt.insert(VIS_COUNT.into(), Tag::Long(count as i64));
+            changed = true;
+        }
+        if event.entity.data != data {
+            event.entity.data = data;
+            changed = true;
+        }
+        if changed {
+            host.block_entity_sync(pos);
+        } else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut c = Compound::new();
+        if let Some(t) = event.entity.nbt.get(&MON_KEY.into()) {
+            c.insert(VIS_ITEM.into(), t.clone());
+        }
+        if let Some(t) = event.entity.nbt.get(&VIS_COUNT.into()) {
+            c.insert(VIS_COUNT.into(), t.clone());
+        }
+        Some(c)
+    }
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        let Some(Tag::Compound(c)) = event.entity.nbt.get(&VIS_ITEM.into()) else { return };
+        let Some(stack) = ItemStack::from_nbt(host, c) else { return };
+        let count = match event.entity.nbt.get(&VIS_COUNT.into()) {
+            Some(Tag::Long(v)) => *v,
+            _ => 0,
+        };
+        let facing = event.state.property(&host.block_states(), "facing").ok().flatten().unwrap_or("north").to_string();
+        let deg = match facing.as_str() {
+            "east" => -90.0,
+            "south" => 180.0,
+            "west" => 90.0,
+            _ => 0.0,
+        };
+        let draw = &mut *event.draw;
+        draw.push();
+        if deg != 0.0 {
+            draw.rotate_about([0.0, 1.0, 0.0], deg, [0.5, 0.5, 0.5]);
+        }
+        // The item on the front face (north), then its count under it.
+        draw.push();
+        draw.translate([0.5, 0.58, -0.01]);
+        draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0, 0.0, 0.0]);
+        draw.scale([0.45, 0.45, 0.02]);
+        let _ = draw.item(&stack, ItemDisplayContext::Gui, None, 0);
+        draw.pop();
+        draw.push();
+        draw.translate([0.5, 0.28, -0.012]);
+        draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0, 0.0, 0.0]);
+        // 1.30.0: the count read mirrored on the front (x was flipped twice: the 180° turn and a
+        // negative x scale); only y is flipped now, as vanilla's signs draw their text.
+        draw.scale([0.012, -0.012, 0.012]);
+        let text = Text::literal(&short_count(count));
+        let w = draw.text_width(&text).unwrap_or(0.0);
+        let _ = draw.text(&text, [-w / 2.0, 0.0], 0xFFFFFF, true, None);
+        draw.pop();
+        draw.pop();
+    }
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        let pos = event.context.pos;
+        match event.context.id {
+            MB_SET => {
+                match event.carried.as_ref().filter(|s| s.count() > 0) {
+                    Some(s) => {
+                        let mut one = s.clone();
+                        let _ = one.set_count(1);
+                        if let Some(n) = one.to_nbt(&*host) {
+                            event.entity.nbt.insert(MON_KEY.into(), Tag::Compound(n));
+                        }
+                    }
+                    None => {
+                        event.entity.nbt.remove(&MON_KEY.into());
+                    }
+                }
+                host.block_entity_sync(pos);
+            }
+            MB_TAKE1 | MB_TAKE64 => {
+                let Some(proto) = mon_item(&*host, &event.entity.nbt) else { return };
+                let want = if event.context.id == MB_TAKE1 { 1 } else { host.max_stack_size(proto.item()).unwrap_or(64).min(64) };
+                let same = match event.carried.as_ref() {
+                    None => true,
+                    Some(c) => c.count() == 0 || (almacen::stack_key(&*host, c) == almacen::stack_key(&*host, &proto)),
+                };
+                if !same {
+                    return;
+                }
+                let have = event.carried.as_ref().map_or(0, |c| c.count());
+                let room = host.max_stack_size(proto.item()).unwrap_or(64).saturating_sub(have).min(want);
+                if room == 0 {
+                    return;
+                }
+                let Some((level, net, time, ok)) = net_at(host, pos) else { return };
+                if !ok {
+                    return;
+                }
+                let got = almacen::extract(host, level, &net.sources(), &proto, room);
+                if got > 0 {
+                    let mut st = proto.clone();
+                    let _ = st.set_count(have + got);
+                    *event.carried = Some(st);
+                    let _ = rsnet::draw(host, level, &net, time, red::COST_PER_16 as u32);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
+        Some(simple_screen(vec![None], 84.0))
+    }
+    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = event.origin;
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let item = crate::menu::unpack_id(d).and_then(|id| Identifier::parse(&id).ok()).and_then(|i| host.item_key(&i));
+        let draw = &mut *event.draw;
+        frame(draw, o, 84.0, "Monitor de almacenamiento");
+        draw_slot(draw, o[0] + MON_GHOST[0], o[1] + MON_GHOST[1]);
+        if let Some(k) = item {
+            draw.item(k, [o[0] + MON_GHOST[0] + 1.0, o[1] + MON_GHOST[1] + 1.0], 16.0);
+            let n = ((g(1) as u64) << 15) | g(2) as u64;
+            let s = format!("{} en la red", n);
+            text_fit(draw, &s, [o[0] + 104.0, o[1] + 26.0], 66.0, DARK, false);
+            for (r, label) in [(MON_B1, "Sacar 1"), (MON_B64, "Sacar 64")] {
+                draw_inset(draw, [o[0] + r[0], o[1] + r[1], r[2], r[3]], 0xFFB8_B8B8);
+                let w = draw.text_width(label);
+                draw.text(label, [o[0] + r[0] + (r[2] - w) / 2.0, o[1] + r[1] + 3.0], DARK, false);
+            }
+        } else {
+            text_fit(draw, "Clic en el hueco con un ítem", [o[0] + 8.0, o[1] + 46.0], 160.0, 0xFF80_8080, false);
+        }
+        if g(0) == 0 {
+            draw.text("La red no funciona", [o[0] + 8.0, o[1] + 62.0], 0xFFB0_2020, false);
+        }
+    }
+    fn screen_click(&self, _h: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        if inside_rect(MON_GHOST, event.at) {
+            return Some(MB_SET);
+        }
+        if inside_rect(MON_B1, event.at) {
+            return Some(MB_TAKE1);
+        }
+        if inside_rect(MON_B64, event.at) {
+            return Some(MB_TAKE64);
+        }
+        None
+    }
+}
+
+fn short_count(n: i64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1e6)
+    } else if n >= 10_000 {
+        format!("{}k", n / 1000)
+    } else {
+        n.to_string()
+    }
+}
+
+// ----------------------------------------------------------------- Gestor de autofabricación
+
+pub const MANAGER_MENU: &str = "refined_storage_horizon:gestor_autocrafteo";
+pub fn manager_container() -> ModContainer {
+    container(1, MANAGER_MENU)
+}
+/// 1.34.0: RS 2's Autocrafter Manager: every Autofabricador of the network as a name row and
+/// a row of its 9 pattern slots; a click with a pattern puts it in, an empty hand takes it out.
+/// The list scrolls by the bar on the right (a row at a time).
+const MAN_TEX: &str = "refined_storage_horizon:gui/rs/autocrafter_manager";
+const MAN_NAME_TEX: &str = "refined_storage_horizon:gui/rs/autocrafter_name";
+const MAN_W: f32 = 193.0;
+const MAN_H: f32 = 172.0;
+const MAN_LIST: [f32; 4] = [7.0, 19.0, 162.0, 54.0];
+const MAN_BAR: [f32; 4] = [174.0, 20.0, 12.0, 52.0];
+const MAN_VIS: usize = 3;
+const MAN_VIEW_KEY: &str = "man_vista";
+const MAN_VIEW_BTN: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
+const MB_MAN_VIEW: i32 = 930;
+
+/// 1.43.0: the autocrafters RS 2's manager lists for a view type: 0 visible ones, 1 those
+/// with a free pattern slot, 2 all.
+fn man_crafters(host: &dyn Host, level: LevelRef, net: &rsnet::Net, view: i32) -> Vec<[i32; 3]> {
+    net.shape
+        .crafters
+        .iter()
+        .copied()
+        .filter(|&c| match view {
+            0 => crate::autocraft::crafter_visible(&(net.dim.clone(), c)),
+            1 => host.block_entity(level, c).is_some_and(|e| (0..crate::autocraft::SLOTS).any(|k| almacen::be_slot(host, e, k).is_none())),
+            _ => true,
+        })
+        .collect()
+}
+const MB_MAN_SLOT: i32 = 10_000;
+const MAN_SEARCH: [f32; 4] = [94.0, 5.0, 76.0, 12.0];
+const MAN_MODE_BTN: [f32; 4] = [-23.0, 27.0, 18.0, 18.0];
+
+
+/// Gestor de autofabricación (RS's Autocrafter Manager).
+pub struct AutocrafterManager;
+
+#[mod_api::horizon_part]
+impl BlockPart for AutocrafterManager {
+    fn use_without_item(&self, _host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.side == LogicalSide::Server {
+            crate::rscfg::remember_open(click.player, click.dimension.key().id().to_string(), click.pos);
+        }
+        None
+    }
+    fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        bump_parts();
+        None
+    }
+    fn affect_neighbors_after_removal(&self, _l: &dyn LevelHost, _e: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        bump_parts();
+    }
+}
+
+// 1.44.0: the manager's list travels as the panels' list (items + a status text), so every
+// autocrafter and its nine patterns reach the screen, searched and scrolled there as RS 2.
+const REC: char = '\u{1e}';
+const FLD: char = '\u{1f}';
+
+/// One autocrafter as the manager's screen reads it.
+struct ManRow {
+    ci: usize,
+    name: String,
+    slots: Vec<Option<(ItemStack, String, Vec<String>)>>,
+}
+
+#[derive(Default)]
+struct ManClient {
+    search: String,
+    focused: bool,
+    mode: u8,
+    scroll: usize,
+    names: HashMap<String, String>,
+}
+
+static MAN_CLIENT: Mutex<Option<ManClient>> = Mutex::new(None);
+
+fn man_client<R>(f: impl FnOnce(&mut ManClient) -> R) -> R {
+    almacen::with(&MAN_CLIENT, f)
+}
+
+pub fn manager_closed() {
+    man_client(|c| {
+        c.focused = false;
+        c.scroll = 0;
+    });
+}
+
+fn id_name(host: &dyn ClientHost, id: &str) -> String {
+    if id.is_empty() {
+        return String::new();
+    }
+    if let Some(n) = man_client(|c| c.names.get(id).cloned()) {
+        return n;
+    }
+    let n = Identifier::parse(id)
+        .ok()
+        .and_then(|i| host.item_key(&i))
+        .and_then(|k| ItemStack::new(k, 1))
+        .map(|st| host.hover_name(&st))
+        .unwrap_or_default();
+    man_client(|c| {
+        if c.names.len() > 2048 {
+            c.names.clear();
+        }
+        c.names.insert(id.to_string(), n.clone());
+    });
+    n
+}
+
+/// The rows received, filtered by the search and its mode (0 all, 1 inputs, 2 outputs, 3 names).
+fn man_rows(host: &dyn ClientHost) -> Vec<ManRow> {
+    let (entries, status) = almacen::client_rows();
+    let by: HashMap<u32, (ItemStack, String)> = entries.into_iter().map(|(st, n, i)| (i, (st, n))).collect();
+    let (q, mode) = man_client(|c| (c.search.trim().to_lowercase(), c.mode));
+    let mut out = Vec::new();
+    for rec in status.split(REC).filter(|r| !r.is_empty()) {
+        let f: Vec<&str> = rec.split(FLD).collect();
+        if f.len() < 3 {
+            continue;
+        }
+        let typed = f[0].to_string();
+        let name = if !typed.is_empty() {
+            typed
+        } else {
+            let n = id_name(host, f[1]);
+            if n.is_empty() { "Autofabricador".to_string() } else { n }
+        };
+        let ci: usize = f[2].parse().unwrap_or(usize::MAX);
+        let mut slots = Vec::new();
+        for k in 0..crate::autocraft::SLOTS {
+            let cell = f.get(3 + k).copied().unwrap_or("");
+            let mut parts = cell.splitn(2, ';');
+            let idx = parts.next().and_then(|x| x.parse::<u32>().ok());
+            let ins: Vec<String> = parts.next().unwrap_or("").split(',').filter(|x| !x.is_empty()).map(|x| id_name(host, x)).collect();
+            slots.push(idx.and_then(|i| by.get(&i).cloned()).map(|(st, n)| (st, n, ins)));
+        }
+        if !q.is_empty() {
+            let hit = |t: &str| t.to_lowercase().contains(&q);
+            let names = hit(&name);
+            let outs = slots.iter().flatten().any(|(_, n, _)| hit(n));
+            let ins = slots.iter().flatten().any(|(_, _, i)| i.iter().any(|x| hit(x)));
+            let ok = match mode {
+                1 => ins,
+                2 => outs,
+                3 => names,
+                _ => names || outs || ins,
+            };
+            if !ok {
+                continue;
+            }
+        }
+        out.push(ManRow { ci, name, slots });
+    }
+    out
+}
+
+pub fn manager_char(c: char) -> bool {
+    man_client(|m| {
+        if !m.focused {
+            return false;
+        }
+        if !c.is_control() && m.search.chars().count() < 40 {
+            m.search.push(c);
+            m.scroll = 0;
+        }
+        true
+    })
+}
+
+pub fn manager_key(key: &str) -> bool {
+    let name = key.strip_prefix("key.keyboard.").unwrap_or(key);
+    man_client(|m| {
+        if !m.focused {
+            return false;
+        }
+        match name {
+            "escape" | "enter" | "keypad.enter" | "tab" => m.focused = false,
+            "backspace" => {
+                m.search.pop();
+                m.scroll = 0;
+            }
+            _ => {}
+        }
+        true
+    })
+}
+
+pub fn manager_scroll(host: &dyn ClientHost, amount: f64) -> bool {
+    let lines = man_rows(host).len() * 2;
+    let max = lines.saturating_sub(MAN_VIS);
+    man_client(|m| {
+        if amount > 0.0 {
+            m.scroll = m.scroll.saturating_sub(1);
+        } else if amount < 0.0 {
+            m.scroll = (m.scroll + 1).min(max);
+        }
+    });
+    true
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for AutocrafterManager {
+    fn block_entity_ticks(&self, _h: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let dim = host.dimension().to_string();
+        let Some(level) = host.level(&dim) else { return };
+        let time = level.game_time(&*host).unwrap_or(0);
+        if !every(time, pos, 5) {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        }
+        let Some((level, net, _, ok)) = net_at(host, pos) else { return };
+        let view = almacen::read_int(&event.entity.nbt, MAN_VIEW_KEY).clamp(0, 2);
+        let crafters = man_crafters(host, level, &net, view);
+        let mut items: Vec<almacen::Listed> = Vec::new();
+        let mut recs: Vec<String> = Vec::new();
+        let mut total = 0;
+        for (ci, &c) in crafters.iter().enumerate() {
+            let (name, faced) = crate::autocraft::crafter_label(&*host, level, c);
+            let mut f = vec![name.replace([REC, FLD], " "), faced.unwrap_or_default(), ci.to_string()];
+            let e = host.block_entity(level, c);
+            for k in 0..crate::autocraft::SLOTS {
+                let Some(st) = e.and_then(|e| almacen::be_slot(&*host, e, k)) else {
+                    f.push(String::new());
+                    continue;
+                };
+                total += 1;
+                let (proto, ins) = match crate::autocraft::read_pattern(&*host, &st) {
+                    Some(p) => (p.proto_out(), p.inputs.iter().flatten().map(|i| i.item().id(&*host)).collect::<Vec<_>>().join(",")),
+                    None => (st.clone(), String::new()),
+                };
+                match almacen::stack_key(&*host, &proto) {
+                    Some(key) => {
+                        f.push(format!("{};{ins}", items.len()));
+                        items.push(almacen::Listed { key, proto, count: 1, craft: false });
+                    }
+                    None => f.push(String::new()),
+                }
+            }
+            recs.push(f.join(&FLD.to_string()));
+        }
+        let status = recs.join(&REC.to_string());
+        let version = almacen::version_of(std::iter::once(status.as_str()));
+        let listing = almacen::Listing { version, power: ok, items, filter: Vec::new(), output: String::new(), status };
+        almacen::with(&almacen::LISTINGS, |m| {
+            m.insert((dim.clone(), pos), listing);
+        });
+        let mut data = vec![ok as i32, crafters.len().min(32767) as i32, total.min(32767), 0, 0, view];
+        data.resize(27, 0);
+        put_data(event, data);
+    }
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        let pos = event.context.pos;
+        let id = event.context.id;
+        if id == MB_MAN_VIEW || id == MB_MAN_VIEW + crate::rscfg::RIGHT {
+            let v = almacen::read_int(&event.entity.nbt, MAN_VIEW_KEY).rem_euclid(3);
+            let n = if id == MB_MAN_VIEW { (v + 1) % 3 } else { (v + 2) % 3 };
+            event.entity.nbt.insert(MAN_VIEW_KEY.into(), Tag::Int(n));
+            return;
+        }
+        let Some((level, net, _, _)) = net_at(host, pos) else { return };
+        let view = almacen::read_int(&event.entity.nbt, MAN_VIEW_KEY).clamp(0, 2);
+        let crafters = man_crafters(host, level, &net, view);
+        if !(MB_MAN_SLOT..MB_MAN_SLOT + (crafters.len() * 9) as i32).contains(&id) {
+            return;
+        }
+        let i = (id - MB_MAN_SLOT) as usize;
+        let k = i % 9;
+        if k >= crate::autocraft::SLOTS {
+            return;
+        }
+        let Some(&c) = crafters.get(i / 9) else { return };
+        let Some(e) = host.block_entity(level, c) else { return };
+        let inside = almacen::be_slot(&*host, e, k);
+        let carried = event.carried.clone().filter(|s| s.count() > 0);
+        match carried {
+            Some(st) => {
+                let pid = st.item().id(&*host);
+                if pid != crate::autocraft::PATTERN_ENCODED && pid != crate::autocraft::PATTERN_PROCESSING {
+                    return;
+                }
+                if inside.is_some() && st.count() > 1 {
+                    return;
+                }
+                let one = almacen::keep_count(st.clone(), 1);
+                if almacen::be_set(host, e, k, one) {
+                    *event.carried = if inside.is_some() { inside } else { almacen::keep_count(st.clone(), st.count() - 1) };
+                }
+            }
+            None => {
+                if inside.is_some() && almacen::be_set(host, e, k, None) {
+                    *event.carried = inside;
+                }
+            }
+        }
+    }
+    fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
+        Some(Screen { width: MAN_W, height: MAN_H, slots: vec![None], inventory_y: 90.0, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None })
+    }
+    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let _ = almacen::client_touch();
+        let o = event.origin;
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let rows = man_rows(host);
+        let draw = &mut *event.draw;
+        let (search, focused, mode, scroll) = man_client(|c| {
+            let max = (rows.len() * 2).saturating_sub(MAN_VIS);
+            c.scroll = c.scroll.min(max);
+            (c.search.clone(), c.focused, c.mode, c.scroll)
+        });
+        crate::rscfg::button(draw, o, MAN_VIEW_BTN, 52 + g(5).clamp(0, 2) as u8);
+        crate::rscfg::button(draw, o, MAN_MODE_BTN, 48 + mode.min(3));
+        if !draw.sprite(MAN_TEX, [0.0, 0.0, MAN_W, MAN_H], [o[0], o[1], MAN_W, MAN_H], None) {
+            machine_frame(draw, o, MAN_W, MAN_H, "");
+            draw_inset(draw, [o[0] + MAN_LIST[0], o[1] + MAN_LIST[1], MAN_LIST[2], MAN_LIST[3]], 0xFFDB_DBDB);
+            draw_inset(draw, [o[0] + MAN_SEARCH[0], o[1] + MAN_SEARCH[1], MAN_SEARCH[2], MAN_SEARCH[3]], 0xFF8B_8B8B);
+            player_slots(draw, [o[0], o[1] + 90.0 - 84.0]);
+        }
+        text_fit(draw, "Gestor de autofabricación", [o[0] + 7.0, o[1] + 6.0], MAN_SEARCH[0] - 10.0, DARK, false);
+        let shown = if focused { format!("{search}_") } else { search.clone() };
+        text_fit(draw, &shown, [o[0] + MAN_SEARCH[0] + 2.0, o[1] + MAN_SEARCH[1] + 2.0], MAN_SEARCH[2] - 4.0, 0xFFFF_FFFF, false);
+        draw.text("Inventario", [o[0] + 8.0, o[1] + 79.0], DARK, false);
+        if g(0) == 0 {
+            text_fit(draw, "La red no funciona", [o[0] + 10.0, o[1] + 23.0], 156.0, 0xFFB0_2020, false);
+            return;
+        }
+        if rows.is_empty() {
+            let t = if g(1) == 0 { "No hay autofabricadores" } else { "Nada coincide con la búsqueda" };
+            text_fit(draw, t, [o[0] + 10.0, o[1] + 23.0], 156.0, 0xFF60_6060, false);
+        }
+        for r in 0..MAN_VIS {
+            let line = scroll + r;
+            let Some(row) = rows.get(line / 2) else { break };
+            let y = o[1] + MAN_LIST[1] + 18.0 * r as f32;
+            if line % 2 == 0 {
+                draw.sprite(MAN_NAME_TEX, [0.0, 0.0, 162.0, 18.0], [o[0] + MAN_LIST[0], y, 162.0, 18.0], None);
+                text_fit(draw, &row.name, [o[0] + MAN_LIST[0] + 4.0, y + 5.0], 154.0, DARK, false);
+            } else {
+                for k in 0..9 {
+                    let x = o[0] + MAN_LIST[0] + 18.0 * k as f32;
+                    draw_slot(draw, x, y);
+                    if let Some(Some((st, _, _))) = row.slots.get(k) {
+                        draw.item_stack(st, [x + 1.0, y + 1.0], 16.0);
+                    }
+                }
+            }
+        }
+        let max_off = (rows.len() * 2).saturating_sub(MAN_VIS) as f32;
+        let t = if max_off > 0.0 { scroll as f32 / max_off } else { 0.0 };
+        let ky = o[1] + MAN_BAR[1] + t * (MAN_BAR[3] - 15.0);
+        let knob = if max_off > 0.0 { "refined_storage_horizon:gui/rs/scrollbar" } else { "refined_storage_horizon:gui/rs/scrollbar_disabled" };
+        if !draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], [o[0] + MAN_BAR[0], ky, 12.0, 15.0], None) {
+            draw_inset(draw, [o[0] + MAN_BAR[0], ky, 12.0, 15.0], if max_off > 0.0 { 0xFFC6_C6C6 } else { 0xFF9A_9A9A });
+        }
+    }
+    fn screen_tooltip(&self, host: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
+        let at = e.at;
+        if inside_rect(MAN_VIEW_BTN, at) {
+            let v = e.data.get(5).copied().unwrap_or(0).clamp(0, 2) as usize;
+            e.lines.push("Tipo de vista".into());
+            e.lines.push(format!("§7{}", ["Visibles", "Sin llenar", "Todos"][v]));
+            e.lines.push(format!("§8{}", ["Los autofabricadores visibles en el Gestor.", "Los que aún tienen huecos de patrón libres.", "Todos los autofabricadores."][v]));
+            return;
+        }
+        if inside_rect(MAN_MODE_BTN, at) {
+            let m = man_client(|c| c.mode.min(3)) as usize;
+            e.lines.push("Modo de búsqueda".into());
+            e.lines.push(format!("§7{}", ["Todo", "Ingredientes del patrón", "Resultados del patrón", "Nombres de autofabricador"][m]));
+            e.lines.push(format!(
+                "§8{}",
+                ["Busca en ingredientes, resultados y nombres.", "Busca en los ingredientes de los patrones.", "Busca en los resultados de los patrones.", "Busca en los nombres de los autofabricadores."][m]
+            ));
+            return;
+        }
+        if inside_rect(MAN_LIST, at) {
+            let rows = man_rows(host);
+            let scroll = man_client(|c| c.scroll);
+            let r = ((at[1] - MAN_LIST[1]) / 18.0) as usize;
+            let k = ((at[0] - MAN_LIST[0]) / 18.0) as usize;
+            let line = scroll + r;
+            if line % 2 == 1
+                && let Some(row) = rows.get(line / 2)
+                && let Some(Some((_, name, ins))) = row.slots.get(k)
+            {
+                e.lines.push(name.clone());
+                if !ins.is_empty() {
+                    e.lines.push(format!("§7{}", ins.join(", ")));
+                }
+            }
+        }
+    }
+    fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        let at = event.at;
+        if inside_rect(MAN_SEARCH, at) {
+            man_client(|c| {
+                c.focused = true;
+                if event.right {
+                    c.search.clear();
+                    c.scroll = 0;
+                }
+            });
+            return None;
+        }
+        man_client(|c| c.focused = false);
+        if inside_rect(MAN_VIEW_BTN, at) {
+            return Some(crate::rscfg::with_right(MB_MAN_VIEW, event.right));
+        }
+        if inside_rect(MAN_MODE_BTN, at) {
+            man_client(|c| {
+                c.mode = if event.right { (c.mode + 3) % 4 } else { (c.mode + 1) % 4 };
+                c.scroll = 0;
+            });
+            return None;
+        }
+        let rows = man_rows(host);
+        if inside_rect(MAN_BAR, at) {
+            let max = (rows.len() * 2).saturating_sub(MAN_VIS);
+            let f = ((at[1] - MAN_BAR[1]) / MAN_BAR[3]).clamp(0.0, 1.0);
+            man_client(|c| c.scroll = (f * max as f32).round() as usize);
+            return None;
+        }
+        if inside_rect(MAN_LIST, at) {
+            let scroll = man_client(|c| c.scroll);
+            let r = ((at[1] - MAN_LIST[1]) / 18.0) as usize;
+            let k = ((at[0] - MAN_LIST[0]) / 18.0) as usize;
+            let line = scroll + r;
+            if r < MAN_VIS
+                && k < 9
+                && line % 2 == 1
+                && let Some(row) = rows.get(line / 2)
+                && row.ci != usize::MAX
+            {
+                return Some(MB_MAN_SLOT + (row.ci * 9 + k) as i32);
+            }
+        }
+        None
+    }
+}
+
+// ----------------------------------------------------------------- Rejilla portátil
+
+/// 1.30.0: the Rejilla portátil works as RS 2's Portable Grid: on its own (no cable, no
+/// controller), with the storage panel's screen over the disc in its slot. It is registered
+/// with the storage panel's container and part (`almacen::Panel`), which reads this.
+pub fn is_portable(block: &str) -> bool {
+    let b = rsnet::canon(block);
+    b == PORTABLE_GRID || b == CREATIVE_PORTABLE_GRID
+}
+/// The disc's slot: the last of the panel's right column (slot 0 is the input).
+pub const PORTABLE_DISK: usize = 4;
+
+
+// ----------------------------------------------------------------- Tarjeta de configuración
+
+const CONFIG_KEY: &str = "ayudantes_config";
+/// The settings a card copies: the filter, its mode and the Detector's amount.
+const CONFIG_FIELDS: [&str; 3] = ["filtro_gen", "filtro_gen_modo", "det_paso"];
+
+/// Tarjeta de configuración (RS 2's Configuration Card): Shift + clic derecho en un
+/// Importador, Exportador, Interfaz, Constructor, Destructor o Detector copia su filtro y
+/// modo; clic derecho en otro los pega.
+pub struct ConfigCard;
+
+#[mod_api::horizon_part]
+impl ItemPart for ConfigCard {
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return Some(InteractionResult::Success) };
+        let player = host.player(event.player)?;
+        let level = player.level(&*host)?;
+        let id = level.block(&*host, event.pos)?.id(&*host);
+        if red::port_kind(&id).is_none() {
+            return None;
+        }
+        let entity = host.block_entity(level, event.pos)?;
+        if red::sneaking(&*host, player) {
+            let saved = entity.data(&*host).unwrap_or_default();
+            let mut conf = Compound::new();
+            for &k in CONFIG_FIELDS.iter().chain(crate::rscfg::CONFIG_FIELDS.iter()) {
+                if let Some(v) = saved.get(&k.into()) {
+                    conf.insert(k.into(), v.clone());
+                }
+            }
+            let mut data = crate::autocraft::custom_data(event.stack).unwrap_or_default();
+            data.insert(CONFIG_KEY.into(), Tag::Compound(conf));
+            let mut patch = Compound::new();
+            patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+            let mut s = event.stack.clone();
+            s.apply_components(&patch).ok()?;
+            let slot = match event.hand {
+                Hand::Off => 40,
+                _ => player.selected_slot(&*host)? as u32,
+            };
+            let _ = player.set_inventory_slot(host, slot, Some(s));
+        } else {
+            let data = crate::autocraft::custom_data(event.stack)?;
+            let Some(Tag::Compound(conf)) = data.get(&CONFIG_KEY.into()) else { return Some(InteractionResult::SuccessServer) };
+            let mut merged = conf.clone();
+            // A setting the copied block did not have is cleared on this one.
+            for &k in CONFIG_FIELDS.iter().chain(crate::rscfg::CONFIG_FIELDS.iter()) {
+                if merged.get(&k.into()).is_none() && k == "filtro_gen" {
+                    merged.insert(k.into(), Tag::String("".into()));
+                }
+            }
+            let _ = entity.merge_data(host, merged);
+        }
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+// ----------------------------------------------------------------- Monitor de autofabricación inalámbrico
+
+pub const WIRELESS_MONITOR: &str = "refined_storage_horizon:monitor_crafteo_inalambrico";
+pub const CREATIVE_WIRELESS_MONITOR: &str = "refined_storage_horizon:monitor_crafteo_inalambrico_creativo";
+
+/// Monitor de autofabricación inalámbrico: Shift + clic derecho en un bloque de la red lo enlaza;
+/// clic derecho abre el Monitor de autofabricación de esa red, cerca de un Transmisor inalámbrico.
+pub struct WirelessMonitor;
+
+#[mod_api::horizon_part]
+impl ItemPart for WirelessMonitor {
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return None };
+        let player = host.player(event.player)?;
+        if !red::sneaking(&*host, player) {
+            return None;
+        }
+        let level = player.level(&*host)?;
+        let id = level.block(&*host, event.pos)?.id(&*host);
+        if rsnet::node_of(&id).is_none() {
+            return None;
+        }
+        let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let new = red::with_link(event.stack, &dim, event.pos)?;
+        let slot = match event.hand {
+            Hand::Off => 40,
+            _ => player.selected_slot(&*host)? as u32,
+        };
+        let _ = player.set_inventory_slot(host, slot, Some(new));
+        Some(InteractionResult::SuccessServer)
+    }
+
+    fn use_item(&self, host: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return None };
+        let player = host.player(event.player)?;
+        if red::sneaking(&*host, player) {
+            return None;
+        }
+        open_wireless_monitor(host, event.player, event.stack)
+    }
+}
+
+/// 1.46.0: opens the Monitor de autofabricación a wireless monitor is linked to (right click or key).
+pub fn open_wireless_monitor(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) -> Option<InteractionResult> {
+    let player = host.player(who)?;
+        let Some((dim, pos)) = red::link_of(stack) else { return Some(InteractionResult::SuccessServer) };
+        let level = player.level(&*host)?;
+        let pdim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_default();
+        if !dim.is_empty() && !pdim.is_empty() && !almacen::same_dim(&dim, &pdim) {
+            return Some(InteractionResult::SuccessServer);
+        }
+        let d = if pdim.is_empty() { dim.clone() } else { pdim };
+        let time = level.game_time(&*host).unwrap_or(0);
+        let net = rsnet::network(&*host, level, &d, pos, time);
+        // 1.46.0: RS 2's «Autofabricación» permission.
+        if !permitted(host, level, &net, who, PERM_AUTOCRAFTING) {
+            let _ = player.action_bar(host, Text::literal(no_permission(PERM_AUTOCRAFTING)));
+            return Some(InteractionResult::SuccessServer);
+        }
+        let Some(&monitor) = net.shape.monitors.first() else { return Some(InteractionResult::SuccessServer) };
+        let creative = stack.item().id(&*host) == CREATIVE_WIRELESS_MONITOR;
+        let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
+        let Some((tx, dist)) = rsnet::nearest_transmitter(&net, me) else { return Some(InteractionResult::SuccessServer) };
+        let range = if creative { f64::MAX } else { almacen::wireless_range(false) };
+        if dist > range {
+            return Some(InteractionResult::SuccessServer);
+        }
+        almacen::with(&almacen::WIRELESS, |m| {
+            m.insert(who, (monitor, tx, range));
+        });
+        almacen::queue_open(who, (d, monitor));
+        Some(InteractionResult::SuccessServer)
+}

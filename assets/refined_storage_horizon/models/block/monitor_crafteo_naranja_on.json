@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "refined_storage_horizon:block/monitor_crafteo_frente_naranja",
+    "east": "refined_storage_horizon:block/monitor_crafteo_derecha",
+    "west": "refined_storage_horizon:block/monitor_crafteo_izquierda",
+    "south": "refined_storage_horizon:block/monitor_crafteo_atras",
+    "up": "refined_storage_horizon:block/monitor_crafteo_arriba",
+    "down": "refined_storage_horizon:block/rs_abajo",
+    "particle": "refined_storage_horizon:block/monitor_crafteo_derecha"
+  }
+}

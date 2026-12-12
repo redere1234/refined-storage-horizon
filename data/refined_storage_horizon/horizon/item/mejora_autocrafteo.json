@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Mejora de autocrafteo",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Pide crafteos de lo que falte",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

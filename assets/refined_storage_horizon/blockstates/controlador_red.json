@@ -1,0 +1,124 @@
+{
+  "variants": {
+    "facing=north,active=false,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red"
+    },
+    "facing=north,active=false,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red"
+    },
+    "facing=north,active=false,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red"
+    },
+    "facing=north,active=false,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red"
+    },
+    "facing=north,active=true,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_on"
+    },
+    "facing=north,active=true,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_on"
+    },
+    "facing=north,active=true,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_encendido"
+    },
+    "facing=north,active=true,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_apagado"
+    },
+    "facing=east,active=false,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 90
+    },
+    "facing=east,active=false,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 90
+    },
+    "facing=east,active=false,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 90
+    },
+    "facing=east,active=false,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 90
+    },
+    "facing=east,active=true,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_on",
+      "y": 90
+    },
+    "facing=east,active=true,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_on",
+      "y": 90
+    },
+    "facing=east,active=true,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_encendido",
+      "y": 90
+    },
+    "facing=east,active=true,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_apagado",
+      "y": 90
+    },
+    "facing=south,active=false,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 180
+    },
+    "facing=south,active=false,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 180
+    },
+    "facing=south,active=false,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 180
+    },
+    "facing=south,active=false,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 180
+    },
+    "facing=south,active=true,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_on",
+      "y": 180
+    },
+    "facing=south,active=true,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_on",
+      "y": 180
+    },
+    "facing=south,active=true,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_encendido",
+      "y": 180
+    },
+    "facing=south,active=true,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_apagado",
+      "y": 180
+    },
+    "facing=west,active=false,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 270
+    },
+    "facing=west,active=false,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 270
+    },
+    "facing=west,active=false,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 270
+    },
+    "facing=west,active=false,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red",
+      "y": 270
+    },
+    "facing=west,active=true,bajo=false,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_on",
+      "y": 270
+    },
+    "facing=west,active=true,bajo=false,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_on",
+      "y": 270
+    },
+    "facing=west,active=true,bajo=true,rojo=false": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_encendido",
+      "y": 270
+    },
+    "facing=west,active=true,bajo=true,rojo=true": {
+      "model": "refined_storage_horizon:block/controlador_red_casi_apagado",
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Patrón en blanco: codifícalo en el Panel de Crafteo",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

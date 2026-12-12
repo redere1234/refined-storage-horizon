@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:iron_ingot",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Núcleo de destrucción",
+        "color": "gray",
+        "italic": false
+      },
+      {
+        "text": "Para el Destructor",
+        "color": "dark_gray",
+        "italic": false
+      }
+    ]
+  }
+}

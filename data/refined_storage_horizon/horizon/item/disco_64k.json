@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:netherite_ingot",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:lore": [
+      {"text": "Disco de Almacenamiento 64k", "color": "aqua", "italic": false},
+      {"text": "Capacidad: 65536 ítems (64 tipos)", "color": "gray", "italic": false},
+      {"text": "Colócalo en un Drive de Almacén", "color": "dark_gray", "italic": false}
+    ]
+  }
+}

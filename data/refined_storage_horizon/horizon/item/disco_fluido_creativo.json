@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Disco de fluidos creativo",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Guarda cubos sin límite",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

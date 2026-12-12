@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EDE",
+    "ICI",
+    "EPE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "D": "refined_storage_horizon:nucleo_destruccion",
+    "C": "refined_storage_horizon:cable_red",
+    "I": "minecraft:diamond",
+    "P": "refined_storage_horizon:procesador_mejorado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:destructor_red",
+    "count": 1
+  }
+}

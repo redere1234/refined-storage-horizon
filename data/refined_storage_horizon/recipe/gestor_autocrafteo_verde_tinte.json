@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:gestor_autocrafteo_colores",
+    "minecraft:green_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:gestor_autocrafteo_verde",
+    "count": 1
+  }
+}

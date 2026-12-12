@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:iron_ingot",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Hierro enriquecido con cuarzo",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Material base de la red, como en RS",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

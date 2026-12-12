@@ -1,0 +1,37 @@
+{
+  "parent": "refined_storage_horizon:rs/patrones",
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:autocrafteador"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.autocrafteo.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.autocrafteo.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:autocrafteador"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

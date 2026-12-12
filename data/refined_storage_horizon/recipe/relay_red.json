@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:carcasa_maquina",
+    "refined_storage_horizon:cable_red",
+    "refined_storage_horizon:procesador_avanzado",
+    "minecraft:redstone_torch"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:relay_red",
+    "count": 1
+  }
+}

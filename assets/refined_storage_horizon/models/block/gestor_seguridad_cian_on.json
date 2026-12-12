@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "down": "refined_storage_horizon:block/rs_abajo",
+    "north": "refined_storage_horizon:block/gestor_seguridad_frente_cian",
+    "east": "refined_storage_horizon:block/gestor_seguridad_derecha_cian",
+    "south": "refined_storage_horizon:block/gestor_seguridad_atras_cian",
+    "west": "refined_storage_horizon:block/gestor_seguridad_izquierda_cian",
+    "up": "refined_storage_horizon:block/gestor_seguridad_arriba_cian",
+    "particle": "refined_storage_horizon:block/gestor_seguridad_derecha_cian"
+  }
+}

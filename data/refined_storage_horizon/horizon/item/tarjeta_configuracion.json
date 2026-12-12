@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Tarjeta de configuración",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Copia la configuración de un bloque",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

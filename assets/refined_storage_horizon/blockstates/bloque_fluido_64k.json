@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "refined_storage_horizon:block/bloque_fluido_64k"
+    }
+  }
+}

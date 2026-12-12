@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "refined_storage_horizon:item/disco_fluido_64k"
+  }
+}

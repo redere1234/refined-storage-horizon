@@ -1,0 +1,20 @@
+{
+  "values": [
+    "refined_storage_horizon:exportador_blanco",
+    "refined_storage_horizon:exportador_naranja",
+    "refined_storage_horizon:exportador_magenta",
+    "refined_storage_horizon:exportador_azul_claro",
+    "refined_storage_horizon:exportador_amarillo",
+    "refined_storage_horizon:exportador_lima",
+    "refined_storage_horizon:exportador_rosa",
+    "refined_storage_horizon:exportador",
+    "refined_storage_horizon:exportador_gris_claro",
+    "refined_storage_horizon:exportador_cian",
+    "refined_storage_horizon:exportador_morado",
+    "refined_storage_horizon:exportador_azul",
+    "refined_storage_horizon:exportador_marron",
+    "refined_storage_horizon:exportador_verde",
+    "refined_storage_horizon:exportador_rojo",
+    "refined_storage_horizon:exportador_negro"
+  ]
+}

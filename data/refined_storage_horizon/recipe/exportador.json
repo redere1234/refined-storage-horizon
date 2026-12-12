@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:cable_red",
+    "refined_storage_horizon:nucleo_construccion",
+    "refined_storage_horizon:procesador_mejorado"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:exportador",
+    "count": 1
+  }
+}

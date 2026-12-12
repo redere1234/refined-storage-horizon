@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Tarjeta de seguridad de respaldo",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Permisos para quien no tenga tarjeta",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

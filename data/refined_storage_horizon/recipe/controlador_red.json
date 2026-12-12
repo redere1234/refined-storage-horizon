@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EPE",
+    "SMS",
+    "ESE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "P": "refined_storage_horizon:procesador_avanzado",
+    "S": "refined_storage_horizon:silicio",
+    "M": "refined_storage_horizon:carcasa_maquina"
+  },
+  "result": {
+    "id": "refined_storage_horizon:controlador_red",
+    "count": 1
+  }
+}

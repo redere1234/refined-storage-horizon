@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PCG",
+    "EMG",
+    "PCG"
+  ],
+  "key": {
+    "P": "refined_storage_horizon:procesador_avanzado",
+    "C": "#refined_storage_horizon:autocrafteador_colores",
+    "G": "minecraft:glass",
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "M": "refined_storage_horizon:carcasa_maquina"
+  },
+  "result": {
+    "id": "refined_storage_horizon:gestor_autocrafteo",
+    "count": 1
+  }
+}

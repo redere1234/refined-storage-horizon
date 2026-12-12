@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CED",
+    "HMH",
+    "EPE"
+  ],
+  "key": {
+    "C": "refined_storage_horizon:nucleo_construccion",
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "D": "refined_storage_horizon:nucleo_destruccion",
+    "H": "minecraft:chest",
+    "M": "refined_storage_horizon:cable_red",
+    "P": "refined_storage_horizon:procesador_mejorado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:almacenamiento_externo",
+    "count": 1
+  }
+}

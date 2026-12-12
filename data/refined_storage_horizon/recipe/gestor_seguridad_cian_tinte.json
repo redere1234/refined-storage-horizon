@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:gestor_seguridad_colores",
+    "minecraft:cyan_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:gestor_seguridad_cian",
+    "count": 1
+  }
+}

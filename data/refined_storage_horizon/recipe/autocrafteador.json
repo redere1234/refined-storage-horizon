@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ECE",
+    "AMA",
+    "EDE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "C": "refined_storage_horizon:nucleo_construccion",
+    "A": "refined_storage_horizon:procesador_avanzado",
+    "M": "refined_storage_horizon:carcasa_maquina",
+    "D": "refined_storage_horizon:nucleo_destruccion"
+  },
+  "result": {
+    "id": "refined_storage_horizon:autocrafteador",
+    "count": 1
+  }
+}

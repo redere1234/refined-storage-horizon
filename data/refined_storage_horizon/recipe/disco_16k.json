@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:carcasa_disco",
+    "refined_storage_horizon:pieza_almacen_16k"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:disco_16k",
+    "count": 1
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ANA",
+    "CMD",
+    "EEE"
+  ],
+  "key": {
+    "E": "minecraft:ender_pearl",
+    "C": "refined_storage_horizon:nucleo_construccion",
+    "M": "refined_storage_horizon:carcasa_maquina",
+    "D": "refined_storage_horizon:nucleo_destruccion",
+    "A": "refined_storage_horizon:procesador_avanzado",
+    "N": "minecraft:netherite_ingot"
+  },
+  "result": {
+    "id": "refined_storage_horizon:receptor_red",
+    "count": 1
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EPE",
+    "PUP",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "P": "minecraft:ender_pearl",
+    "U": "refined_storage_horizon:mejora_base"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_alcance",
+    "count": 1
+  }
+}

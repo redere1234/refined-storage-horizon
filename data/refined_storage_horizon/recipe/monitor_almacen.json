@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PCG",
+    "EMG",
+    "PDG"
+  ],
+  "key": {
+    "P": "refined_storage_horizon:procesador_basico",
+    "C": "refined_storage_horizon:nucleo_construccion",
+    "G": "minecraft:glass",
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "M": "refined_storage_horizon:carcasa_maquina",
+    "D": "refined_storage_horizon:nucleo_destruccion"
+  },
+  "result": {
+    "id": "refined_storage_horizon:monitor_almacen",
+    "count": 1
+  }
+}

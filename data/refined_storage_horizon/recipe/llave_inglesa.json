@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EPE",
+    "EEE",
+    " E "
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "P": "refined_storage_horizon:procesador_basico"
+  },
+  "result": {
+    "id": "refined_storage_horizon:llave_inglesa",
+    "count": 1
+  }
+}

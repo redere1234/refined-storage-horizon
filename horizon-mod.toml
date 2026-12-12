@@ -1,0 +1,15 @@
+id = "refined_storage_horizon"
+name = "Refined Storage Horizon"
+version = "2.1.0"
+description = "Port de Refined Storage 2 (Refined Mods, MIT) para Horizon. Controlador con su propia energía (cualquier mod de energía lo carga; se puede desactivar en Opciones > Mods), Cable en 16 colores, Unidad de Disco y Bloques de almacenamiento de ítems y fluidos, Rejillas (almacenamiento, fabricación, patrones y fluidos), Rejilla portátil, Panel inalámbrico y Transmisor inalámbrico, Importador, Exportador, Interfaz, Constructor, Destructor, Detector y Almacenamiento externo, Autofabricador con Gestor y Monitor de autofabricación, Relay, Emisor y Receptor de red, Gestor de seguridad con tarjetas y permisos, Interfaz de discos, Monitor de almacenamiento, mejoras y logros."
+authors = ["Dinorap", "redere1234"]
+license = "MIT"
+homepage = "https://github.com/redere1234/refined-storage-horizon"
+issues = "https://github.com/redere1234/refined-storage-horizon/issues"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "e09bba682551e1fe42113e82c532ceff16f2ae53d6f001720cb930bf120de7b3ad1df71f968f76aef5bf45fd9f109043430c16c736a1418eb74091074a3faa6b"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

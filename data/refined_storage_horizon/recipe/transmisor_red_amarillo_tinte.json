@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:transmisor_red_colores",
+    "minecraft:yellow_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:transmisor_red_amarillo",
+    "count": 1
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EEE",
+    "CAC",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "C": "refined_storage_horizon:tarjeta_red",
+    "A": "refined_storage_horizon:procesador_avanzado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:tarjeta_seguridad",
+    "count": 1
+  }
+}

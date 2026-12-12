@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:controlador_creativo_colores",
+    "minecraft:green_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:controlador_creativo_verde",
+    "count": 1
+  }
+}

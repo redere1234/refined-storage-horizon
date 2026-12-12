@@ -1,0 +1,38 @@
+{
+  "parent": "refined_storage_horizon:rs/conectando",
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:emisor_red"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.enlace.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.enlace.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:emisor_red",
+              "refined_storage_horizon:receptor_red"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

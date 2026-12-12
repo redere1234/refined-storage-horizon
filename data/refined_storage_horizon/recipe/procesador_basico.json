@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "ingredient": "refined_storage_horizon:procesador_crudo_basico",
+  "result": {
+    "id": "refined_storage_horizon:procesador_basico"
+  },
+  "experience": 0.5,
+  "cookingtime": 200
+}

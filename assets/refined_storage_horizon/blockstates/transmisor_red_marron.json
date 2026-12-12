@@ -1,0 +1,56 @@
+{
+  "variants": {
+    "facing=up,waterlogged=false": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron"
+    },
+    "facing=up,waterlogged=true": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron"
+    },
+    "facing=down,waterlogged=false": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 180
+    },
+    "facing=down,waterlogged=true": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 180
+    },
+    "facing=north,waterlogged=false": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90
+    },
+    "facing=north,waterlogged=true": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90
+    },
+    "facing=south,waterlogged=false": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,waterlogged=true": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90,
+      "y": 180
+    },
+    "facing=east,waterlogged=false": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,waterlogged=true": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90,
+      "y": 90
+    },
+    "facing=west,waterlogged=false": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,waterlogged=true": {
+      "model": "refined_storage_horizon:block/transmisor_red_marron",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "values": [
+    "refined_storage_horizon:controlador_red",
+    "refined_storage_horizon:controlador_red_blanco",
+    "refined_storage_horizon:controlador_red_naranja",
+    "refined_storage_horizon:controlador_red_magenta",
+    "refined_storage_horizon:controlador_red_amarillo",
+    "refined_storage_horizon:controlador_red_lima",
+    "refined_storage_horizon:controlador_red_rosa",
+    "refined_storage_horizon:controlador_red_gris",
+    "refined_storage_horizon:controlador_red_gris_claro",
+    "refined_storage_horizon:controlador_red_cian",
+    "refined_storage_horizon:controlador_red_morado",
+    "refined_storage_horizon:controlador_red_azul",
+    "refined_storage_horizon:controlador_red_marron",
+    "refined_storage_horizon:controlador_red_verde",
+    "refined_storage_horizon:controlador_red_rojo",
+    "refined_storage_horizon:controlador_red_negro"
+  ]
+}

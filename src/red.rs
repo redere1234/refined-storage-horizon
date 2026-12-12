@@ -1,0 +1,1841 @@
+//! 1.13.0 / 1.16.0: the storage network's port blocks and the wireless terminal.
+//!
+//! 1.16.0: every port is a block of the **cable network** (`rsnet`): it works with the discs
+//! of the Unidades de Disco its Cable reaches, and takes its electricity through the network's
+//! Controlador. They are the only blocks of the network that touch the world:
+//!
+//! - **Importador**: takes from the inventory behind it (else the one in front) into the
+//!   discs (filter of up to 4 items, white or black list).
+//! - **Exportador**: keeps pushing the filter's items from the discs into that inventory.
+//! - **Interfaz** (new): both at once on that inventory: keeps one stack of each filter
+//!   item in it and takes everything else into the discs.
+//! - **Constructor** (new): places, in front of its face, the first filter item that is a
+//!   block, taken from the discs.
+//! - **Destructor** (new): breaks the block in front of its face (as a netherite pickaxe) and
+//!   stores the drops in the discs (filter: only / all but those blocks).
+//! - **Detector** (new): gives a redstone signal when the network holds at least (or less
+//!   than) a chosen amount of the filter's items (empty filter: of all items).
+//! - **Panel inalámbrico**: Shift + right click on any block of a network links it; right
+//!   click opens a panel of that network while within 64 blocks of one of its Transmisores
+//!   inalámbricos (+32 when that panel has the wireless upgrade).
+
+use mod_api::*;
+
+use crate::almacen::{self, Filter, Key, Source, with};
+use crate::{logic, rsnet};
+
+pub const MENU_PORT: &str = "refined_storage_horizon:puerto_almacen";
+/// 1.42.1: the Interfaz has 13 slots (4 upgrades + 9 export); its menu type must have as many.
+pub const MENU_INTERFACE: &str = "refined_storage_horizon:interfaz_red";
+pub const PORT_ENTITY: &str = "puerto_almacen";
+pub const IMPORTER: &str = "refined_storage_horizon:importador";
+pub const EXPORTER: &str = "refined_storage_horizon:exportador";
+pub const INTERFACE: &str = "refined_storage_horizon:interfaz_red";
+pub const CONSTRUCTOR: &str = "refined_storage_horizon:constructor_red";
+pub const DESTRUCTOR: &str = "refined_storage_horizon:destructor_red";
+pub const DETECTOR: &str = "refined_storage_horizon:detector_red";
+pub const TERMINAL: &str = "refined_storage_horizon:terminal_inalambrico";
+
+pub const K_IMPORT: u8 = 1;
+pub const K_EXPORT: u8 = 2;
+pub const K_INTERFACE: u8 = 3;
+pub const K_CONSTRUCTOR: u8 = 4;
+pub const K_DESTRUCTOR: u8 = 5;
+pub const K_DETECTOR: u8 = 6;
+/// 1.38.5: the Almacenamiento externo opens the port screen (filter and white/black list).
+pub const K_EXTERNAL: u8 = 7;
+
+/// The kind of a port block.
+pub fn port_kind(block: &str) -> Option<u8> {
+    // 1.27.0: the coloured copies too.
+    match crate::rsnet::canon(block) {
+        IMPORTER => Some(K_IMPORT),
+        EXPORTER => Some(K_EXPORT),
+        INTERFACE => Some(K_INTERFACE),
+        CONSTRUCTOR => Some(K_CONSTRUCTOR),
+        DESTRUCTOR => Some(K_DESTRUCTOR),
+        DETECTOR => Some(K_DETECTOR),
+        crate::rsextra::EXTERNAL => Some(K_EXTERNAL),
+        _ => None,
+    }
+}
+
+pub fn port_names() -> [&'static str; 7] {
+    ["importador", "exportador", "interfaz_red", "constructor_red", "destructor_red", "detector_red", "almacenamiento_externo"]
+}
+
+
+pub const CAPACITY: i32 = 5_000;
+pub const IDLE_COST: i32 = 2;
+pub const COST_PER_16: i32 = 6;
+/// 1.16.0: electricity for one block placed or broken.
+pub const COST_BLOCK: u32 = 12;
+
+/// 1.19.0: what a Stack Upgrade multiplies the items moved by.
+pub const STACK_MULT: u32 = 4;
+pub const UP_SPEED: &str = "refined_storage_horizon:mejora_velocidad";
+pub const UP_STACK: &str = "refined_storage_horizon:mejora_pila";
+pub const UP_SILK: &str = "refined_storage_horizon:mejora_toque_seda";
+pub const UP_FORTUNE: [&str; 3] = ["refined_storage_horizon:mejora_fortuna_1", "refined_storage_horizon:mejora_fortuna_2", "refined_storage_horizon:mejora_fortuna_3"];
+
+/// 1.19.0: the upgrades in a port's four slots (Refined Storage's set).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PortUps {
+    pub speed: u8,
+    pub stack: bool,
+    pub fortune: u8,
+    pub silk: bool,
+    /// 1.29.0: Mejora reguladora (RS 2): the Exporter only tops the target up to one stack.
+    pub regulator: bool,
+}
+
+impl PortUps {
+    pub fn read(host: &dyn Host, items: &[Option<ItemStack>]) -> Self {
+        let mut u = PortUps::default();
+        for s in items.iter().flatten().filter(|s| s.count() > 0) {
+            let id = s.item().id(host);
+            u.add(&id, s.count());
+        }
+        u
+    }
+
+    pub fn add(&mut self, id: &str, count: u32) {
+        match id {
+            UP_SPEED => self.speed = (self.speed as u32 + count).min(4) as u8,
+            UP_STACK => self.stack = true,
+            UP_SILK => self.silk = true,
+            crate::rs2::REGULATOR_UPGRADE => self.regulator = true,
+            _ => {
+                if let Some(i) = UP_FORTUNE.iter().position(|f| *f == id) {
+                    self.fortune = self.fortune.max(i as u8 + 1);
+                }
+            }
+        }
+    }
+
+    /// Into one data slot: bits 0-2 speed, 3 stack, 4-5 fortune, 6 silk.
+    pub fn pack(&self) -> i32 {
+        (self.speed.min(7) as i32) | ((self.stack as i32) << 3) | ((self.fortune.min(3) as i32) << 4) | ((self.silk as i32) << 6) | ((self.regulator as i32) << 7)
+    }
+
+    pub fn unpack(v: i32) -> Self {
+        PortUps { speed: (v & 7) as u8, stack: v & 8 != 0, fortune: ((v >> 4) & 3) as u8, silk: v & 64 != 0, regulator: v & 128 != 0 }
+    }
+}
+
+/// 1.19.0: puts Fortune `fortune` or Silk Touch on the Destructor's tool (silk wins, as in RS).
+fn enchant_tool(tool: &mut ItemStack, fortune: u8, silk: bool) {
+    let (ench, level) = if silk { ("minecraft:silk_touch", 1) } else if fortune > 0 { ("minecraft:fortune", fortune as i32) } else { return };
+    let mut levels = Compound::new();
+    levels.insert(ench.into(), Tag::Int(level));
+    // The component's newer form is the map itself; the older one wraps it in «levels».
+    let mut patch = Compound::new();
+    patch.insert("minecraft:enchantments".into(), Tag::Compound(levels.clone()));
+    if tool.apply_components(&patch).is_ok() {
+        return;
+    }
+    let mut wrapped = Compound::new();
+    wrapped.insert("levels".into(), Tag::Compound(levels));
+    let mut patch = Compound::new();
+    patch.insert("minecraft:enchantments".into(), Tag::Compound(wrapped));
+    let _ = tool.apply_components(&patch);
+}
+
+/// Items moved each quarter second with `speed` speed upgrades (1.23.0: 32 base, was 16
+/// every half second, so 8× faster without upgrades).
+pub fn items_per_move(speed: u8) -> u32 {
+    32 * (1 + speed.min(4) as u32)
+}
+
+/// Electricity for moving `n` items: 6 per 16 started.
+pub fn cost_of(n: u32) -> i32 {
+    COST_PER_16 * n.div_ceil(16) as i32
+}
+
+/// 1.16.0: the Detector's amounts (its «−» / «+» buttons step through them).
+pub const DETECTOR_STEPS: [u32; 15] = [1, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+
+pub fn detector_amount(step: i32) -> u32 {
+    DETECTOR_STEPS[step.clamp(0, DETECTOR_STEPS.len() as i32 - 1) as usize]
+}
+
+
+/// 1.19.0: four upgrade slots, as Refined Storage.
+pub const PORT_UPGRADE_SLOTS: usize = 4;
+
+/// 1.33.0: RS 2's Interface: 9 export-configuration slots (item and amount, kept in
+/// «if_cfg») and 9 real slots it keeps stocked from the network; anything else in them
+/// (put by hand, a hopper or a pipe) goes into the network.
+pub const IF_N: usize = 9;
+pub const IF_FIRST: usize = PORT_UPGRADE_SLOTS;
+pub const B_IF_CFG: i32 = 700;
+const IF_W: f32 = 210.0;
+const IF_H: f32 = 182.0;
+const IF_CFG_Y: f32 = 20.0;
+const IF_OUT_Y: f32 = 66.0;
+const IF_TEX: &str = "refined_storage_horizon:gui/rs/interface";
+
+/// The container of a port block (the Interface has its 9 export slots too).
+pub fn port_container_for(block: &str) -> ModContainer {
+    if port_kind(block) == Some(K_INTERFACE) {
+        interface_container()
+    } else {
+        port_container()
+    }
+}
+
+pub fn interface_container() -> ModContainer {
+    let all: Vec<usize> = (IF_FIRST..IF_FIRST + IF_N).collect();
+    ModContainer {
+        slots: PORT_UPGRADE_SLOTS + IF_N,
+        faces: std::array::from_fn(|_| all.clone()),
+        inputs: all.clone(),
+        outputs: all,
+        menu: Some(MENU_INTERFACE.into()),
+    }
+}
+
+/// The export configuration: (item id, amount) per slot.
+pub fn if_cfg(nbt: &Compound) -> Vec<Option<(String, u32)>> {
+    let raw = match nbt.get(&"if_cfg".into()) {
+        Some(Tag::String(s)) => s.to_string_lossy().to_string(),
+        _ => String::new(),
+    };
+    let mut v: Vec<Option<(String, u32)>> = raw
+        .split('|')
+        .map(|e| {
+            let (id, n) = e.split_once('*')?;
+            Some((id.to_string(), n.parse().ok()?))
+        })
+        .collect();
+    v.resize(IF_N, None);
+    v.truncate(IF_N);
+    v
+}
+
+fn if_cfg_write(nbt: &mut Compound, cfg: &[Option<(String, u32)>]) {
+    let s: Vec<String> = cfg.iter().map(|c| c.as_ref().map(|(i, n)| format!("{i}*{n}")).unwrap_or_default()).collect();
+    nbt.insert("if_cfg".into(), Tag::String(s.join("|").as_str().into()));
+}
+
+/// One pass of the Interface over its own slots; how many items moved.
+fn interface_own(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], items: &mut [Option<ItemStack>], cfg: &[Option<(String, u32)>], budget: u32) -> u32 {
+    let mut left = budget;
+    for k in 0..IF_N {
+        if left == 0 {
+            break;
+        }
+        let Some(slot) = items.get_mut(IF_FIRST + k) else { break };
+        let want = cfg.get(k).cloned().flatten();
+        // What is there and should not be: into the network.
+        if let Some(stack) = slot.clone() {
+            let id = stack.item().id(&*host);
+            let keep = match &want {
+                Some((wid, n)) if *wid == id => *n,
+                _ => 0,
+            };
+            let c = stack.count();
+            if c > keep {
+                let extra = (c - keep).min(left);
+                if let Some(out) = almacen::keep_count(stack.clone(), extra) {
+                    let rest = almacen::insert(host, level, sources, out).map(|r| r.count()).unwrap_or(0);
+                    let moved = extra - rest.min(extra);
+                    left -= moved.min(left);
+                    *slot = almacen::keep_count(stack, c - moved);
+                }
+                continue;
+            }
+        }
+        // Short of the configured amount: from the network.
+        let Some((wid, n)) = want else { continue };
+        let Some(item) = Identifier::parse(&wid).ok().and_then(|i| host.item_key(&i)) else { continue };
+        let max = host.max_stack_size(item).unwrap_or(64);
+        let n = n.min(max);
+        let have = slot.as_ref().map(|s| s.count()).unwrap_or(0);
+        if have >= n {
+            continue;
+        }
+        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let got = almacen::extract(host, level, sources, &proto, (n - have).min(left));
+        if got == 0 {
+            continue;
+        }
+        left -= got.min(left);
+        let base = slot.clone().unwrap_or(proto);
+        *slot = almacen::keep_count(base, have + got);
+    }
+    budget - left
+}
+
+pub fn port_container() -> ModContainer {
+    ModContainer {
+        slots: PORT_UPGRADE_SLOTS,
+        faces: [vec![], vec![], vec![], vec![], vec![], vec![]],
+        inputs: vec![],
+        outputs: vec![],
+        menu: Some(MENU_PORT.into()),
+    }
+}
+
+/// Kept for the importer and exporter of saved worlds (1.13–1.15 filled it by energy cable);
+/// since 1.16.0 the ports use the network's controller instead.
+pub fn port_energy() -> ModEnergyBuffer {
+    ModEnergyBuffer { capacity: CAPACITY, max_insert: CAPACITY, max_extract: 0, insert_faces: [true; 6], extract_faces: [false; 6] }
+}
+
+// Data slots (menu/puerto_almacen.json, 12).
+pub const P_ENERGY: usize = 0;
+pub const P_ENERGY_MAX: usize = 1;
+#[allow(dead_code)]
+pub const P_KIND: usize = 2;
+/// 1.16.0: 1 network working, 0 no network, 2 no controller, 3 controller without power,
+/// 4 two controllers.
+pub const P_LINK: usize = 3;
+pub const P_DX: usize = 4;
+pub const P_DY: usize = 5;
+pub const P_DZ: usize = 6;
+pub const P_SPEED: usize = 7;
+/// bit 0 blacklist, 1 power, 2 something to work on, 3 detector signal on.
+pub const P_FLAGS: usize = 8;
+pub const P_MOVED: usize = 9;
+pub const P_COUNT: usize = 11;
+/// 1.43.0: RS 2's settings, for the side buttons.
+pub const P_RS: usize = 12;
+/// The kind's own mode: Exporter reparto, Constructor soltar, Destructor recoger, Detector modo.
+pub const P_MODE2: usize = 13;
+pub const P_PRIO: usize = 14;
+pub const P_ACCESS: usize = 15;
+pub const P_VOID: usize = 16;
+pub const P_DET_HI: usize = 17;
+pub const P_DET_LO: usize = 18;
+
+/// Menu buttons of the Detector.
+pub const B_DET_MINUS: i32 = 20;
+pub const B_DET_PLUS: i32 = 21;
+
+fn dir_of(facing: &str) -> Option<[i32; 3]> {
+    Some(match facing {
+        "north" => [0, 0, -1],
+        "south" => [0, 0, 1],
+        "west" => [-1, 0, 0],
+        "east" => [1, 0, 0],
+        "up" => [0, 1, 0],
+        "down" => [0, -1, 0],
+        _ => return None,
+    })
+}
+
+/// Where a port works: the block behind it first (its front faces the player who placed it,
+/// so it was placed against that inventory), then the one in front.
+pub fn port_targets(pos: [i32; 3], facing: &str) -> Vec<[i32; 3]> {
+    match dir_of(facing) {
+        // Their models draw the head opposite `facing`: that side first.
+        Some(d) => vec![logic::add(pos, [-d[0], -d[1], -d[2]]), logic::add(pos, d)],
+        None => Vec::new(),
+    }
+}
+
+/// 1.16.0: the block the Constructor / Destructor act on: the one in front of its face.
+pub fn front_of(pos: [i32; 3], facing: &str) -> Option<[i32; 3]> {
+    // The head: the model draws it on the `facing` side.
+    dir_of(facing).map(|d| logic::add(pos, d))
+}
+
+fn is_air_id(id: &str) -> bool {
+    matches!(id, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
+}
+
+/// Blocks the Destructor never breaks.
+pub fn unbreakable(id: &str) -> bool {
+    is_air_id(id)
+        || almacen::is_network_block(id)
+        || matches!(
+            id,
+            "minecraft:bedrock"
+                | "minecraft:barrier"
+                | "minecraft:light"
+                | "minecraft:command_block"
+                | "minecraft:chain_command_block"
+                | "minecraft:repeating_command_block"
+                | "minecraft:structure_block"
+                | "minecraft:structure_void"
+                | "minecraft:jigsaw"
+                | "minecraft:end_portal"
+                | "minecraft:end_portal_frame"
+                | "minecraft:end_gateway"
+                | "minecraft:nether_portal"
+                | "minecraft:reinforced_deepslate"
+                | "minecraft:moving_piston"
+                | "minecraft:piston_head"
+                | "minecraft:water"
+                | "minecraft:lava"
+                | "minecraft:bubble_column"
+                | "minecraft:fire"
+                | "minecraft:soul_fire"
+        )
+}
+
+pub struct Port;
+
+#[mod_api::horizon_part]
+impl BlockPart for Port {
+    /// Remembers which port the player opens (for the filter list); the furnace template opens it.
+    fn use_without_item(&self, _host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.side != LogicalSide::Server {
+            return None;
+        }
+        let dim = click.dimension.key().id().to_string();
+        with(&almacen::OPEN, |m| {
+            m.insert(click.player, (dim, click.pos));
+        });
+        None
+    }
+
+    /// Placing or removing a port changes the networks.
+    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        crate::energia::bump();
+        crate::rsnet::orient(level, event).map(Some)
+    }
+
+    fn affect_neighbors_after_removal(&self, _level: &dyn LevelHost, _event: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        crate::energia::bump();
+    }
+
+    /// 1.16.0: the Detector gives 15 while lit (its tick sets `lit`).
+    fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
+        if level.state_block(event.state).map(crate::rsnet::canon) != Some(DETECTOR) {
+            return;
+        }
+        if level.state_string(event.state).is_some_and(|s| s.contains("active=true")) {
+            event.signal = 15;
+        } else {
+            event.signal = 0;
+        }
+    }
+
+    fn is_signal_source(&self, level: &dyn LevelHost, event: &mut IsSignalSourceEvent) {
+        if level.state_block(event.state).map(crate::rsnet::canon) == Some(DETECTOR) {
+            event.source = true;
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for Port {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let dim = host.dimension().to_string();
+        let Some(level) = host.level(&dim) else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        };
+        let Some(id) = level.block(&*host, pos).map(|b| b.id(&*host)) else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        };
+        let kind = port_kind(&id).unwrap_or(K_IMPORT);
+        let time = level.game_time(&*host).unwrap_or(0);
+        // 1.38.0: as in RS 2, the Importador and Exportador are a cable with a head: an arm
+        // toward every network block beside them except on the head's side.
+        if matches!(rsnet::canon(&id), "refined_storage_horizon:importador" | "refined_storage_horizon:exportador" | CONSTRUCTOR | DESTRUCTOR | crate::rsextra::EXTERNAL)
+            && time.rem_euclid(4) == 0
+        {
+            update_arms(host, level, pos, matches!(rsnet::canon(&id), CONSTRUCTOR | DESTRUCTOR));
+        }
+        let key: Key = (dim.clone(), pos);
+        if event.entity.items.is_empty() {
+            event.entity.items.resize(PORT_UPGRADE_SLOTS, None);
+        }
+        let mut nbt = std::mem::take(&mut event.entity.nbt);
+        let mut changed = false;
+        let phase = (pos[0] * 7 + pos[2] * 13 + pos[1]).rem_euclid(10) as i64;
+        // 1.16.0: the panel link of 1.13–1.15 is no longer used.
+        if nbt.remove(&"panel".into()).is_some() {
+            changed = true;
+        }
+        let want_len = if kind == K_INTERFACE { PORT_UPGRADE_SLOTS + IF_N } else { PORT_UPGRADE_SLOTS };
+        if event.entity.items.len() < want_len {
+            event.entity.items.resize(want_len, None);
+        }
+        let ups = PortUps::read(&*host, &event.entity.items);
+        let speed = ups.speed;
+        let filter = Filter::read(&nbt);
+
+        // 1.23.0: every 5 ticks (was 10).
+        if (time + phase).rem_euclid(5) == 0 {
+            let net = rsnet::network(&*host, level, &dim, pos, time);
+            let mut active = rsnet::active(&net, time);
+            // 1.43.0: RS 2's redstone mode (not on the Detector nor the Interfaz, as in RS 2).
+            let redstone_on = !matches!(kind, K_DETECTOR | K_INTERFACE) && !crate::rscfg::redstone_ok(&*host, level, pos, &nbt);
+            if redstone_on {
+                active = false;
+            }
+            // Idle cost once a second.
+            if active && (time + phase).rem_euclid(20) == 0 {
+                active = rsnet::draw(host, level, &net, time, IDLE_COST as u32);
+            }
+            let facing = level.block_property(&*host, pos, "facing").unwrap_or_default();
+            let sources = net.sources();
+            let mut moved = 0u32;
+            let target_ok;
+            let mut signal = false;
+            let mut count = 0u64;
+            match kind {
+                K_CONSTRUCTOR | K_DESTRUCTOR => {
+                    let front = front_of(pos, &facing);
+                    let fid = front.and_then(|f| level.block(&*host, f).map(|b| b.id(&*host))).unwrap_or_default();
+                    // 1.43.0: dropping items or picking them up needs only room in front.
+                    target_ok = if kind == K_CONSTRUCTOR {
+                        is_air_id(&fid)
+                    } else {
+                        !unbreakable(&fid) || (almacen::read_int(&nbt, crate::rscfg::K_PICKUP) != 0 && is_air_id(&fid))
+                    };
+                    // Once a second; every half second with a speed upgrade.
+                    let due = speed > 0 || (time + phase).rem_euclid(10) == 0;
+                    if active && target_ok && due && let Some(f) = front {
+                        let done = if kind == K_CONSTRUCTOR {
+                            if almacen::read_int(&nbt, crate::rscfg::K_DROP) != 0 {
+                                construct_drop(host, level, &sources, f, &filter, ups.stack)
+                            } else {
+                                construct(host, level, &sources, f, &filter)
+                            }
+                        } else {
+                            let broke = destruct(host, level, &sources, f, &filter, ups.fortune, ups.silk);
+                            let picked = almacen::read_int(&nbt, crate::rscfg::K_PICKUP) != 0 && destruct_pickup(host, level, &sources, f, &filter);
+                            broke || picked
+                        };
+                        if done {
+                            moved = 1;
+                            let _ = rsnet::draw(host, level, &net, time, COST_BLOCK);
+                            changed = true;
+                        }
+                    }
+                }
+                K_EXTERNAL => {
+                    // 1.38.5: the network reads and fills the inventory itself (rsextra); here
+                    // only whether there is one.
+                    target_ok = crate::rsextra::external_target(host, level, pos).is_some();
+                }
+                K_DETECTOR => {
+                    target_ok = true;
+                    // 1.43.0: RS 2's exact amount and modes (debajo / igual / encima).
+                    let amount = crate::rscfg::det_amount(&nbt);
+                    let mode = crate::rscfg::det_mode(&nbt);
+                    if active {
+                        let all = Filter { ids: filter.ids.clone(), except: false };
+                        count = network_count(host, level, &sources, &all);
+                        signal = crate::rscfg::det_on(count, amount, mode);
+                    }
+                    rsnet::show_active(host, level, pos, signal);
+                }
+                K_INTERFACE => {
+                    target_ok = true;
+                    if active {
+                        let budget = items_per_move(speed) * if ups.stack { STACK_MULT } else { 1 };
+                        let cfg = if_cfg(&nbt);
+                        moved = interface_own(host, level, &sources, &mut event.entity.items, &cfg, budget);
+                        if moved > 0 {
+                            let _ = rsnet::draw(host, level, &net, time, cost_of(moved) as u32);
+                            changed = true;
+                        }
+                    }
+                }
+                _ => {
+                    // The inventory it works on (never a network block or a cable).
+                    let target = port_targets(pos, &facing).into_iter().find(|t| {
+                        let Some(tid) = level.block(&*host, *t).map(|b| b.id(&*host)) else { return false };
+                        !almacen::is_network_block(&tid) && level.capability(host, &ITEMS, *t, None).is_some()
+                    });
+                    target_ok = target.is_some();
+                    if active && let Some(t) = target {
+                        let budget = items_per_move(speed) * if ups.stack { STACK_MULT } else { 1 };
+                        // 1.35.1: as in RS 2, it works on the face of the block that touches it (a
+                        // furnace takes fuel by the sides, what burns by the top and gives the result
+                        // by the bottom).
+                        PORT_SIDE.with(|c| c.set(face_toward(t, pos)));
+                        moved = match kind {
+                            K_EXPORT if ups.regulator => export_regulated(host, level, &sources, t, &filter, budget),
+                            K_EXPORT => {
+                                // 1.43.0: RS 2's scheduling: by default the first filter item it can
+                                // export, by turns one after another, or a random one.
+                                let mode = almacen::read_int(&nbt, crate::rscfg::K_SCHED).rem_euclid(3);
+                                let turn = almacen::read_int(&nbt, crate::rscfg::K_TURN).max(0) as usize;
+                                let (n, next) = export_scheduled(host, level, &sources, t, &filter, budget, mode, turn, time);
+                                if next != turn {
+                                    nbt.insert(crate::rscfg::K_TURN.into(), Tag::Int(next as i32));
+                                }
+                                n
+                            }
+                            K_INTERFACE => interface(host, level, &sources, t, &filter, budget),
+                            _ => import(host, level, &sources, t, &filter, budget),
+                        };
+                        if moved > 0 {
+                            let _ = rsnet::draw(host, level, &net, time, cost_of(moved) as u32);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if kind != K_DETECTOR {
+                rsnet::show_active(host, level, pos, active);
+            }
+            let window = (almacen::read_int(&nbt, "movidos") as i64 * 9 / 10) as i32 + moved as i32;
+            nbt.insert("movidos".into(), Tag::Int(window.min(30_000)));
+            let link = match (net.shape.members.is_empty(), net.shape.controllers.len(), active) {
+                (true, _, _) => 0,
+                (_, 0, _) => 2,
+                // 1.27.0: several controllers may share a network, as in RS 2.
+                (_, _, true) => 1,
+                (_, _, false) => 3,
+            };
+            let off = net.shape.controllers.first().map_or([0; 3], |c| [c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]]);
+            let mut flags = 0;
+            if filter.except {
+                flags |= 1;
+            }
+            if redstone_on {
+                flags |= 16;
+            }
+            if active {
+                flags |= 2;
+            }
+            if target_ok {
+                flags |= 4;
+            }
+            if signal {
+                flags |= 8;
+            }
+            let k_stored = if active { (rsnet::stored(host, level, &net, time) / 10).min(CAPACITY as u64 * 100) as i32 } else { 0 };
+            let data = vec![
+                k_stored.min(32767),
+                CAPACITY / 10,
+                kind as i32,
+                link,
+                off[0].clamp(-999, 999),
+                off[1].clamp(-999, 999),
+                off[2].clamp(-999, 999),
+                ups.pack(),
+                flags,
+                window.min(30_000),
+                almacen::read_int(&nbt, "det_paso").clamp(0, DETECTOR_STEPS.len() as i32 - 1),
+                count.min(32767) as i32,
+                almacen::read_int(&nbt, crate::rscfg::K_RS).clamp(0, 2),
+                match kind {
+                    K_EXPORT => almacen::read_int(&nbt, crate::rscfg::K_SCHED).clamp(0, 2),
+                    K_CONSTRUCTOR => almacen::read_int(&nbt, crate::rscfg::K_DROP).clamp(0, 1),
+                    K_DESTRUCTOR => almacen::read_int(&nbt, crate::rscfg::K_PICKUP).clamp(0, 1),
+                    K_DETECTOR => crate::rscfg::det_mode(&nbt),
+                    _ => 0,
+                },
+                almacen::read_int(&nbt, crate::rscfg::K_PRIO),
+                almacen::read_int(&nbt, crate::rscfg::K_ACCESS).clamp(0, 2),
+                almacen::read_int(&nbt, crate::rscfg::K_VOID).clamp(0, 1),
+                (crate::rscfg::det_amount(&nbt) >> 15) as i32,
+                (crate::rscfg::det_amount(&nbt) & 0x7FFF) as i32,
+            ];
+            if event.entity.data != data {
+                event.entity.data = data;
+                changed = true;
+            }
+        }
+        // The filter list for the open menu.
+        let watched = with(&almacen::VIEWERS, |v| v.get(&key).is_some_and(|&t| time - t <= 40 && time >= t));
+        if watched && (time + phase).rem_euclid(5) == 0 {
+            let power = event.entity.data.get(P_FLAGS).is_some_and(|f| f & 2 != 0);
+            with(&almacen::LISTINGS, |l| {
+                let shown = if kind == K_INTERFACE {
+                    if_cfg(&nbt).into_iter().map(|c| c.map(|(i, n)| format!("{i}*{n}")).unwrap_or_default()).collect()
+                } else {
+                    filter.ids.clone()
+                };
+                l.insert(key.clone(), almacen::Listing { power, filter: shown, ..Default::default() });
+            });
+        }
+        event.entity.nbt = nbt;
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn screen(&self, _host: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        if port_kind(event.block) == Some(K_INTERFACE) {
+            let mut slots: Vec<Option<[f32; 2]>> = (0..PORT_UPGRADE_SLOTS).map(|i| Some([P_UP[0], P_UP[1] + 18.0 * i as f32])).collect();
+            slots.extend((0..IF_N).map(|k| Some([8.0 + 18.0 * k as f32, IF_OUT_Y])));
+            return Some(Screen {
+                width: IF_W,
+                height: IF_H,
+                slots,
+                inventory_y: 100.0,
+                inventory_x: 8.0,
+                own_labels: true,
+                own_background: true,
+                recipe_book: None,
+                recipe_book_toggle: None,
+            });
+        }
+        Some(port_screen())
+    }
+
+    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        port_draw(host, event.block, event.data, &mut *event.draw, event.origin);
+    }
+
+    fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        port_click(event.block, event.data, event.at, event.right)
+    }
+
+    fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        let start = event.lines.len();
+        #[allow(clippy::redundant_closure_call)]
+        (|| {
+        event.lines.extend(port_tooltip(event.block, event.data, event.at));
+    })();
+        crate::almacen::compact_tip(_host, &mut event.lines, start);
+    }
+
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        if crate::rscfg::handle(event.context.id, &mut event.entity.nbt) {
+            return;
+        }
+        match event.context.id {
+            almacen::B_FILTER => {
+                let mut f = Filter::read(&event.entity.nbt);
+                match event.carried.as_ref().filter(|s| s.count() > 0) {
+                    Some(stack) => almacen::toggle_filter(&mut f.ids, &stack.item().id(&*host)),
+                    None => f.ids.clear(),
+                }
+                if f.ids.is_empty() {
+                    event.entity.nbt.remove(&crate::FILTER_KEY.into());
+                } else {
+                    event.entity.nbt.insert(crate::FILTER_KEY.into(), Tag::String(f.ids.join("|").as_str().into()));
+                }
+            }
+            almacen::B_FILTER_MODE => {
+                let now = almacen::read_int(&event.entity.nbt, "filtro_gen_modo");
+                event.entity.nbt.insert("filtro_gen_modo".into(), Tag::Int(if now != 0 { 0 } else { 1 }));
+            }
+            b if (B_IF_CFG..B_IF_CFG + IF_N as i32).contains(&b) => {
+                let k = (b - B_IF_CFG) as usize;
+                let mut cfg = if_cfg(&event.entity.nbt);
+                cfg[k] = match event.carried.as_ref().filter(|s| s.count() > 0) {
+                    Some(stack) => {
+                        let id = stack.item().id(&*host);
+                        // The same item again adds the carried amount.
+                        let n = match &cfg[k] {
+                            Some((old, n)) if *old == id => n + stack.count(),
+                            _ => stack.count(),
+                        };
+                        Some((id, n.min(64)))
+                    }
+                    None => None,
+                };
+                if_cfg_write(&mut event.entity.nbt, &cfg);
+            }
+            B_DET_MINUS | B_DET_PLUS => {
+                let now = almacen::read_int(&event.entity.nbt, "det_paso");
+                let step = if event.context.id == B_DET_PLUS { now + 1 } else { now - 1 };
+                event.entity.nbt.insert("det_paso".into(), Tag::Int(step.clamp(0, DETECTOR_STEPS.len() as i32 - 1)));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Importer: up to `budget` items from `target` into the discs (what passes the filter; a
+/// helper only gives its outputs). What was moved.
+fn import(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
+    import_where(host, level, sources, target, budget, |id| filter.imports(id, false))
+}
+
+fn import_where(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], budget: u32, take: impl Fn(&str) -> bool) -> u32 {
+    let Some(cap) = target_cap(host, level, target) else { return 0 };
+    let tid = level.block(&*host, target).map(|b| b.id(&*host)).unwrap_or_default();
+    let size = cap.size(host);
+    let _ = &tid;
+    let slots: Vec<usize> = (0..size).collect();
+    let mut left = budget;
+    for i in slots {
+        if left == 0 {
+            break;
+        }
+        let Some(r) = cap.resource(host, i) else { continue };
+        let n = cap.amount(host, i).min(left);
+        if n == 0 || !take(&r.item().id(&*host)) {
+            continue;
+        }
+        let Some(proto) = r.to_stack(1) else { continue };
+        let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &r, n))).unwrap_or(0).min(n);
+        let Some(stack) = almacen::keep_count(proto, got) else { continue };
+        let mut put = got;
+        if let Some(rest) = almacen::insert(host, level, sources, stack) {
+            let res = ItemResource::of(&rest);
+            let c = rest.count();
+            let _ = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, i, &res, c)));
+            put -= c.min(put);
+        }
+        left -= put.min(left);
+        if put == 0 {
+            // The discs are full.
+            break;
+        }
+    }
+    budget - left
+}
+
+/// Exporter: up to `budget` items of the filter's list from the discs into `target`.
+fn export(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
+    let Some(cap) = target_cap(host, level, target) else { return 0 };
+    let mut left = budget;
+    for fid in &filter.ids {
+        if left == 0 {
+            break;
+        }
+        let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
+        let proto = almacen::find_proto(host, level, sources, item);
+        let Some(proto) = proto else { continue };
+        let max = host.max_stack_size(item).unwrap_or(64);
+        let want = left.min(max);
+        let got = almacen::extract(host, level, sources, &proto, want);
+        if got == 0 {
+            continue;
+        }
+        let res = ItemResource::of(&proto);
+        let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
+        if put < got
+            && let Some(back) = almacen::keep_count(proto.clone(), got - put)
+        {
+            let _ = almacen::insert(host, level, sources, back);
+        }
+        left -= put.min(left);
+    }
+    budget - left
+}
+
+/// 1.29.0 (Mejora reguladora): exports each filter item only until the target holds one stack.
+fn export_regulated(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
+    let Some(cap) = target_cap(host, level, target) else { return 0 };
+    let mut left = budget;
+    for fid in &filter.ids {
+        if left == 0 {
+            break;
+        }
+        let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
+        let max = host.max_stack_size(item).unwrap_or(64);
+        let mut have = 0u32;
+        for i in 0..cap.size(host) {
+            if let Some(r) = cap.resource(host, i)
+                && r.item() == item
+            {
+                have += cap.amount(host, i);
+            }
+        }
+        if have >= max {
+            continue;
+        }
+        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let got = almacen::extract(host, level, sources, &proto, (max - have).min(left));
+        if got == 0 {
+            continue;
+        }
+        let res = ItemResource::of(&proto);
+        let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
+        if put < got
+            && let Some(back) = almacen::keep_count(proto.clone(), got - put)
+        {
+            let _ = almacen::insert(host, level, sources, back);
+        }
+        left -= put.min(left);
+    }
+    budget - left
+}
+
+/// 1.16.0 Interfaz: keeps one stack of each filter item in `target` (from the discs)
+/// and takes everything else from it into the discs.
+fn interface(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
+    let Some(cap) = target_cap(host, level, target) else { return 0 };
+    let mut left = budget;
+    for fid in &filter.ids {
+        if left == 0 {
+            break;
+        }
+        let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
+        let max = host.max_stack_size(item).unwrap_or(64);
+        let mut have = 0u32;
+        for i in 0..cap.size(host) {
+            if let Some(r) = cap.resource(host, i)
+                && r.item() == item
+            {
+                have += cap.amount(host, i);
+            }
+        }
+        if have >= max {
+            continue;
+        }
+        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let want = (max - have).min(left);
+        let got = almacen::extract(host, level, sources, &proto, want);
+        if got == 0 {
+            continue;
+        }
+        let res = ItemResource::of(&proto);
+        let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
+        if put < got
+            && let Some(back) = almacen::keep_count(proto.clone(), got - put)
+        {
+            let _ = almacen::insert(host, level, sources, back);
+        }
+        left -= put.min(left);
+    }
+    let ids = filter.ids.clone();
+    let moved_in = import_where(host, level, sources, target, left, |id| !ids.iter().any(|f| f == id));
+    budget - left + moved_in
+}
+
+/// 1.16.0 Constructor: places at `at` the first filter item that is a block and the discs
+/// hold. Whether it placed one.
+fn construct(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at: [i32; 3], filter: &Filter) -> bool {
+    for fid in &filter.ids {
+        let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
+        let Some(block) = host.item_block(item) else { continue };
+        let Some(state) = host.block_state_default(block) else { continue };
+        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        if almacen::extract(host, level, sources, &proto, 1) != 1 {
+            continue;
+        }
+        if matches!(level.set_block(host, at, state, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS), Ok(true)) {
+            return true;
+        }
+        // Refused: back into the discs.
+        let _ = almacen::insert(host, level, sources, proto);
+    }
+    false
+}
+
+/// 1.43.0 Constructor with «soltar ítems» (RS 2): drops in front the first filter item the
+/// discs hold, block or not (one; a stack with the stack upgrade). Whether it dropped one.
+fn construct_drop(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at: [i32; 3], filter: &Filter, stack: bool) -> bool {
+    for fid in &filter.ids {
+        let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
+        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let want = if stack { host.max_stack_size(item).unwrap_or(64) } else { 1 };
+        let got = almacen::extract(host, level, sources, &proto, want);
+        if got == 0 {
+            continue;
+        }
+        let Some(out) = almacen::keep_count(proto.clone(), got) else { continue };
+        let (x, y, z) = (at[0] as f64 + 0.5, at[1] as f64 + 0.3, at[2] as f64 + 0.5);
+        match level.spawn_item(host, x, y, z, out, 10) {
+            Ok(Some(_)) => return true,
+            _ => {
+                if let Some(back) = almacen::keep_count(proto, got) {
+                    let _ = almacen::insert(host, level, sources, back);
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 1.43.0 Destructor with «recoger ítems» (RS 2): the dropped items in the block in front go
+/// into the discs (what the filter lets). Whether it took any.
+fn destruct_pickup(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at: [i32; 3], filter: &Filter) -> bool {
+    let min = [at[0] as f64, at[1] as f64, at[2] as f64];
+    let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
+    let Some(entities) = level.entities_in(&*host, min, max) else { return false };
+    let mut took = false;
+    for entity in entities {
+        let Some(item) = host.item_entity(entity) else { continue };
+        let Some(stack) = item.stack(&*host) else { continue };
+        if stack.count() == 0 || !filter.imports(&stack.item().id(&*host), false) {
+            continue;
+        }
+        let before = stack.count();
+        match almacen::insert(host, level, sources, stack) {
+            None => {
+                entity.discard(host);
+                took = true;
+            }
+            Some(left) => {
+                if left.count() < before {
+                    let _ = item.set_stack(host, left);
+                    took = true;
+                }
+            }
+        }
+    }
+    took
+}
+
+/// 1.43.0 Exporter with RS 2's scheduling: 0 the first filter item it can export, 1 by turns
+/// (each time the next one), 2 a random one. What it moved, and the next turn.
+#[allow(clippy::too_many_arguments)]
+fn export_scheduled(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32, mode: i32, turn: usize, time: i64) -> (u32, usize) {
+    let n = filter.ids.len();
+    if n == 0 {
+        return (0, turn);
+    }
+    let start = match mode {
+        1 => turn % n,
+        2 => (time.unsigned_abs().wrapping_mul(2_654_435_761) >> 7) as usize % n,
+        _ => 0,
+    };
+    for k in 0..n {
+        let i = (start + k) % n;
+        let one = Filter { ids: vec![filter.ids[i].clone()], except: false };
+        let moved = export(host, level, sources, target, &one, budget);
+        if moved > 0 {
+            return (moved, if mode == 1 { (i + 1) % n } else { turn });
+        }
+        if mode == 2 {
+            // Random: only the one drawn this time.
+            break;
+        }
+    }
+    (0, turn)
+}
+
+/// 1.16.0 Destructor: breaks the block at `at` (as a netherite pickaxe) when the filter lets
+/// it, its drops into the discs (what doesn't fit drops in the world). Whether it broke one.
+fn destruct(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at: [i32; 3], filter: &Filter, fortune: u8, silk: bool) -> bool {
+    let Some(block) = level.block(&*host, at) else { return false };
+    let id = block.id(&*host);
+    if unbreakable(&id) {
+        return false;
+    }
+    let item_id = host.block_item(block).map(|i| i.id(&*host)).unwrap_or_else(|| id.clone());
+    let passes = if filter.except {
+        filter.imports(&item_id, false) && filter.imports(&id, false)
+    } else {
+        filter.imports(&item_id, false) || filter.imports(&id, false)
+    };
+    if !passes {
+        return false;
+    }
+    let mut tool = Identifier::parse("minecraft:netherite_pickaxe").ok().and_then(|i| host.item_key(&i)).and_then(|k| ItemStack::new(k, 1));
+    // 1.19.0: RS's Fortune and Silk Touch upgrades enchant the Destructor's pickaxe.
+    if let Some(t) = tool.as_mut() {
+        enchant_tool(t, fortune, silk);
+    }
+    let drops = match level.destroy_block(host, at, true, tool.as_ref(), true) {
+        Ok(Some(d)) => d,
+        _ => return false,
+    };
+    for d in drops.into_iter().filter(|d| d.count() > 0) {
+        if let Some(rest) = almacen::insert(host, level, sources, d) {
+            let _ = level.pop_resource(host, at, rest);
+        }
+    }
+    true
+}
+
+/// 1.16.0 Detector: how many of the filter's items the discs hold (all items with no filter).
+fn network_count(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], filter: &Filter) -> u64 {
+    let all = almacen::aggregate(host, level, sources);
+    if filter.ids.is_empty() {
+        return all.values().map(|(_, n)| *n).sum();
+    }
+    all.values().filter(|(p, _)| filter.ids.iter().any(|f| *f == p.item().id(&*host))).map(|(_, n)| *n).sum()
+}
+
+// ------------------------------------------------------------------------ port screen
+
+/// 1.19.0: Refined Storage's Importer screen (textures/gui/rs/importer.png, MIT): 176 wide, the
+/// nine filter slots at (8, 20), its upgrade panel to the right (the speed upgrade at 187, 6), and a
+/// 36 px band added under the filter for the status, the energy and the Detector's amount.
+pub const PW: f32 = 210.0;
+const P_BAND: f32 = 36.0;
+pub const PH: f32 = 137.0 + P_BAND;
+const P_FILTER: [f32; 2] = [8.0, 20.0];
+const P_FILTER_N: usize = 9;
+const P_MODE: [f32; 4] = [151.0, 40.0, 18.0, 18.0];
+const P_BAR: [f32; 4] = [8.0, 63.0, 98.0, 8.0];
+const P_UP: [f32; 2] = [187.0, 6.0];
+/// The Detector's «−» and «+» (where the others have the energy bar).
+const P_MINUS: [f32; 4] = [8.0, 60.0, 14.0, 13.0];
+const P_PLUS: [f32; 4] = [92.0, 60.0, 14.0, 13.0];
+const P_TEX: &str = "refined_storage_horizon:gui/rs/importer";
+
+pub fn port_screen() -> Screen {
+    Screen {
+        width: PW,
+        height: PH,
+        slots: (0..PORT_UPGRADE_SLOTS).map(|i| Some([P_UP[0], P_UP[1] + 18.0 * i as f32])).collect(),
+        inventory_y: 55.0 + P_BAND,
+        inventory_x: 8.0,
+        own_labels: true,
+        own_background: true,
+        recipe_book: None,
+        recipe_book_toggle: None,
+    }
+}
+
+fn get(data: &[i32], i: usize) -> i32 {
+    data.get(i).copied().unwrap_or(0)
+}
+
+fn inside(r: [f32; 4], at: [f32; 2]) -> bool {
+    at[0] >= r[0] && at[0] < r[0] + r[2] && at[1] >= r[1] && at[1] < r[1] + r[3]
+}
+
+fn filter_rect() -> [f32; 4] {
+    [P_FILTER[0] - 1.0, P_FILTER[1] - 1.0, 18.0 * P_FILTER_N as f32, 18.0]
+}
+
+fn port_title(block: &str) -> &'static str {
+    match port_kind(block) {
+        Some(K_EXPORT) => "Exportador",
+        Some(K_INTERFACE) => "Interfaz",
+        Some(K_CONSTRUCTOR) => "Constructor",
+        Some(K_DESTRUCTOR) => "Destructor",
+        Some(K_DETECTOR) => "Detector",
+        Some(K_EXTERNAL) => "Almacenamiento externo",
+        _ => "Importador",
+    }
+}
+
+/// Whether the kind has the white / black list button.
+fn has_mode(kind: Option<u8>) -> bool {
+    matches!(kind, Some(K_IMPORT) | Some(K_DESTRUCTOR) | Some(K_EXTERNAL))
+}
+
+/// 1.43.0: RS 2's side buttons of each port (button id, icon), in a column right of the screen.
+fn side_list(kind: Option<u8>, data: &[i32]) -> Vec<(i32, u8)> {
+    use crate::rscfg::*;
+    let rs = (B_RS, IC_RS[get(data, P_RS).clamp(0, 2) as usize]);
+    let m2 = get(data, P_MODE2).max(0) as usize;
+    match kind {
+        Some(K_IMPORT) => vec![rs],
+        Some(K_EXPORT) => vec![rs, (B_SCHED, IC_SCHED[m2.min(2)])],
+        Some(K_CONSTRUCTOR) => vec![rs, (B_DROP, IC_DROP[m2.min(1)])],
+        Some(K_DESTRUCTOR) => vec![rs, (B_PICKUP, IC_PICKUP[m2.min(1)])],
+        Some(K_EXTERNAL) => vec![
+            rs,
+            (B_ACCESS, IC_ACCESS[get(data, P_ACCESS).clamp(0, 2) as usize]),
+            (B_VOID, IC_VOID[get(data, P_VOID).clamp(0, 1) as usize]),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn side_rect(i: usize) -> [f32; 4] {
+    [186.0, 88.0 + 20.0 * i as f32, 18.0, 18.0]
+}
+
+/// The External storage's priority row (where the Detector has its amount).
+const P_PRIO_ROW: [f32; 4] = [8.0, 60.0, 98.0, 13.0];
+
+fn det_amount_of(data: &[i32]) -> i64 {
+    ((get(data, P_DET_HI).max(0) as i64) << 15) | (get(data, P_DET_LO).max(0) as i64 & 0x7FFF)
+}
+
+/// The network line of the status.
+pub fn network_line(data: &[i32]) -> String {
+    match get(data, P_LINK) {
+        1 => format!("Red activa (controlador {}, {}, {})", get(data, P_DX), get(data, P_DY), get(data, P_DZ)),
+        2 => "Red sin Controlador".into(),
+        3 => "Controlador sin energía".into(),
+        4 => "Más de un Controlador".into(),
+        _ => "Sin Cable".into(),
+    }
+}
+
+/// The status lines under the filter.
+pub fn status_lines(block: &str, data: &[i32]) -> [String; 2] {
+    let ok = get(data, P_FLAGS) & 4 != 0;
+    let second = match port_kind(block) {
+        Some(K_CONSTRUCTOR) => format!("Delante: {}", if ok { "libre" } else { "ocupado" }),
+        Some(K_EXTERNAL) => (if ok { "Inventario conectado" } else { "Sin inventario delante" }).to_string(),
+        Some(K_DESTRUCTOR) => format!("Delante: {}", if ok { "bloque a romper" } else { "nada que romper" }),
+        Some(K_DETECTOR) => {
+            let on = get(data, P_FLAGS) & 8 != 0;
+            format!("Hay {} · señal {}", get(data, P_COUNT), if on { "ON" } else { "off" })
+        }
+        _ => {
+            let ups = PortUps::unpack(get(data, P_SPEED));
+            let n = items_per_move(ups.speed) * if ups.stack { STACK_MULT } else { 1 };
+            format!("Inventario: {} · {n}/0,5 s", if ok { "sí" } else { "no" })
+        }
+    };
+    [network_line(data), second]
+}
+
+fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn DrawContext, o: [f32; 2]) {
+    let at = |x: f32, y: f32| [o[0] + x, o[1] + y];
+    let filter = almacen::client_touch();
+    let kind = port_kind(block);
+    if kind == Some(K_INTERFACE) {
+        if !draw.sprite(IF_TEX, [0.0, 0.0, IF_W, IF_H], [o[0], o[1], IF_W, IF_H], None) {
+            almacen::draw_panel_bg(draw, o[0], o[1], 176.0, IF_H);
+            for k in 0..IF_N {
+                almacen::draw_slot(draw, o[0] + 8.0 + 18.0 * k as f32, o[1] + IF_CFG_Y);
+                almacen::draw_slot(draw, o[0] + 8.0 + 18.0 * k as f32, o[1] + IF_OUT_Y);
+            }
+        }
+        // RS 2's texture has room for one upgrade; the other three under it.
+        for i in 1..PORT_UPGRADE_SLOTS {
+            almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
+        }
+        draw.text("Interfaz", at(7.0, 7.0), 0xFF40_4040, false);
+        draw.text("Exportando", at(7.0, IF_OUT_Y - 11.0), 0xFF40_4040, false);
+        draw.text("Inventario", at(7.0, 89.0), 0xFF40_4040, false);
+        for k in 0..IF_N {
+            let Some((id, n)) = filter.get(k).and_then(|e| e.split_once('*')) else { continue };
+            let x = o[0] + 8.0 + 18.0 * k as f32;
+            if let Some(key) = Identifier::parse(id).ok().and_then(|i| host.item_key(&i)) {
+                draw.item(key, [x, o[1] + IF_CFG_Y], 16.0);
+                let w = draw.text_width(n);
+                draw.text(n, [x + 17.0 - w, o[1] + IF_CFG_Y + 9.0], 0xFFFF_FFFF, true);
+            }
+        }
+        let _ = data;
+        return;
+    }
+    // RS's texture: the top with the filter row, a stretched plain row for the band, the bottom
+    // with the inventory; the upgrade panel cut down to one slot.
+    let tex = draw.sprite(P_TEX, [0.0, 0.0, 176.0, 38.0], [o[0], o[1], 176.0, 38.0], None);
+    if tex {
+        draw.sprite(P_TEX, [0.0, 39.0, 176.0, 1.0], [o[0], o[1] + 38.0, 176.0, P_BAND], None);
+        draw.sprite(P_TEX, [0.0, 38.0, 176.0, 99.0], [o[0], o[1] + 38.0 + P_BAND, 176.0, 99.0], None);
+        draw.sprite(P_TEX, [180.0, 0.0, 30.0, 82.0], [o[0] + 180.0, o[1], 30.0, 82.0], None);
+    } else {
+        almacen::draw_panel_bg(draw, o[0], o[1], 176.0, PH);
+        almacen::draw_panel_bg(draw, o[0] + 180.0, o[1], 30.0, 82.0);
+        for k in 0..P_FILTER_N {
+            almacen::draw_slot(draw, o[0] + P_FILTER[0] + k as f32 * 18.0, o[1] + P_FILTER[1]);
+        }
+        for i in 0..PORT_UPGRADE_SLOTS {
+            almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
+        }
+        for r in 0..3 {
+            for c in 0..9 {
+                almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 55.0 + P_BAND + r as f32 * 18.0);
+            }
+        }
+        for c in 0..9 {
+            almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 113.0 + P_BAND);
+        }
+    }
+    draw.text(port_title(block), at(7.0, 7.0), 0xFF40_4040, false);
+    for k in 0..P_FILTER_N {
+        let x = P_FILTER[0] + k as f32 * 18.0;
+        if let Some(id) = filter.get(k)
+            && let Some(key) = Identifier::parse(id).ok().and_then(|i| host.item_key(&i))
+        {
+            draw.item(key, [o[0] + x, o[1] + P_FILTER[1]], 16.0);
+        }
+    }
+    let flags = get(data, P_FLAGS);
+    if has_mode(kind) {
+        crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_FILTER[(flags & 1 != 0) as usize]);
+    }
+    let side = side_list(kind, data);
+    if !side.is_empty() {
+        almacen::draw_panel_bg(draw, o[0] + 180.0, o[1] + 84.0, 30.0, 8.0 + 20.0 * side.len() as f32 - 2.0);
+        for (i, (_, icon)) in side.iter().enumerate() {
+            crate::rscfg::button(draw, o, side_rect(i), *icon);
+        }
+    }
+    if kind == Some(K_EXTERNAL) {
+        crate::rscfg::stepper(draw, o, P_PRIO_ROW, &format!("Prioridad {}", get(data, P_PRIO)));
+    }
+    if kind == Some(K_DETECTOR) {
+        crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_DET[get(data, P_MODE2).clamp(0, 2) as usize]);
+    }
+    if kind == Some(K_DETECTOR) {
+        // Amount with «−» / «+», on RS's dark field.
+        for (r, t) in [(P_MINUS, "-"), (P_PLUS, "+")] {
+            almacen::draw_inset(draw, [o[0] + r[0], o[1] + r[1], r[2], r[3]], 0xFFA8_A8A8);
+            let w = draw.text_width(t);
+            draw.text(t, at(r[0] + (r[2] - w) / 2.0, r[1] + 3.0), 0xFF20_2020, false);
+        }
+        let field = [P_MINUS[0] + P_MINUS[2] + 2.0, P_MINUS[1], P_PLUS[0] - P_MINUS[0] - P_MINUS[2] - 4.0, P_MINUS[3]];
+        draw.fill([o[0] + field[0], o[1] + field[1], field[2], field[3]], 0xFF8B_8B8B);
+        draw.fill([o[0] + field[0] + 1.0, o[1] + field[1] + 1.0, field[2] - 2.0, field[3] - 2.0], 0xFF00_0000);
+        let cmp = match get(data, P_MODE2) {
+            crate::rscfg::DET_UNDER => "<",
+            crate::rscfg::DET_EQUAL => "=",
+            _ => ">",
+        };
+        let n = format!("{cmp} {}", det_amount_of(data));
+        let w = draw.text_width(&n);
+        draw.text(&n, at(field[0] + (field[2] - w) / 2.0, field[1] + 3.0), 0xFFFF_FFFF, false);
+    } else if false {
+        // 1.22.0: RS's importer has no energy bar; removed.
+        let e = get(data, P_ENERGY).max(0);
+        let emax = get(data, P_ENERGY_MAX).max(1);
+        almacen::draw_inset(draw, [o[0] + P_BAR[0], o[1] + P_BAR[1], P_BAR[2], P_BAR[3]], 0xFF37_3737);
+        let w = ((e.min(emax) as f32) * (P_BAR[2] - 2.0) / emax as f32).ceil();
+        if w > 0.0 {
+            draw.fill([o[0] + P_BAR[0] + 1.0, o[1] + P_BAR[1] + 1.0, w, P_BAR[3] - 2.0], 0xFFC8_2828);
+            draw.fill([o[0] + P_BAR[0] + 1.0, o[1] + P_BAR[1] + 1.0, w, 1.0], 0xFFEF_6B6B);
+        }
+    }
+    let [l1, l2] = status_lines(block, data);
+    let fit = |draw: &mut dyn DrawContext, mut t: String| {
+        while draw.text_width(&t) > 140.0 && t.chars().count() > 1 {
+            t.pop();
+        }
+        t
+    };
+    let (l1, l2) = (fit(draw, l1), fit(draw, l2));
+    draw.text(&l1, at(8.0, 40.0), if get(data, P_LINK) != 1 { 0xFFA0_3030 } else { 0xFF40_4040 }, false);
+    draw.text(&l2, at(8.0, 50.0), 0xFF40_4040, false);
+    if flags & 16 != 0 {
+        draw.text("Apagado por redstone", at(112.0, 63.0), 0xFFC0_3030, false);
+    } else if flags & 2 == 0 && kind != Some(K_EXTERNAL) && kind != Some(K_DETECTOR) {
+        draw.text("Sin energía", at(8.0, 63.0), 0xFFC0_3030, false);
+    }
+    draw.text("Inventario", at(7.0, 43.0 + P_BAND), 0xFF40_4040, false);
+}
+
+fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
+    use crate::rscfg::{with_right, B_DET_MINUS as DM, B_DET_PLUS as DP, B_DET_MODE, B_PRIO_MINUS, B_PRIO_PLUS};
+    let kind = port_kind(block);
+    for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
+        if inside(side_rect(i), at) {
+            return Some(with_right(*id, right));
+        }
+    }
+    if kind == Some(K_EXTERNAL) {
+        match crate::rscfg::step_hit(P_PRIO_ROW, at) {
+            Some(-1) => return Some(with_right(B_PRIO_MINUS, right)),
+            Some(1) => return Some(with_right(B_PRIO_PLUS, right)),
+            _ => {}
+        }
+    }
+    if kind == Some(K_DETECTOR) {
+        if inside(P_MODE, at) {
+            return Some(with_right(B_DET_MODE, right));
+        }
+        if inside(P_MINUS, at) {
+            return Some(with_right(DM, right));
+        }
+        if inside(P_PLUS, at) {
+            return Some(with_right(DP, right));
+        }
+    }
+    if kind == Some(K_INTERFACE) {
+        for k in 0..IF_N {
+            if inside([8.0 + 18.0 * k as f32, IF_CFG_Y, 16.0, 16.0], at) {
+                return Some(B_IF_CFG + k as i32);
+            }
+        }
+        return None;
+    }
+    if inside(filter_rect(), at) {
+        return Some(almacen::B_FILTER);
+    }
+    if has_mode(kind) && inside(P_MODE, at) {
+        return Some(almacen::B_FILTER_MODE);
+    }
+    if kind == Some(K_DETECTOR) {
+        if inside(P_MINUS, at) {
+            return Some(B_DET_MINUS);
+        }
+        if inside(P_PLUS, at) {
+            return Some(B_DET_PLUS);
+        }
+    }
+    None
+}
+
+fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
+    let kind = port_kind(block);
+    if inside(filter_rect(), at) {
+        let mut v: Vec<String> = vec!["Filtro (hasta 9)".into()];
+        v.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
+        v.push(
+            match kind {
+                Some(K_EXPORT) => "§7Exporta solo estos ítems.",
+                Some(K_INTERFACE) => "§7Deja una pila de cada uno; lo demás entra.",
+                Some(K_CONSTRUCTOR) => "§7Coloca el primero que sea un bloque.",
+                Some(K_DESTRUCTOR) => "§7Vacío: rompe cualquier bloque.",
+                Some(K_DETECTOR) => "§7Cuenta estos ítems (vacío: todos).",
+                _ => "§7Vacío: importa todo.",
+            }
+            .into(),
+        );
+        v.push("§8Clic con un ítem: añadir/quitar · vacío: borrar".into());
+        return v;
+    }
+    for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
+        if inside(side_rect(i), at) {
+            let m2 = get(data, P_MODE2);
+            return match *id {
+                crate::rscfg::B_RS => crate::rscfg::redstone_tip(get(data, P_RS)),
+                crate::rscfg::B_ACCESS => crate::rscfg::access_tip(get(data, P_ACCESS)),
+                crate::rscfg::B_VOID => crate::rscfg::void_tip(get(data, P_VOID) != 0),
+                crate::rscfg::B_SCHED => vec![
+                    "Modo de reparto".into(),
+                    format!("§7{}", match m2 { 1 => "Por turnos: cada vez el siguiente", 2 => "Aleatorio", _ => "Por defecto: el primero que pueda" }),
+                ],
+                crate::rscfg::B_DROP => vec!["Soltar ítems".into(), format!("§7{}", if m2 != 0 { "Sí: suelta el ítem delante" } else { "No: coloca el bloque" })],
+                crate::rscfg::B_PICKUP => vec!["Recoger ítems".into(), format!("§7{}", if m2 != 0 { "Sí: guarda los ítems tirados delante" } else { "No" })],
+                _ => Vec::new(),
+            };
+        }
+    }
+    if kind == Some(K_EXTERNAL) && inside(P_PRIO_ROW, at) {
+        return crate::rscfg::prio_tip(get(data, P_PRIO));
+    }
+    if kind == Some(K_DETECTOR) && inside(P_MODE, at) {
+        return vec![
+            "Modo del Detector".into(),
+            format!(
+                "§7{}",
+                match get(data, P_MODE2) {
+                    crate::rscfg::DET_UNDER => "Señal si hay MENOS que la cantidad",
+                    crate::rscfg::DET_EQUAL => "Señal si hay JUSTO la cantidad",
+                    _ => "Señal si hay MÁS que la cantidad",
+                }
+            ),
+            "§8Clic: cambiar · clic derecho: atrás".into(),
+        ];
+    }
+    if has_mode(kind) && inside(P_MODE, at) {
+        return crate::rscfg::filter_mode_tip(get(data, P_FLAGS) & 1 != 0);
+    }
+    if kind == Some(K_DETECTOR) {
+        if inside([P_MINUS[0], P_MINUS[1], P_PLUS[0] + P_PLUS[2] - P_MINUS[0], P_MINUS[3]], at) {
+            return vec![
+                format!("Cantidad: {}", det_amount_of(data)),
+                "§7«−» / «+»: 1 · clic derecho: 64".into(),
+                "§7Da señal de redstone 15 por todos sus lados.".into(),
+            ];
+        }
+    } else if false && inside(P_BAR, at) {
+        return vec![
+            format!("Energía de la red: ~{}", crate::extras::thousands(get(data, P_ENERGY).max(0) as u32 * 10)),
+            format!("§7{COST_PER_16} por cada 16 ítems · {IDLE_COST}/s en reposo"),
+            format!("§7La da el Controlador · ~{} hace poco", get(data, P_MOVED)),
+        ];
+    }
+    if inside([P_UP[0] - 1.0, P_UP[1] - 1.0, 18.0, 18.0 * PORT_UPGRADE_SLOTS as f32], at) {
+        let u = PortUps::unpack(get(data, P_SPEED));
+        let mut v = vec![
+            "Mejoras (4 huecos)".into(),
+            format!("§7Velocidad: {} (hasta 4)", u.speed),
+            format!("§7Pila: {}", if u.stack { "sí (×4 ítems)" } else { "no" }),
+        ];
+        if kind == Some(K_DESTRUCTOR) {
+            v.push(format!("§7Fortuna: {}", u.fortune));
+            v.push(format!("§7Toque de seda: {}", if u.silk { "sí" } else { "no" }));
+        }
+        return v;
+    }
+    if inside([8.0, 39.0, 140.0, 20.0], at) {
+        let mut v = vec![
+            "Red por cable".into(),
+            "§7Únelo con Cable a un Controlador".into(),
+            "§7de Red: usa los discos de sus Unidades de Disco.".into(),
+        ];
+        match kind {
+            Some(K_CONSTRUCTOR) | Some(K_DESTRUCTOR) => v.push("§7Actúa sobre el bloque delante de su cara.".into()),
+            Some(K_DETECTOR) => {}
+            _ => {
+                v.push("§7Trabaja con el inventario de detrás".into());
+                v.push("§7(o, si no hay, el de delante).".into());
+            }
+        }
+        return v;
+    }
+    Vec::new()
+}
+
+pub fn our_screen(screen: &ScreenView<'_>) -> bool {
+    screen.menu == Some(MENU_PORT) || screen.menu == Some(MENU_INTERFACE)
+}
+
+// ------------------------------------------------------------------------ terminal
+
+pub(crate) const LINK_KEY: &str = "ayudantes_panel";
+pub(crate) const DIM_KEY: &str = "ayudantes_dim";
+
+fn custom_data(stack: &ItemStack) -> Option<Compound> {
+    match stack.components()?.as_nbt().get(&"minecraft:custom_data".into())? {
+        Tag::Compound(c) => Some(c.clone()),
+        _ => None,
+    }
+}
+
+/// The network block a terminal is linked to: (dimension, position). Before 1.16 it was
+/// always a panel; any block of the network works now.
+pub fn link_of(stack: &ItemStack) -> Option<(String, [i32; 3])> {
+    let data = custom_data(stack)?;
+    let pos = match data.get(&LINK_KEY.into()) {
+        Some(Tag::IntArray(v)) if v.len() == 3 => [v[0], v[1], v[2]],
+        _ => return None,
+    };
+    let dim = match data.get(&DIM_KEY.into()) {
+        Some(Tag::String(s)) => s.to_string_lossy(),
+        _ => String::new(),
+    };
+    Some((dim, pos))
+}
+
+pub(crate) fn with_link(stack: &ItemStack, dim: &str, pos: [i32; 3]) -> Option<ItemStack> {
+    let mut data = custom_data(stack).unwrap_or_default();
+    data.insert(LINK_KEY.into(), Tag::IntArray(pos.to_vec()));
+    data.insert(DIM_KEY.into(), Tag::String(dim.into()));
+    let mut patch = Compound::new();
+    patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+    let mut s = stack.clone();
+    s.apply_components(&patch).ok()?;
+    Some(s)
+}
+
+fn say(host: &mut dyn ServerHost, player: PlayerRef, line: &str) {
+    let _ = player.action_bar(host, Text::literal(line));
+}
+
+pub(crate) fn sneaking(host: &dyn Host, player: PlayerRef) -> bool {
+    player.entity().is_shift_key_down(host).unwrap_or(false) || player.entity().is_crouching(host).unwrap_or(false)
+}
+
+/// 1.16.0: the panel the terminal opens: the linked block when it is a panel, else the
+/// network's first storage panel (then its first crafting panel) that is ticking.
+fn panel_to_open(host: &dyn Host, level: LevelRef, net: &rsnet::Net, linked: [i32; 3], dim: &str, time: i64) -> Option<(Key, almacen::PanelInfo)> {
+    if net.shape.panels.contains(&linked)
+        && let Some(x) = almacen::panel_at(dim, linked, time)
+    {
+        return Some(x);
+    }
+    let live: Vec<(Key, almacen::PanelInfo)> = net.shape.panels.iter().filter_map(|p| almacen::panel_at(dim, *p, time)).collect();
+    let storage = live
+        .iter()
+        .find(|(k, _)| level.block(host, k.1).map(|b| b.id(host)).is_some_and(|id| !almacen::is_crafting(&id)))
+        .cloned();
+    storage.or_else(|| live.into_iter().next())
+}
+
+pub struct Terminal;
+
+#[mod_api::horizon_part]
+impl ItemPart for Terminal {
+    /// Shift + right click on any block of a network links the terminal to that network.
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return None };
+        let player = host.player(event.player)?;
+        if !sneaking(&*host, player) {
+            return None;
+        }
+        let level = player.level(&*host)?;
+        let id = level.block(&*host, event.pos)?.id(&*host);
+        let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let p = event.pos;
+        if rsnet::node_of(&id).is_some() {
+            let new = with_link(event.stack, &dim, p)?;
+            let slot = match event.hand {
+                Hand::Off => 40,
+                _ => player.selected_slot(&*host)? as u32,
+            };
+            if player.set_inventory_slot(host, slot, Some(new)).is_ok() {
+                let _ = p;
+            }
+            return Some(InteractionResult::SuccessServer);
+        }
+        None
+    }
+
+    /// Right click: opens a panel of the linked network, near one of its transmitters.
+    fn use_item(&self, host: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return None };
+        let player = host.player(event.player)?;
+        if sneaking(&*host, player) {
+            return None;
+        }
+        open_terminal(host, event.player, event.stack)
+    }
+}
+
+/// 1.46.0: opens the panel a Panel inalámbrico is linked to (its right click, and the
+/// «Abrir Panel inalámbrico» key from the inventory).
+pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) -> Option<InteractionResult> {
+    {
+        let player = host.player(who)?;
+        let Some((dim, pos)) = link_of(stack) else {
+            say(host, player, "Sin enlazar: Shift + clic derecho en un bloque de la red");
+            return Some(InteractionResult::SuccessServer);
+        };
+        let pdim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_default();
+        if !dim.is_empty() && !pdim.is_empty() && !almacen::same_dim(&dim, &pdim) {
+            say(host, player, "La red está en otra dimensión");
+            return Some(InteractionResult::SuccessServer);
+        }
+        let level = player.level(&*host)?;
+        let time = level.game_time(&*host).unwrap_or(0);
+        let d = if pdim.is_empty() { dim.clone() } else { pdim.clone() };
+        let net = rsnet::network(&*host, level, &d, pos, time);
+        if net.shape.members.is_empty() {
+            say(host, player, "El bloque enlazado ya no es de una red (¿roto o sin cargar?)");
+            return Some(InteractionResult::SuccessServer);
+        }
+        if let Some(why) = rsnet::problem(&net, time) {
+            say(host, player, &format!("La red no funciona: {why}"));
+            return Some(InteractionResult::SuccessServer);
+        }
+        let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
+        // 1.46.0: RS 2's «Abrir» permission.
+        if !crate::rs2::permitted(host, level, &net, who, crate::rs2::PERM_OPEN) {
+            say(host, player, crate::rs2::no_permission(crate::rs2::PERM_OPEN));
+            return Some(InteractionResult::SuccessServer);
+        }
+        let Some((tx, dist)) = rsnet::nearest_transmitter(&net, me) else {
+            say(host, player, "La red no tiene Transmisor inalámbrico");
+            return Some(InteractionResult::SuccessServer);
+        };
+        let Some((key, info)) = panel_to_open(&*host, level, &net, pos, &d, time) else {
+            say(host, player, "La red no tiene ninguna Rejilla");
+            return Some(InteractionResult::SuccessServer);
+        };
+        let creative = stack.item().id(&*host) == crate::rs2::CREATIVE_TERMINAL;
+        let range = if creative { f64::MAX } else { info.range };
+        if dist > range {
+            say(host, player, &format!("Fuera de alcance: {} bloques del transmisor (máx. {})", dist.round() as i64, range as i64));
+            return Some(InteractionResult::SuccessServer);
+        }
+        with(&almacen::WIRELESS, |m| {
+            m.insert(who, (key.1, tx, range));
+        });
+        almacen::queue_open(who, key);
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+/// Tooltip lines of the network items and blocks.
+pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
+    let id = crate::rsnet::canon(id);
+    match id {
+        TERMINAL => {
+            let mut v = match link_of(stack) {
+                Some((_, p)) => vec![format!("§aEnlazado a la red de {} {} {}", p[0], p[1], p[2])],
+                None => vec!["§cSin enlazar".into()],
+            };
+            v.push("§7Clic derecho: abre un Panel de la red".into());
+            v.push(format!("§7a {} bloques de un Transmisor inalámbrico", rsnet::TRANSMITTER_RANGE as i64));
+            v.push("§7(+32 si el panel tiene mejora inalámbrica)".into());
+            v.push("§8Shift + clic derecho en un bloque de la red: enlazar".into());
+            v
+        }
+        IMPORTER => vec![
+            "§7Mete en los discos de su red lo que hay".into(),
+            "§7en el inventario de detrás (filtro de hasta 9)".into(),
+            format!("§e16 ítems/0,5 s (+16 por mejora de velocidad, ×4 con pila) · {COST_PER_16} por 16"),
+            "§8Únelo con Cable".into(),
+        ],
+        EXPORTER => vec![
+            "§7Saca de los discos de su red los ítems".into(),
+            "§7del filtro al inventario de detrás".into(),
+            format!("§e16 ítems/0,5 s (+16 por mejora de velocidad, ×4 con pila) · {COST_PER_16} por 16"),
+            "§8Únelo con Cable".into(),
+        ],
+        INTERFACE => vec![
+            "§7Importador y exportador en uno sobre el".into(),
+            "§7inventario de detrás: deja una pila de cada".into(),
+            "§7ítem del filtro y mete lo demás en los discos.".into(),
+            "§8Únela con Cable".into(),
+        ],
+        CONSTRUCTOR => vec![
+            "§7Coloca delante de su cara el primer bloque".into(),
+            "§7del filtro, sacado de los discos de la red.".into(),
+            format!("§e1 bloque/s (2/s con mejora de velocidad) · {COST_BLOCK} c/u"),
+        ],
+        DESTRUCTOR => vec![
+            "§7Rompe el bloque delante de su cara y guarda".into(),
+            "§7lo que suelta en los discos de la red.".into(),
+            "§7Filtro: solo esos bloques (o todos menos).".into(),
+            "§7Mejoras: fortuna I-III o toque de seda.".into(),
+            format!("§e1 bloque/s (2/s con mejora de velocidad) · {COST_BLOCK} c/u"),
+        ],
+        DETECTOR => vec![
+            "§7Señal de redstone cuando la red tiene al".into(),
+            "§7menos (o menos de) una cantidad de los".into(),
+            "§7ítems del filtro.".into(),
+        ],
+        rsnet::NET_CABLE => vec![
+            "§7Une los bloques de la red de almacén:".into(),
+            "§7Controlador, Unidades de Disco, Rejillas, Autofabricador...".into(),
+            "§8La energía la da el Controlador.".into(),
+        ],
+        rsnet::TRANSMITTER => vec![
+            "§7Da alcance al Panel inalámbrico:".into(),
+            format!("§7{} bloques a su alrededor.", rsnet::TRANSMITTER_RANGE as i64),
+            "§8Únelo a la red con Cable".into(),
+        ],
+        almacen::CRAFT_BLOCK => vec![
+            "§7Rejilla con una mesa de fabricación 3×3".into(),
+            "§7que se rellena de los discos, y «Codificar»".into(),
+            "§7para escribir recetas en Patrones.".into(),
+            "§7Mejoras de alcance en sus 4 huecos.".into(),
+            "§eEnergía: la del Controlador".into(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+/// Whether the Detector gives its signal: at least `amount` (or, as a black list, less than).
+pub fn detector_on(count: u64, amount: u32, less: bool) -> bool {
+    if less { count < amount as u64 } else { count >= amount as u64 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_and_numbers() {
+        assert_eq!(port_kind(IMPORTER), Some(K_IMPORT));
+        assert_eq!(port_kind(EXPORTER), Some(K_EXPORT));
+        assert_eq!(port_kind(INTERFACE), Some(K_INTERFACE));
+        assert_eq!(port_kind(CONSTRUCTOR), Some(K_CONSTRUCTOR));
+        assert_eq!(port_kind(DESTRUCTOR), Some(K_DESTRUCTOR));
+        assert_eq!(port_kind(DETECTOR), Some(K_DETECTOR));
+        assert_eq!(port_kind("refined_storage_horizon:panel_almacen_1"), None);
+        for n in port_names() {
+            assert!(port_kind(&format!("refined_storage_horizon:{n}")).is_some(), "{n}");
+        }
+        assert_eq!(items_per_move(0), 32);
+        assert_eq!(items_per_move(4), 160);
+        assert_eq!(items_per_move(9), 160);
+        let mut u = PortUps::default();
+        u.add(UP_SPEED, 3);
+        u.add(UP_SPEED, 3);
+        u.add(UP_STACK, 1);
+        u.add(UP_FORTUNE[1], 1);
+        u.add(UP_FORTUNE[0], 1);
+        assert_eq!(u, PortUps { speed: 4, stack: true, fortune: 2, silk: false, regulator: false });
+        assert_eq!(PortUps::unpack(u.pack()), u);
+        u.add(UP_SILK, 1);
+        assert_eq!(PortUps::unpack(u.pack()), u);
+        assert_eq!(cost_of(1), 6);
+        assert_eq!(cost_of(16), 6);
+        assert_eq!(cost_of(17), 12);
+        assert!(almacen::is_network_block(IMPORTER));
+        assert!(almacen::is_network_block(DETECTOR));
+        assert!(almacen::is_network_block(rsnet::NET_CABLE));
+        assert!(almacen::is_network_block("refined_storage_horizon:panel_crafteo"));
+        assert!(!almacen::is_network_block("minecraft:chest"));
+    }
+
+    #[test]
+    fn targets_behind_then_front() {
+        // Facing north (front to -z): behind is +z.
+        assert_eq!(port_targets([0, 64, 0], "north"), vec![[0, 64, 1], [0, 64, -1]]);
+        assert_eq!(port_targets([0, 64, 0], "east"), vec![[-1, 64, 0], [1, 64, 0]]);
+        assert!(port_targets([0, 64, 0], "").is_empty());
+        assert_eq!(front_of([0, 64, 0], "north"), Some([0, 64, -1]));
+        assert_eq!(front_of([0, 64, 0], "?"), None);
+    }
+
+    #[test]
+    fn detector_rules() {
+        assert_eq!(detector_amount(-3), 1);
+        assert_eq!(detector_amount(4), 64);
+        assert_eq!(detector_amount(99), 65536);
+        assert!(detector_on(64, 64, false));
+        assert!(!detector_on(63, 64, false));
+        assert!(detector_on(63, 64, true));
+        assert!(!detector_on(64, 64, true));
+    }
+
+    #[test]
+    fn destructor_never_breaks_the_network_or_bedrock() {
+        assert!(unbreakable("minecraft:bedrock"));
+        assert!(unbreakable("minecraft:air"));
+        assert!(unbreakable(rsnet::NET_CABLE));
+        assert!(unbreakable("refined_storage_horizon:drive_almacen"));
+        assert!(!unbreakable("minecraft:cobblestone"));
+    }
+
+    #[test]
+    fn terminal_link_round_trip() {
+        use mod_api::prelude::ItemsHost;
+        use mod_api::testing::FakeHost;
+        let mut host = FakeHost::new();
+        let ids = [TERMINAL].map(|s| Identifier::parse(s).unwrap());
+        host.registries.resolve_items(ids).unwrap();
+        let key = host.item_key(&Identifier::parse(TERMINAL).unwrap()).unwrap();
+        let stack = ItemStack::new(key, 1).unwrap();
+        assert!(link_of(&stack).is_none());
+        let linked = with_link(&stack, "minecraft:overworld", [10, 64, -3]).unwrap();
+        assert_eq!(link_of(&linked), Some(("minecraft:overworld".to_string(), [10, 64, -3])));
+        let again = with_link(&linked, "minecraft:the_nether", [1, 2, 3]).unwrap();
+        assert_eq!(link_of(&again), Some(("minecraft:the_nether".to_string(), [1, 2, 3])));
+    }
+
+    #[test]
+    fn live_panels_are_found_by_position() {
+        let info = |t| almacen::PanelInfo { wireless: false, range: almacen::wireless_range(false), sources: Vec::new(), time: t };
+        with(&almacen::PANELS, |m| {
+            m.insert(("minecraft:overworld".into(), [300, 64, 300]), info(1000));
+        });
+        // Old news: a panel that hasn't ticked for over 5 s doesn't count.
+        assert!(almacen::panel_at("overworld", [300, 64, 300], 1050).is_some());
+        assert!(almacen::panel_at("minecraft:overworld", [300, 64, 300], 1200).is_none());
+    }
+}
+
+
+thread_local! {
+    /// 1.35.1: the face of the target the running port touches.
+    static PORT_SIDE: std::cell::Cell<Option<Direction>> = const { std::cell::Cell::new(None) };
+}
+
+/// 1.35.1: the face of `target` that looks at `port`.
+fn face_toward(target: [i32; 3], port: [i32; 3]) -> Option<Direction> {
+    Some(match [port[0] - target[0], port[1] - target[1], port[2] - target[2]] {
+        [0, -1, 0] => Direction::Down,
+        [0, 1, 0] => Direction::Up,
+        [0, 0, -1] => Direction::North,
+        [0, 0, 1] => Direction::South,
+        [-1, 0, 0] => Direction::West,
+        [1, 0, 0] => Direction::East,
+        _ => return None,
+    })
+}
+
+/// 1.35.1: the target's inventory as seen from the port's side (a furnace: input by the top,
+/// fuel by the sides, result by the bottom); the whole inventory when the block has no sides.
+fn target_cap(host: &mut dyn ServerHost, level: LevelRef, target: [i32; 3]) -> Option<Capability<dyn ResourceHandler<ItemResource>>> {
+    let side = PORT_SIDE.with(|c| c.get());
+    if side.is_some()
+        && let Some(cap) = level.capability(host, &ITEMS, target, side)
+    {
+        return Some(cap);
+    }
+    level.capability(host, &ITEMS, target, None)
+}
+
+
+/// 1.38.0: the cable arms of an Importador or Exportador (`north`..`down`), toward each
+/// network block beside it, never on its head's side (opposite `facing`).
+fn update_arms(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], head_at_facing: bool) {
+    let facing = level.block_property(&*host, pos, "facing").unwrap_or_default();
+    let head = if head_at_facing { rsnet::facing_static(&facing) } else { rsnet::opposite(&facing) };
+    const DIRS: [(&str, [i32; 3]); 6] = [
+        ("north", [0, 0, -1]),
+        ("south", [0, 0, 1]),
+        ("east", [1, 0, 0]),
+        ("west", [-1, 0, 0]),
+        ("up", [0, 1, 0]),
+        ("down", [0, -1, 0]),
+    ];
+    for (name, d) in DIRS {
+        let p = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
+        let joins = name != head
+            && level
+                .block(&*host, p)
+                .map(|b| b.id(&*host))
+                .is_some_and(|nid| rsnet::node_of(&nid).is_some());
+        let want = if joins { "true" } else { "false" };
+        if level.block_property(&*host, pos, name).is_some_and(|v| v != want) {
+            host.set_block_property(pos, name, want);
+        }
+    }
+}

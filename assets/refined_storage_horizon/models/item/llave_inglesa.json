@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "refined_storage_horizon:item/llave_inglesa"
+  }
+}

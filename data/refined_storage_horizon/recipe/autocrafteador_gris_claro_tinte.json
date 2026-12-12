@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:autocrafteador_colores",
+    "minecraft:light_gray_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:autocrafteador_gris_claro",
+    "count": 1
+  }
+}

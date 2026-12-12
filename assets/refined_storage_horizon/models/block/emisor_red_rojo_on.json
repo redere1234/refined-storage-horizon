@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "refined_storage_horizon:block/emisor_red_frente_rojo",
+    "east": "refined_storage_horizon:block/emisor_red_derecha_rojo",
+    "south": "refined_storage_horizon:block/emisor_red_atras_rojo",
+    "west": "refined_storage_horizon:block/emisor_red_izquierda_rojo",
+    "up": "refined_storage_horizon:block/emisor_red_arriba_rojo",
+    "down": "refined_storage_horizon:block/emisor_red_abajo_rojo",
+    "particle": "refined_storage_horizon:block/emisor_red_derecha_rojo"
+  }
+}

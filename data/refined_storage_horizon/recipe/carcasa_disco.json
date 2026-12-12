@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GRG",
+    "R R",
+    "EEE"
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "R": "minecraft:redstone",
+    "E": "refined_storage_horizon:hierro_enriquecido"
+  },
+  "result": {
+    "id": "refined_storage_horizon:carcasa_disco",
+    "count": 1
+  }
+}

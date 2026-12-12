@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EGE",
+    "EPE",
+    "EGE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "G": "minecraft:glass",
+    "P": "refined_storage_horizon:procesador_mejorado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_base",
+    "count": 1
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PBP",
+    "BMB",
+    "PBP"
+  ],
+  "key": {
+    "P": "refined_storage_horizon:procesador_basico",
+    "B": "refined_storage_horizon:patron",
+    "M": "minecraft:furnace"
+  },
+  "result": {
+    "id": "refined_storage_horizon:patron_procesado",
+    "count": 2
+  }
+}

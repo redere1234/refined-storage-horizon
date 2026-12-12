@@ -1,0 +1,62 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_centro_morado"
+      }
+    },
+    {
+      "when": {
+        "north": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado"
+      }
+    },
+    {
+      "when": {
+        "east": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "south": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "west": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "up": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "down": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "x": 90
+      }
+    }
+  ]
+}

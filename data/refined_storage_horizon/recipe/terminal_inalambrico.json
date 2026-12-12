@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EPE",
+    "EGE",
+    "EAE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "P": "minecraft:ender_pearl",
+    "G": "refined_storage_horizon:panel_almacen_1",
+    "A": "refined_storage_horizon:procesador_avanzado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:terminal_inalambrico",
+    "count": 1
+  }
+}

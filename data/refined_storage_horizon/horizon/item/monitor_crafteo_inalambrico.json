@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Monitor de autocrafteo inalámbrico",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Abre el Monitor de crafteo a distancia",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

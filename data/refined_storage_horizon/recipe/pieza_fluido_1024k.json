@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PEP",
+    "SRS",
+    "PSP"
+  ],
+  "key": {
+    "P": "refined_storage_horizon:procesador_mejorado",
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "S": "refined_storage_horizon:pieza_fluido_256k",
+    "R": "minecraft:bucket"
+  },
+  "result": {
+    "id": "refined_storage_horizon:pieza_fluido_1024k",
+    "count": 1
+  }
+}

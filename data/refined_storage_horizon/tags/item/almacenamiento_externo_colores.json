@@ -1,0 +1,20 @@
+{
+  "values": [
+    "refined_storage_horizon:almacenamiento_externo_blanco",
+    "refined_storage_horizon:almacenamiento_externo_naranja",
+    "refined_storage_horizon:almacenamiento_externo_magenta",
+    "refined_storage_horizon:almacenamiento_externo_azul_claro",
+    "refined_storage_horizon:almacenamiento_externo_amarillo",
+    "refined_storage_horizon:almacenamiento_externo_lima",
+    "refined_storage_horizon:almacenamiento_externo_rosa",
+    "refined_storage_horizon:almacenamiento_externo",
+    "refined_storage_horizon:almacenamiento_externo_gris_claro",
+    "refined_storage_horizon:almacenamiento_externo_cian",
+    "refined_storage_horizon:almacenamiento_externo_morado",
+    "refined_storage_horizon:almacenamiento_externo_azul",
+    "refined_storage_horizon:almacenamiento_externo_marron",
+    "refined_storage_horizon:almacenamiento_externo_verde",
+    "refined_storage_horizon:almacenamiento_externo_rojo",
+    "refined_storage_horizon:almacenamiento_externo_negro"
+  ]
+}

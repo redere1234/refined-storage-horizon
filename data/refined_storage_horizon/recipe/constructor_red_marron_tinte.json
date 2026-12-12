@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:constructor_red_colores",
+    "minecraft:brown_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:constructor_red_marron",
+    "count": 1
+  }
+}

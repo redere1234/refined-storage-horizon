@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EEE",
+    "ESE",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "S": "minecraft:stone"
+  },
+  "result": {
+    "id": "refined_storage_horizon:carcasa_maquina",
+    "count": 1
+  }
+}

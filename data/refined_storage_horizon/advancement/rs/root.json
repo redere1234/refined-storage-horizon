@@ -1,0 +1,38 @@
+{
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:controlador_red"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.root.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.root.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false,
+    "background": "minecraft:gui/advancements/backgrounds/stone"
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:controlador_red",
+              "refined_storage_horizon:controlador_creativo"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

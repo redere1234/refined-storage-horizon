@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "east": "refined_storage_horizon:block/gestor_autocrafteo_derecha",
+    "south": "refined_storage_horizon:block/gestor_autocrafteo_atras",
+    "west": "refined_storage_horizon:block/gestor_autocrafteo_izquierda",
+    "up": "refined_storage_horizon:block/gestor_autocrafteo_arriba",
+    "down": "refined_storage_horizon:block/rs_abajo",
+    "north": "refined_storage_horizon:block/gestor_autocrafteo_frente_rosa",
+    "particle": "refined_storage_horizon:block/gestor_autocrafteo_derecha"
+  }
+}

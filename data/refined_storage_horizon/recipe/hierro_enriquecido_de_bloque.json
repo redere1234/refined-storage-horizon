@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:bloque_hierro_enriquecido"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:hierro_enriquecido",
+    "count": 9
+  }
+}

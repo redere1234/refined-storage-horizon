@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GRG",
+    "RGR",
+    "EEE"
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "R": "minecraft:redstone",
+    "E": "refined_storage_horizon:hierro_enriquecido"
+  },
+  "result": {
+    "id": "refined_storage_horizon:patron",
+    "count": 1
+  }
+}

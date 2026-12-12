@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:interfaz_discos_colores",
+    "minecraft:purple_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:interfaz_discos_morado",
+    "count": 1
+  }
+}

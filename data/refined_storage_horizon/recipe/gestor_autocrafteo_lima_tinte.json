@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:gestor_autocrafteo_colores",
+    "minecraft:lime_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:gestor_autocrafteo_lima",
+    "count": 1
+  }
+}

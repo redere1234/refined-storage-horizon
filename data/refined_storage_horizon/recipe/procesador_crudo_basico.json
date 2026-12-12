@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:aglutinante_procesador",
+    "minecraft:iron_ingot",
+    "refined_storage_horizon:silicio",
+    "minecraft:redstone"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:procesador_crudo_basico",
+    "count": 1
+  }
+}

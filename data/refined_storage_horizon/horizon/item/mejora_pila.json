@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:diamond",
+  "max_stack_size": 4,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Importador / Exportador / Interfaz:",
+        "color": "gray",
+        "italic": false
+      },
+      {
+        "text": "mueve 4 veces m\u00e1s \u00edtems por vez",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

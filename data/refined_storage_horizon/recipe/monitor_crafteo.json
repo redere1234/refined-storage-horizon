@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PAG",
+    "EMG",
+    "PAG"
+  ],
+  "key": {
+    "P": "refined_storage_horizon:procesador_mejorado",
+    "A": "refined_storage_horizon:patron",
+    "G": "minecraft:glass",
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "M": "refined_storage_horizon:carcasa_maquina"
+  },
+  "result": {
+    "id": "refined_storage_horizon:monitor_crafteo",
+    "count": 1
+  }
+}

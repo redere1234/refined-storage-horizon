@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:importador_colores",
+    "minecraft:magenta_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:importador_magenta",
+    "count": 1
+  }
+}

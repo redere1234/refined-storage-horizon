@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:panel_fluidos_colores",
+    "minecraft:red_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:panel_fluidos_rojo",
+    "count": 1
+  }
+}

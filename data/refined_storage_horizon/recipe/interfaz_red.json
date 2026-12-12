@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "UIU",
+    "RMR",
+    "UEU"
+  ],
+  "key": {
+    "U": "refined_storage_horizon:hierro_enriquecido",
+    "I": "refined_storage_horizon:importador",
+    "E": "refined_storage_horizon:exportador",
+    "R": "minecraft:redstone",
+    "M": "refined_storage_horizon:carcasa_maquina"
+  },
+  "result": {
+    "id": "refined_storage_horizon:interfaz_red",
+    "count": 1
+  }
+}

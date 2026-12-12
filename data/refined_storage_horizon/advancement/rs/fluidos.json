@@ -1,0 +1,40 @@
+{
+  "parent": "refined_storage_horizon:rs/almacenando",
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:disco_fluido_64k"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.fluidos.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.fluidos.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:disco_fluido_64k",
+              "refined_storage_horizon:disco_fluido_256k",
+              "refined_storage_horizon:disco_fluido_1024k",
+              "refined_storage_horizon:disco_fluido_4096k"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

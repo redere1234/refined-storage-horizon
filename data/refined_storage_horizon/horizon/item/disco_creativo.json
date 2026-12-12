@@ -1,0 +1,19 @@
+{
+  "template": "minecraft:netherite_ingot",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Capacidad casi infinita (1024 tipos)",
+        "color": "gray",
+        "italic": false
+      },
+      {
+        "text": "Solo en creativo (sin receta)",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  },
+  "rarity": "epic"
+}

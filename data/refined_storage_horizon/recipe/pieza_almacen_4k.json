@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PEP",
+    "SRS",
+    "PSP"
+  ],
+  "key": {
+    "P": "refined_storage_horizon:procesador_basico",
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "S": "refined_storage_horizon:pieza_almacen_1k",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "refined_storage_horizon:pieza_almacen_4k",
+    "count": 1
+  }
+}

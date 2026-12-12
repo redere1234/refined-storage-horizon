@@ -1,0 +1,20 @@
+{
+  "values": [
+    "refined_storage_horizon:gestor_seguridad_blanco",
+    "refined_storage_horizon:gestor_seguridad_naranja",
+    "refined_storage_horizon:gestor_seguridad_magenta",
+    "refined_storage_horizon:gestor_seguridad",
+    "refined_storage_horizon:gestor_seguridad_amarillo",
+    "refined_storage_horizon:gestor_seguridad_lima",
+    "refined_storage_horizon:gestor_seguridad_rosa",
+    "refined_storage_horizon:gestor_seguridad_gris",
+    "refined_storage_horizon:gestor_seguridad_gris_claro",
+    "refined_storage_horizon:gestor_seguridad_cian",
+    "refined_storage_horizon:gestor_seguridad_morado",
+    "refined_storage_horizon:gestor_seguridad_azul",
+    "refined_storage_horizon:gestor_seguridad_marron",
+    "refined_storage_horizon:gestor_seguridad_verde",
+    "refined_storage_horizon:gestor_seguridad_rojo",
+    "refined_storage_horizon:gestor_seguridad_negro"
+  ]
+}

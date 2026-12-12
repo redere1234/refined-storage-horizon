@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EOE",
+    "CUC",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "C": "minecraft:crafting_table",
+    "O": "refined_storage_horizon:nucleo_construccion",
+    "U": "refined_storage_horizon:mejora_base"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_autocrafteo",
+    "count": 1
+  }
+}

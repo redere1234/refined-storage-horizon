@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:interfaz_red",
+    "minecraft:bucket"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:interfaz_fluidos",
+    "count": 1
+  }
+}

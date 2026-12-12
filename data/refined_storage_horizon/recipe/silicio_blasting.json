@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:blasting",
+  "category": "misc",
+  "ingredient": "minecraft:quartz",
+  "result": {
+    "id": "refined_storage_horizon:silicio"
+  },
+  "experience": 0.5,
+  "cookingtime": 100
+}

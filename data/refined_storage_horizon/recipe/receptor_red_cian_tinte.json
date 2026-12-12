@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:receptor_red_colores",
+    "minecraft:cyan_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:receptor_red_cian",
+    "count": 1
+  }
+}

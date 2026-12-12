@@ -1,0 +1,784 @@
+//! 1.18.0: fluids in the storage network, as in Refined Storage.
+//!
+//! - **Discos de fluidos 64k / 256k / 1024k / 4096k** (64, 256, 1.024 and 4.096 buckets) go in
+//!   the Drive like item discs, and **Bloques de fluidos** are the same discs placed in the world.
+//!   A disc keeps up to [`FLUID_TYPES`] liquids, each in millibuckets.
+//! - **Panel de Fluidos** (Fluid Grid): right click with a full bucket stores it; with an empty
+//!   bucket takes a bucket of the chosen liquid; empty hand lists what the network holds and,
+//!   sneaking, chooses the next liquid.
+//! - **Interfaz de Fluidos**: every second takes the liquid of the tank behind it into the discs
+//!   and keeps the tank in front topped up with the liquid that tank already holds.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Mutex;
+
+use mod_api::*;
+
+use crate::almacen::{self, with};
+use crate::{rsnet, tank};
+
+pub const FLUID_GRID: &str = "refined_storage_horizon:panel_fluidos";
+pub const FLUID_INTERFACE: &str = "refined_storage_horizon:interfaz_fluidos";
+pub const INTERFACE_ENTITY: &str = "interfaz_fluidos";
+const FLUID_KEY: &str = "ayudantes_disk_fluids";
+/// Most liquids one fluid disc keeps.
+pub const FLUID_TYPES: usize = 32;
+/// 1.27.0: the creative fluid disc's capacity in millibuckets.
+pub const FLUID_CREATIVE: u64 = 1 << 50;
+/// Millibuckets the Fluid Interface moves each second, each way.
+pub const INTERFACE_RATE: u32 = 4 * tank::BUCKET;
+/// Electricity the network pays per bucket moved.
+pub const COST_PER_BUCKET: u32 = 2;
+
+/// A fluid disc's capacity in millibuckets (0: not a fluid disc).
+pub fn fluid_capacity(id: &str) -> u64 {
+    match id.strip_prefix("refined_storage_horizon:").unwrap_or("") {
+        "disco_fluido_64k" => 64_000,
+        "disco_fluido_256k" => 256_000,
+        "disco_fluido_1024k" => 1_024_000,
+        "disco_fluido_4096k" => 4_096_000,
+        // 1.27.0: RS 2's Creative Fluid Storage Disk (as good as endless).
+        "disco_fluido_creativo" => FLUID_CREATIVE,
+        _ => 0,
+    }
+}
+
+pub fn is_fluid_disk(id: &str) -> bool {
+    fluid_capacity(id) > 0
+}
+
+/// The liquids on one disc: (fluid id, millibuckets).
+pub fn entries(stack: &ItemStack) -> Vec<(String, u64)> {
+    let Some(data) = crate::autocraft::custom_data(stack) else { return Vec::new() };
+    let Some(Tag::List(list)) = data.get(&FLUID_KEY.into()) else { return Vec::new() };
+    list.iter()
+        .filter_map(|t| {
+            let Tag::Compound(e) = t else { return None };
+            let k = match e.get(&"k".into()) {
+                Some(Tag::String(s)) => s.to_string().ok()?,
+                _ => return None,
+            };
+            let n = match e.get(&"n".into()) {
+                Some(Tag::Long(v)) => (*v).max(0) as u64,
+                Some(Tag::Int(v)) => (*v).max(0) as u64,
+                _ => 0,
+            };
+            (n > 0).then_some((k, n))
+        })
+        .collect()
+}
+
+/// The disc with its liquids replaced by `list`.
+pub(crate) fn with_entries(stack: &ItemStack, list: &[(String, u64)]) -> Option<ItemStack> {
+    let mut data = crate::autocraft::custom_data(stack).unwrap_or_default();
+    let tags: Vec<Tag> = list
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, n)| {
+            let mut e = Compound::new();
+            e.insert("k".into(), Tag::String(k.as_str().into()));
+            e.insert("n".into(), Tag::Long(*n as i64));
+            Tag::Compound(e)
+        })
+        .collect();
+    data.insert(FLUID_KEY.into(), Tag::List(tags));
+    let mut patch = Compound::new();
+    patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+    let mut d = stack.clone();
+    d.apply_components(&patch).ok()?;
+    Some(d)
+}
+
+/// How much of `fluid` a disc of `cap` holding `list` can still take.
+pub fn room(cap: u64, list: &[(String, u64)], fluid: &str) -> u64 {
+    let used: u64 = list.iter().map(|(_, n)| n).sum();
+    let free = cap.saturating_sub(used);
+    if list.iter().any(|(k, _)| k == fluid) || list.len() < FLUID_TYPES { free } else { 0 }
+}
+
+/// 1.20.0: where liquids are kept: a network's discs, or one storage block's own disc.
+#[derive(Clone, Copy)]
+pub enum Store<'a> {
+    Net(&'a rsnet::Net),
+    Own(BlockEntityRef),
+}
+
+/// The fluid discs of a store: (block entity, slot, disc, capacity).
+fn discs(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> Vec<(BlockEntityRef, usize, ItemStack, u64)> {
+    let mut out = Vec::new();
+    let mut scan = |host: &mut dyn ServerHost, entity: BlockEntityRef, slots: usize| {
+        for slot in 0..slots {
+            let Some(d) = almacen::be_slot(&*host, entity, slot) else { continue };
+            let cap = fluid_capacity(&d.item().id(&*host));
+            if cap > 0 {
+                out.push((entity, slot, d, cap));
+            }
+        }
+    };
+    match store {
+        Store::Net(net) => {
+            for &pos in &net.shape.drives {
+                let Some(entity) = host.block_entity(level, pos) else { continue };
+                scan(host, entity, almacen::DRIVE_SLOTS);
+            }
+        }
+        Store::Own(entity) => scan(host, entity, 1),
+    }
+    out
+}
+
+/// What liquids the store holds, in millibuckets.
+pub fn totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> BTreeMap<String, u64> {
+    let mut map = BTreeMap::new();
+    for (_, _, d, _) in discs(host, level, store) {
+        for (k, n) in entries(&d) {
+            *map.entry(k).or_insert(0) += n;
+        }
+    }
+    map
+}
+
+/// (used, capacity) of the store's fluid discs, in millibuckets.
+pub fn usage(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> (u64, u64) {
+    discs(host, level, store)
+        .iter()
+        .fold((0, 0), |(u, c), (_, _, d, cap)| (u + entries(d).iter().map(|(_, n)| n).sum::<u64>(), c + cap))
+}
+
+/// Room in the store for `fluid`.
+pub fn network_room(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, fluid: &str) -> u64 {
+    discs(host, level, store).iter().map(|(_, _, d, cap)| room(*cap, &entries(d), fluid)).sum()
+}
+
+/// Stores up to `mb` of `fluid` in the discs (those that hold it first): what went in.
+pub fn insert(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, fluid: &str, mb: u64) -> u64 {
+    let mut left = mb;
+    let mut list = discs(host, level, store);
+    list.sort_by_key(|(_, _, d, _)| !entries(d).iter().any(|(k, _)| k == fluid));
+    for (entity, slot, d, cap) in list {
+        if left == 0 {
+            break;
+        }
+        let mut e = entries(&d);
+        let put = left.min(room(cap, &e, fluid));
+        if put == 0 {
+            continue;
+        }
+        match e.iter_mut().find(|(k, _)| k == fluid) {
+            Some(x) => x.1 += put,
+            None => e.push((fluid.to_string(), put)),
+        }
+        if let Some(nd) = with_entries(&d, &e)
+            && almacen::be_set(host, entity, slot, Some(nd))
+        {
+            left -= put;
+        }
+    }
+    mb - left
+}
+
+/// Takes up to `mb` of `fluid` out of the discs: what came out.
+pub fn extract(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, fluid: &str, mb: u64) -> u64 {
+    let mut need = mb;
+    for (entity, slot, d, _) in discs(host, level, store) {
+        if need == 0 {
+            break;
+        }
+        let mut e = entries(&d);
+        let Some(x) = e.iter_mut().find(|(k, _)| k == fluid) else { continue };
+        let take = need.min(x.1);
+        x.1 -= take;
+        if let Some(nd) = with_entries(&d, &e)
+            && almacen::be_set(host, entity, slot, Some(nd))
+        {
+            need -= take;
+        }
+    }
+    mb - need
+}
+
+/// 1.20.0: the small tank of the Fluid Grid, the Fluid Interface and the fluid storage blocks
+/// (buckets, pipes and other mods' machines reach it through `FLUIDS`): everything in it goes
+/// to `store`. What moved.
+pub fn flush(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], store: Store<'_>) -> u64 {
+    let Some(cap) = level.capability(host, &FLUIDS, pos, None) else { return 0 };
+    let mut moved = 0;
+    for i in 0..cap.size(host) {
+        let n = cap.amount(host, i);
+        if n == 0 {
+            continue;
+        }
+        let Some(res) = cap.resource(host, i) else { continue };
+        let Some(fluid) = res.fluid().clone().key().map(|k| k.id(&*host)) else { continue };
+        let fit = network_room(host, level, store, &fluid).min(n as u64) as u32;
+        if fit == 0 {
+            continue;
+        }
+        let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &res, fit))).unwrap_or(0);
+        if got > 0 {
+            moved += insert(host, level, store, &fluid, got as u64);
+        }
+    }
+    moved
+}
+
+/// 1.20.0: puts up to `mb` of `fluid` from `store` in the small tank at `pos`: what moved.
+fn load(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], store: Store<'_>, fluid: &str, mb: u32) -> u64 {
+    let have = totals(host, level, store).get(fluid).copied().unwrap_or(0).min(mb as u64) as u32;
+    if have == 0 {
+        return 0;
+    }
+    let Some(cap) = level.capability(host, &FLUIDS, pos, None) else { return 0 };
+    let Some(res) = fluid_resource(&*host, fluid) else { return 0 };
+    let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, 0, &res, have))).unwrap_or(0);
+    if put == 0 {
+        return 0;
+    }
+    extract(host, level, store, fluid, put as u64)
+}
+
+/// 1.20.0: the small tank every fluid block of the network has (4 buckets).
+pub const BUFFER: u32 = 4 * tank::BUCKET;
+
+pub fn buffer_tanks() -> ModFluidTanks {
+    let mut fluids = ModFluidTanks::default();
+    fluids.tanks = vec![BUFFER as i32];
+    fluids.faces = std::array::from_fn(|_| vec![0]);
+    fluids.inputs = vec![0];
+    fluids.outputs = vec![0];
+    fluids
+}
+
+/// Whether the item looks like a fluid container (the client goes by its id).
+pub fn is_container_id(id: &str) -> bool {
+    let path = id.rsplit(':').next().unwrap_or("");
+    path.contains("bucket") || path.contains("cubo")
+}
+
+/// The liquid in the container in the player's hand: None no container, Some(None) empty.
+fn held_fluid(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) -> Option<Option<String>> {
+    let place = ItemPlace::PlayerHand { player: player.uuid(), hand };
+    let cap = place.capability(host, &ITEM_FLUIDS)?;
+    if cap.size(host) == 0 || cap.amount(host, 0) == 0 {
+        return Some(None);
+    }
+    let res = cap.resource(host, 0)?;
+    let id = res.fluid().clone().key().map(|k| k.id(&*host))?;
+    Some(Some(id))
+}
+
+/// 1.20.0: a bucket (or any fluid container) on a block with the small tank, against `store`:
+/// a full one empties into the store, an empty one is filled with `want` (or the liquid the
+/// store holds most of). Works through the game's own bucket rules, as the tanks do.
+pub fn bucket_use(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, level: LevelRef, pos: [i32; 3], store: Store<'_>, want: Option<String>) -> u64 {
+    flush(host, level, pos, store);
+    let held = held_fluid(host, player, hand);
+    let mut moved = 0;
+    if matches!(held, Some(None)) {
+        let all = totals(host, level, store);
+        let fluid = want
+            .filter(|f| all.get(f).copied().unwrap_or(0) >= tank::BUCKET as u64)
+            .or_else(|| all.iter().filter(|(_, n)| **n >= tank::BUCKET as u64).max_by_key(|(_, n)| **n).map(|(k, _)| k.clone()));
+        if let Some(fluid) = fluid {
+            moved += load(host, level, pos, store, &fluid, tank::BUCKET);
+        }
+    }
+    let _ = fluid_util::interact_with_fluid_handler(host, player, hand, level, pos, None);
+    moved += flush(host, level, pos, store);
+    moved
+}
+
+fn fluid_resource(host: &dyn Host, id: &str) -> Option<FluidResource> {
+    let key = host.fluid_key(id)?;
+    Some(FluidResource::of(&FluidStack::new(key, 1)))
+}
+
+fn say(host: &mut dyn ServerHost, player: PlayerRef, line: &str) {
+    let _ = player.action_bar(host, Text::literal(line));
+}
+
+
+
+/// The liquid each Fluid Grid gives to an empty bucket (chosen in its screen).
+static CHOSEN: Mutex<Option<HashMap<(String, [i32; 3]), String>>> = Mutex::new(None);
+
+pub const GRID_ENTITY: &str = "panel_fluidos";
+pub const GRID_MENU: &str = "refined_storage_horizon:panel_fluidos";
+const CHOSEN_KEY: &str = "fluido_elegido";
+/// Rows of liquids the screen lists.
+pub const ROWS: usize = 6;
+/// Data slots (menu/panel_fluidos.json): 0 network works, 1 chosen row (-1 none), 2 buckets
+/// used, 3 buckets of capacity, then per row its liquid's code and buckets.
+pub const FD_OK: usize = 0;
+pub const FD_CHOSEN: usize = 1;
+pub const FD_USED: usize = 2;
+pub const FD_CAP: usize = 3;
+pub const FD_ROWS: usize = 4;
+pub const FD_SLOTS: usize = FD_ROWS + 2 * ROWS;
+/// Buttons: choose row i.
+pub const FB_ROW: i32 = 10;
+
+fn fluid_code(id: &str) -> i32 {
+    match id {
+        tank::WATER => 1,
+        tank::LAVA => 2,
+        _ => 4,
+    }
+}
+
+fn code_name(code: i32) -> &'static str {
+    match code {
+        1 => "Agua",
+        2 => "Lava",
+        3 => "Experiencia",
+        _ => "Otro líquido",
+    }
+}
+
+fn code_color(code: i32) -> u32 {
+    match code {
+        1 => 0xFF3F_76E4,
+        2 => 0xFFE0_6A1B,
+        3 => 0xFF7C_D33A,
+        _ => 0xFF9A_9A9A,
+    }
+}
+
+/// The liquids a grid lists, in the screen's order (most first).
+fn rows(all: &BTreeMap<String, u64>) -> Vec<(String, u64)> {
+    let mut v: Vec<(String, u64)> = all.iter().map(|(k, n)| (k.clone(), *n)).filter(|(_, n)| *n > 0).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.truncate(ROWS);
+    v
+}
+
+pub fn grid_container() -> ModContainer {
+    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(GRID_MENU.into()) }
+}
+
+const FG_W: f32 = 176.0;
+const FG_LIST: [f32; 4] = [7.0, 30.0, 162.0, 6.0 * 16.0];
+const FG_INV: f32 = 140.0;
+const FG_H: f32 = FG_INV + 83.0;
+
+fn row_rect(i: usize) -> [f32; 4] {
+    [FG_LIST[0], FG_LIST[1] + i as f32 * 16.0, FG_LIST[2], 15.0]
+}
+
+pub struct FluidGrid;
+
+impl FluidGrid {
+    fn network(host: &mut dyn ServerHost, dim: &str, pos: [i32; 3]) -> Option<(LevelRef, std::sync::Arc<rsnet::Net>, i64, bool)> {
+        let level = host.level(dim)?;
+        let time = level.game_time(&*host).unwrap_or(0);
+        let net = rsnet::network(&*host, level, dim, pos, time);
+        let ok = rsnet::active(&net, time) && rsnet::problem(&net, time).is_none();
+        rsnet::show_active(host, level, pos, ok);
+        Some((level, net, time, ok))
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for FluidGrid {
+    fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        crate::energia::bump();
+        None
+    }
+
+    fn affect_neighbors_after_removal(&self, _level: &dyn LevelHost, _event: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        crate::energia::bump();
+    }
+
+    /// A bucket (or any fluid container): a full one is stored in the network, an empty one
+    /// takes a bucket of the liquid chosen in the screen. Empty hand opens the screen.
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        let id = click.stack.map(|s| s.item().id(&*host)).unwrap_or_default();
+        if !is_container_id(&id) {
+            return None;
+        }
+        if click.side != LogicalSide::Server {
+            return Some(InteractionResult::Success);
+        }
+        let player = host.player(click.player)?;
+        let dim = click.dimension.key().id().to_string();
+        let pos = click.pos;
+        let Some((level, net, time, ok)) = Self::network(host, &dim, pos) else { return Some(InteractionResult::Consume) };
+        if !ok {
+            say(host, player, "§cLa red no funciona (mira el Controlador)");
+            return Some(InteractionResult::Consume);
+        }
+        let want = with(&CHOSEN, |m| m.get(&(dim.clone(), pos)).cloned());
+        let moved = bucket_use(host, player, click.hand, level, pos, Store::Net(&net), want);
+        if moved > 0 {
+            let _ = rsnet::draw(host, level, &net, time, COST_PER_BUCKET);
+        }
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for FluidGrid {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let dim = host.dimension().to_string();
+        let Some(level) = host.level(&dim) else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        };
+        let time = level.game_time(&*host).unwrap_or(0);
+        let phase = (pos[0] * 3 + pos[2] * 7 + pos[1]).rem_euclid(2) as i64;
+        if (time + phase).rem_euclid(2) != 0 {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        }
+        // The choice survives a restart in the saved compound.
+        let saved = match event.entity.nbt.get(&CHOSEN_KEY.into()) {
+            Some(Tag::String(s)) => s.to_string().ok(),
+            _ => None,
+        };
+        let key = (dim.clone(), pos);
+        let chosen = with(&CHOSEN, |m| {
+            if !m.contains_key(&key)
+                && let Some(s) = &saved
+            {
+                m.insert(key.clone(), s.clone());
+            }
+            m.get(&key).cloned()
+        });
+        let Some((level, net, time, ok)) = Self::network(host, &dim, pos) else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        };
+        let mut data = vec![0i32; FD_SLOTS];
+        data[FD_CHOSEN] = -1;
+        if ok {
+            let moved = flush(host, level, pos, Store::Net(&net));
+            if moved > 0 {
+                let cost = ((moved / tank::BUCKET as u64).max(1) as u32).saturating_mul(COST_PER_BUCKET);
+                let _ = rsnet::draw(host, level, &net, time, cost);
+            }
+            let all = totals(host, level, Store::Net(&net));
+            let (used, cap) = usage(host, level, Store::Net(&net));
+            data[FD_OK] = 1;
+            data[FD_USED] = (used / tank::BUCKET as u64).min(32767) as i32;
+            data[FD_CAP] = (cap / tank::BUCKET as u64).min(32767) as i32;
+            for (i, (k, n)) in rows(&all).iter().enumerate() {
+                data[FD_ROWS + 2 * i] = fluid_code(k);
+                data[FD_ROWS + 2 * i + 1] = (n / tank::BUCKET as u64).min(32767) as i32;
+                if chosen.as_deref() == Some(k.as_str()) {
+                    data[FD_CHOSEN] = i as i32;
+                }
+            }
+        }
+        if event.entity.data != data {
+            event.entity.data = data;
+        } else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        let id = event.context.id;
+        let row = id - FB_ROW;
+        if !(0..ROWS as i32).contains(&row) {
+            return;
+        }
+        let pos = event.context.pos;
+        let dim = host.dimension().to_string();
+        let Some((level, net, _, ok)) = Self::network(host, &dim, pos) else { return };
+        if !ok {
+            return;
+        }
+        let all = totals(host, level, Store::Net(&net));
+        let Some((fluid, _)) = rows(&all).get(row as usize).cloned() else { return };
+        with(&CHOSEN, |m| m.insert((dim.clone(), pos), fluid.clone()));
+        event.entity.nbt.insert(CHOSEN_KEY.into(), Tag::String(fluid.as_str().into()));
+        if event.entity.data.len() > FD_CHOSEN {
+            event.entity.data[FD_CHOSEN] = row;
+        }
+    }
+
+    fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        Some(Screen {
+            width: FG_W,
+            height: FG_H,
+            slots: vec![None],
+            inventory_y: FG_INV,
+            inventory_x: 8.0,
+            own_labels: true,
+            own_background: true,
+            recipe_book: None,
+            recipe_book_toggle: None,
+        })
+    }
+
+    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = event.origin;
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let draw = &mut *event.draw;
+        almacen::machine_frame(draw, o, FG_W, FG_H, "");
+        let t = 0xFF40_4040;
+        draw.text("Panel de Fluidos", [o[0] + 7.0, o[1] + 6.0], t, false);
+        if g(FD_OK) == 1 {
+            draw.text(&format!("{} / {} cubos", g(FD_USED), g(FD_CAP)), [o[0] + 7.0, o[1] + 18.0], 0xFF2E_7D32, false);
+        } else {
+            draw.text("La red no funciona", [o[0] + 7.0, o[1] + 18.0], 0xFFB0_2020, false);
+        }
+        // 1.26.0: RS 2's light list look instead of the dark one.
+        almacen::draw_inset(draw, [o[0] + FG_LIST[0] - 1.0, o[1] + FG_LIST[1] - 1.0, FG_LIST[2] + 2.0, FG_LIST[3] + 2.0], 0xFFDB_DBDB);
+        let mut any = false;
+        for i in 0..ROWS {
+            let code = g(FD_ROWS + 2 * i);
+            if code == 0 {
+                continue;
+            }
+            any = true;
+            let r = row_rect(i);
+            let (x, y) = (o[0] + r[0], o[1] + r[1]);
+            if g(FD_CHOSEN) == i as i32 {
+                draw.fill([x, y, r[2], r[3]], 0xFFB8_C8E8);
+            }
+            draw.fill([x, y + r[3] - 1.0, r[2], 1.0], 0xFF8B_8B8B);
+            draw.fill([x + 2.0, y + 2.0, 11.0, 11.0], code_color(code));
+            draw.text(code_name(code), [x + 17.0, y + 4.0], 0xFF40_4040, false);
+            let n = format!("{} cubos", g(FD_ROWS + 2 * i + 1));
+            let w = draw.text_width(&n);
+            draw.text(&n, [x + r[2] - 3.0 - w, y + 4.0], 0xFF40_4040, false);
+        }
+        if !any {
+            draw.text("Sin líquidos: pon Discos de", [o[0] + 10.0, o[1] + FG_LIST[1] + 4.0], 0xFF60_6060, false);
+            draw.text("fluidos en la Unidad de Disco", [o[0] + 10.0, o[1] + FG_LIST[1] + 15.0], 0xFF60_6060, false);
+            draw.text("o Bloques de fluidos.", [o[0] + 10.0, o[1] + FG_LIST[1] + 26.0], 0xFF60_6060, false);
+        }
+        draw.text("Inventario", [o[0] + 8.0, o[1] + FG_INV - 11.0], t, false);
+        almacen::player_slots(draw, [o[0], o[1] + FG_INV - 84.0]);
+    }
+
+    fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        for i in 0..ROWS {
+            if event.data.get(FD_ROWS + 2 * i).copied().unwrap_or(0) != 0 && almacen::inside_rect(row_rect(i), event.at) {
+                return Some(FB_ROW + i as i32);
+            }
+        }
+        None
+    }
+
+    fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        let start = event.lines.len();
+        if almacen::inside_rect(FG_LIST, event.at) {
+            event.lines.push("Panel de Fluidos".into());
+            event.lines.push("§7Clic en un líquido: lo sacarán los cubos vacíos".into());
+            event.lines.push("§7Cubo lleno en el bloque: lo guarda en la red".into());
+            event.lines.push("§7Las tuberías también pueden meter líquido".into());
+        }
+        almacen::compact_tip(host, &mut event.lines, start);
+    }
+}
+
+pub fn interface_container() -> ModContainer {
+    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(IF_MENU.into()) }
+}
+
+/// 1.20.1: the Fluid Interface's screen (menu/interfaz_fluidos.json, 5 data slots): network
+/// works, litres moved in the last second, the liquid behind and in front (codes), buckets
+/// the network holds.
+pub const IF_MENU: &str = "refined_storage_horizon:interfaz_fluidos";
+const ID_OK: usize = 0;
+const ID_MOVED: usize = 1;
+const ID_BEHIND: usize = 2;
+const ID_FRONT: usize = 3;
+const ID_STORED: usize = 4;
+const IF_W: f32 = 176.0;
+const IF_INV: f32 = 84.0;
+const IF_H: f32 = IF_INV + 83.0;
+
+fn set_data(event: &mut BlockEntityTickEvent<'_>, data: Vec<i32>) {
+    if event.entity.data != data {
+        event.entity.data = data;
+        *event.reply = BlockEntityTickReply::Changed;
+    }
+}
+
+fn liquid_at(host: &mut dyn ServerHost, level: LevelRef, at: [i32; 3]) -> i32 {
+    let Some(cap) = level.capability(host, &FLUIDS, at, None) else { return -1 };
+    for i in 0..cap.size(host) {
+        if cap.amount(host, i) > 0
+            && let Some(res) = cap.resource(host, i)
+            && let Some(f) = res.fluid().clone().key().map(|k| k.id(&*host))
+        {
+            return fluid_code(&f);
+        }
+    }
+    0
+}
+
+pub struct FluidInterface;
+
+#[mod_api::horizon_part]
+impl BlockPart for FluidInterface {
+    fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        crate::energia::bump();
+        None
+    }
+
+    fn affect_neighbors_after_removal(&self, _level: &dyn LevelHost, _event: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        crate::energia::bump();
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for FluidInterface {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        let pos = event.pos;
+        let dim = host.dimension().to_string();
+        let Some(level) = host.level(&dim) else { return };
+        let time = level.game_time(&*host).unwrap_or(0);
+        let phase = (pos[0] * 7 + pos[2] * 5 + pos[1]).rem_euclid(20) as i64;
+        if (time + phase).rem_euclid(20) != 0 {
+            return;
+        }
+        let net = rsnet::network(&*host, level, &dim, pos, time);
+        let ok = rsnet::active(&net, time) && rsnet::problem(&net, time).is_none();
+        rsnet::show_active(host, level, pos, ok);
+        if !ok {
+            set_data(event, vec![0; 5]);
+            return;
+        }
+        let facing = level.block_property(&*host, pos, "facing").unwrap_or_default();
+        let targets = crate::red::port_targets(pos, &facing);
+        let (Some(&behind), Some(&front)) = (targets.first(), targets.get(1)) else { return };
+        // 1.20.0: what pipes put in its own small tank goes to the discs.
+        let mut moved = flush(host, level, pos, Store::Net(&net));
+        // Behind: into the discs.
+        if let Some(cap) = level.capability(host, &FLUIDS, behind, None) {
+            for i in 0..cap.size(host) {
+                let n = cap.amount(host, i).min(INTERFACE_RATE);
+                if n == 0 {
+                    continue;
+                }
+                let Some(res) = cap.resource(host, i) else { continue };
+                let Some(fluid) = res.fluid().clone().key().map(|k| k.id(&*host)) else { continue };
+                let fit = network_room(host, level, Store::Net(&net), &fluid).min(n as u64) as u32;
+                if fit == 0 {
+                    continue;
+                }
+                let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &res, fit))).unwrap_or(0);
+                if got > 0 {
+                    moved += insert(host, level, Store::Net(&net), &fluid, got as u64);
+                }
+                break;
+            }
+        }
+        // Front: top up the liquid that tank already holds.
+        if let Some(cap) = level.capability(host, &FLUIDS, front, None)
+            && cap.size(host) > 0
+            && cap.amount(host, 0) > 0
+            && let Some(res) = cap.resource(host, 0)
+            && let Some(fluid) = res.fluid().clone().key().map(|k| k.id(&*host))
+        {
+            let have = totals(host, level, Store::Net(&net)).get(&fluid).copied().unwrap_or(0);
+            let want = have.min(INTERFACE_RATE as u64) as u32;
+            if want > 0 {
+                let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, 0, &res, want))).unwrap_or(0);
+                if put > 0 {
+                    moved += extract(host, level, Store::Net(&net), &fluid, put as u64);
+                }
+            }
+        }
+        if moved > 0 {
+            let cost = ((moved / tank::BUCKET as u64).max(1) as u32).saturating_mul(COST_PER_BUCKET);
+            let _ = rsnet::draw(host, level, &net, time, cost);
+        }
+        let stored: u64 = totals(host, level, Store::Net(&net)).values().sum();
+        let data = vec![
+            1,
+            moved.min(32767) as i32,
+            liquid_at(host, level, behind),
+            liquid_at(host, level, front),
+            (stored / tank::BUCKET as u64).min(32767) as i32,
+        ];
+        set_data(event, data);
+    }
+
+    fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        Some(Screen {
+            width: IF_W,
+            height: IF_H,
+            slots: vec![None],
+            inventory_y: IF_INV,
+            inventory_x: 8.0,
+            own_labels: true,
+            own_background: true,
+            recipe_book: None,
+            recipe_book_toggle: None,
+        })
+    }
+
+    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = event.origin;
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let draw = &mut *event.draw;
+        almacen::machine_frame(draw, o, IF_W, IF_H, "");
+        let t = 0xFF40_4040;
+        draw.text("Interfaz de Fluidos", [o[0] + 7.0, o[1] + 6.0], t, false);
+        almacen::draw_inset(draw, [o[0] + 7.0, o[1] + 18.0, 162.0, 52.0], 0xFF8B_8B8B);
+        let w = 0xFFFF_FFFF;
+        if g(ID_OK) != 1 {
+            draw.text("La red no funciona", [o[0] + 11.0, o[1] + 22.0], 0xFFFF_8080, false);
+        } else {
+            draw.text(&format!("Red: {} cubos guardados", g(ID_STORED)), [o[0] + 11.0, o[1] + 22.0], w, false);
+            draw.text(&format!("Movido: {} L/s", g(ID_MOVED)), [o[0] + 11.0, o[1] + 33.0], w, false);
+            let side = |c: i32| match c {
+                -1 => "nada (pon un tanque)".to_string(),
+                0 => "tanque vacío".to_string(),
+                c => code_name(c).to_string(),
+            };
+            draw.text(&format!("Detrás: {}", side(g(ID_BEHIND))), [o[0] + 11.0, o[1] + 44.0], w, false);
+            draw.text(&format!("Delante: {}", side(g(ID_FRONT))), [o[0] + 11.0, o[1] + 55.0], w, false);
+        }
+        draw.text("Inventario", [o[0] + 8.0, o[1] + IF_INV - 11.0], t, false);
+        almacen::player_slots(draw, [o[0], o[1] + IF_INV - 84.0]);
+    }
+
+    fn screen_click(&self, _host: &dyn ClientHost, _event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        None
+    }
+
+    fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        let start = event.lines.len();
+        if almacen::inside_rect([7.0, 18.0, 162.0, 52.0], event.at) {
+            event.lines.push("Interfaz de Fluidos".into());
+            event.lines.push("§7Vacía el tanque de detrás en la red".into());
+            event.lines.push("§7y rellena el de delante con su líquido".into());
+        }
+        almacen::compact_tip(host, &mut event.lines, start);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capacity_and_room() {
+        assert_eq!(fluid_capacity("refined_storage_horizon:disco_fluido_256k"), 256_000);
+        assert_eq!(fluid_capacity("refined_storage_horizon:disco_1k"), 0);
+        let list = vec![("minecraft:water".to_string(), 60_000)];
+        assert_eq!(room(64_000, &list, "minecraft:water"), 4_000);
+        assert_eq!(room(64_000, &list, "minecraft:lava"), 4_000);
+        let full: Vec<(String, u64)> = (0..FLUID_TYPES).map(|i| (format!("x:{i}"), 1)).collect();
+        assert_eq!(room(64_000, &full, "minecraft:lava"), 0);
+    }
+}

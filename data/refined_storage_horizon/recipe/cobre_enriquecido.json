@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CC",
+    "CQ"
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "Q": "minecraft:quartz"
+  },
+  "result": {
+    "id": "refined_storage_horizon:cobre_enriquecido",
+    "count": 4
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ECE",
+    "RUR",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "R": "minecraft:redstone",
+    "C": "minecraft:comparator",
+    "U": "refined_storage_horizon:mejora_base"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_regulador",
+    "count": 1
+  }
+}

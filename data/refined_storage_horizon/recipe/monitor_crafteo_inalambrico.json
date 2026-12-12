@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EPE",
+    "EME",
+    "EAE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "P": "minecraft:ender_pearl",
+    "M": "#refined_storage_horizon:monitor_crafteo_colores",
+    "A": "refined_storage_horizon:procesador_avanzado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:monitor_crafteo_inalambrico",
+    "count": 1
+  }
+}

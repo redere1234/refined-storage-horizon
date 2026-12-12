@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:patron_procesado"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:patron",
+    "count": 1
+  }
+}

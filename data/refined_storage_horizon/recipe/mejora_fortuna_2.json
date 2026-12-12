@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IRI",
+    "RLR",
+    "IDI"
+  ],
+  "key": {
+    "I": "refined_storage_horizon:hierro_enriquecido",
+    "R": "minecraft:redstone",
+    "L": "refined_storage_horizon:mejora_fortuna_1",
+    "D": "minecraft:diamond"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_fortuna_2",
+    "count": 1
+  }
+}

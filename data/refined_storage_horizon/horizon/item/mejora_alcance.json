@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Mejora de alcance",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Más alcance para el Transmisor",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

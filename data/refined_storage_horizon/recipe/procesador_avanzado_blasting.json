@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:blasting",
+  "category": "misc",
+  "ingredient": "refined_storage_horizon:procesador_crudo_avanzado",
+  "result": {
+    "id": "refined_storage_horizon:procesador_avanzado"
+  },
+  "experience": 0.5,
+  "cookingtime": 100
+}

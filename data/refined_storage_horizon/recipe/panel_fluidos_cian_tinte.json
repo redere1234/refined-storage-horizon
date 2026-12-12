@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:panel_fluidos_colores",
+    "minecraft:cyan_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:panel_fluidos_cian",
+    "count": 1
+  }
+}

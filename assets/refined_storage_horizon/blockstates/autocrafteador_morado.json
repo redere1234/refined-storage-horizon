@@ -1,0 +1,56 @@
+{
+  "variants": {
+    "facing=up,open=false": {
+      "model": "refined_storage_horizon:block/autocrafteador"
+    },
+    "facing=up,open=true": {
+      "model": "refined_storage_horizon:block/autocrafteador_morado_on"
+    },
+    "facing=down,open=false": {
+      "model": "refined_storage_horizon:block/autocrafteador",
+      "x": 180
+    },
+    "facing=down,open=true": {
+      "model": "refined_storage_horizon:block/autocrafteador_morado_on",
+      "x": 180
+    },
+    "facing=north,open=false": {
+      "model": "refined_storage_horizon:block/autocrafteador",
+      "x": 90
+    },
+    "facing=north,open=true": {
+      "model": "refined_storage_horizon:block/autocrafteador_morado_on",
+      "x": 90
+    },
+    "facing=south,open=false": {
+      "model": "refined_storage_horizon:block/autocrafteador",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,open=true": {
+      "model": "refined_storage_horizon:block/autocrafteador_morado_on",
+      "x": 90,
+      "y": 180
+    },
+    "facing=east,open=false": {
+      "model": "refined_storage_horizon:block/autocrafteador",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,open=true": {
+      "model": "refined_storage_horizon:block/autocrafteador_morado_on",
+      "x": 90,
+      "y": 90
+    },
+    "facing=west,open=false": {
+      "model": "refined_storage_horizon:block/autocrafteador",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,open=true": {
+      "model": "refined_storage_horizon:block/autocrafteador_morado_on",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

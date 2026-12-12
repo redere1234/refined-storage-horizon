@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EEE",
+    "PAP",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "P": "minecraft:paper",
+    "A": "refined_storage_horizon:procesador_mejorado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:tarjeta_configuracion",
+    "count": 1
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "USU",
+    "SUS",
+    "USU"
+  ],
+  "key": {
+    "U": "minecraft:sugar",
+    "S": "refined_storage_horizon:mejora_velocidad"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_pila",
+    "count": 1
+  }
+}

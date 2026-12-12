@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ESE",
+    "SUS",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "S": "minecraft:sugar",
+    "U": "refined_storage_horizon:mejora_base"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_velocidad",
+    "count": 1
+  }
+}

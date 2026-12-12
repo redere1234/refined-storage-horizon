@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "refined_storage_horizon:block/receptor_red_frente_blanco",
+    "east": "refined_storage_horizon:block/receptor_red_derecha_blanco",
+    "south": "refined_storage_horizon:block/receptor_red_atras_blanco",
+    "west": "refined_storage_horizon:block/receptor_red_izquierda_blanco",
+    "up": "refined_storage_horizon:block/receptor_red_arriba_blanco",
+    "down": "refined_storage_horizon:block/receptor_red_abajo_blanco",
+    "particle": "refined_storage_horizon:block/receptor_red_derecha_blanco"
+  }
+}

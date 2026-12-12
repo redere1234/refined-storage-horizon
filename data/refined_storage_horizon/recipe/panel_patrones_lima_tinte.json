@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:panel_patrones_colores",
+    "minecraft:lime_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:panel_patrones_lima",
+    "count": 1
+  }
+}

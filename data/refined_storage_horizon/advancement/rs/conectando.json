@@ -1,0 +1,37 @@
+{
+  "parent": "refined_storage_horizon:rs/root",
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:cable_red"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.conectando.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.conectando.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:cable_red"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

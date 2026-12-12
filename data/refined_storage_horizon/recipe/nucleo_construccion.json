@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:procesador_basico",
+    "minecraft:glowstone_dust"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:nucleo_construccion",
+    "count": 1
+  }
+}

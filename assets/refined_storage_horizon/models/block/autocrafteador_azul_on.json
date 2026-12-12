@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "refined_storage_horizon:block/autocrafteador_arriba_azul",
+    "side": "refined_storage_horizon:block/autocrafteador_frente_azul",
+    "bottom": "refined_storage_horizon:block/rs_abajo",
+    "particle": "refined_storage_horizon:block/autocrafteador_frente_azul"
+  }
+}

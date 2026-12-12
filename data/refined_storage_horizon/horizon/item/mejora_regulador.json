@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Mejora de regulador",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Mantiene una cantidad en el destino",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "values": [
+    "refined_storage_horizon:interfaz_discos_blanco",
+    "refined_storage_horizon:interfaz_discos_naranja",
+    "refined_storage_horizon:interfaz_discos_magenta",
+    "refined_storage_horizon:interfaz_discos",
+    "refined_storage_horizon:interfaz_discos_amarillo",
+    "refined_storage_horizon:interfaz_discos_lima",
+    "refined_storage_horizon:interfaz_discos_rosa",
+    "refined_storage_horizon:interfaz_discos_gris",
+    "refined_storage_horizon:interfaz_discos_gris_claro",
+    "refined_storage_horizon:interfaz_discos_cian",
+    "refined_storage_horizon:interfaz_discos_morado",
+    "refined_storage_horizon:interfaz_discos_azul",
+    "refined_storage_horizon:interfaz_discos_marron",
+    "refined_storage_horizon:interfaz_discos_verde",
+    "refined_storage_horizon:interfaz_discos_rojo",
+    "refined_storage_horizon:interfaz_discos_negro"
+  ]
+}

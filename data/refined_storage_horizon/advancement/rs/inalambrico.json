@@ -1,0 +1,37 @@
+{
+  "parent": "refined_storage_horizon:rs/panel",
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:terminal_inalambrico"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.inalambrico.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.inalambrico.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:terminal_inalambrico"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

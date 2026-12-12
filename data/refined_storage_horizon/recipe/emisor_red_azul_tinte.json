@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#refined_storage_horizon:emisor_red_colores",
+    "minecraft:blue_dye"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:emisor_red_azul",
+    "count": 1
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:iron_ingot",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Silicio: cuarzo fundido",
+        "color": "gray",
+        "italic": false
+      },
+      {
+        "text": "Material de los procesadores",
+        "color": "dark_gray",
+        "italic": false
+      }
+    ]
+  }
+}

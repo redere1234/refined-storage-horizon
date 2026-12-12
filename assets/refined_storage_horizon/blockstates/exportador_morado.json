@@ -1,0 +1,112 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/exportador_cabeza_morado",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "up"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/exportador_cabeza_morado",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "down"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/exportador_cabeza_morado",
+        "x": 270,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/exportador_cabeza_morado",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/exportador_cabeza_morado"
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/exportador_cabeza_morado",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "north": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado"
+      }
+    },
+    {
+      "when": {
+        "east": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "south": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "west": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "up": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "down": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_morado",
+        "x": 90
+      }
+    }
+  ]
+}

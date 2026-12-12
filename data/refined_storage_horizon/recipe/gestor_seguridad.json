@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ECE",
+    "SMS",
+    "EFE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "C": "minecraft:chest",
+    "S": "refined_storage_horizon:tarjeta_seguridad",
+    "F": "refined_storage_horizon:tarjeta_seguridad_respaldo",
+    "M": "refined_storage_horizon:carcasa_maquina"
+  },
+  "result": {
+    "id": "refined_storage_horizon:gestor_seguridad",
+    "count": 1
+  }
+}

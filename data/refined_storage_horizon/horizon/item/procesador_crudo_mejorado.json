@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:iron_ingot",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Procesador mejorado crudo",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Fúndelo en un horno",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

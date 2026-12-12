@@ -1,0 +1,38 @@
+{
+  "parent": "refined_storage_horizon:rs/primer_disco",
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:disco_64k"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.mas_espacio.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.mas_espacio.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:disco_64k",
+              "refined_storage_horizon:bloque_almacen_64k"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

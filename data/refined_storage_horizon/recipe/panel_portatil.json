@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EGE",
+    "ECE",
+    "EGE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "G": "#refined_storage_horizon:panel_almacen_1_colores",
+    "C": "#refined_storage_horizon:controlador_red_colores"
+  },
+  "result": {
+    "id": "refined_storage_horizon:panel_portatil",
+    "count": 1
+  }
+}

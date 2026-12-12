@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "refined_storage_horizon:block/drive_almacen_arriba",
+    "front": "refined_storage_horizon:block/drive_almacen_frente_apagado",
+    "side": "refined_storage_horizon:block/drive_almacen_lado"
+  }
+}

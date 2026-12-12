@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EPE",
+    "EME",
+    "ERE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "P": "refined_storage_horizon:pieza_fluido_256k",
+    "M": "refined_storage_horizon:carcasa_maquina",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "refined_storage_horizon:bloque_fluido_256k",
+    "count": 1
+  }
+}

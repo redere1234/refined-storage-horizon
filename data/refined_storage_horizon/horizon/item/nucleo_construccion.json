@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:iron_ingot",
+  "max_stack_size": 64,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Núcleo de construcción",
+        "color": "gray",
+        "italic": false
+      },
+      {
+        "text": "Para el Constructor",
+        "color": "dark_gray",
+        "italic": false
+      }
+    ]
+  }
+}

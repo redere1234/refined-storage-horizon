@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "refined_storage_horizon:panel_almacen_1",
+    "refined_storage_horizon:procesador_avanzado",
+    "refined_storage_horizon:patron"
+  ],
+  "result": {
+    "id": "refined_storage_horizon:panel_patrones",
+    "count": 1
+  }
+}

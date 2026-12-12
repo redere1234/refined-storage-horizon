@@ -1,0 +1,34 @@
+{
+  "template": "minecraft:furnace",
+  "properties": {
+    "hardness": 2.5,
+    "explosion_resistance": 6.0,
+    "sounds": "minecraft:iron_block",
+    "map_color": 15,
+    "occludes": false,
+    "requires_tool": false,
+    "light": 0
+  },
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        0.3125,
+        1
+      ]
+    ]
+  },
+  "state_properties": {
+    "active": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "active": "false"
+  }
+}

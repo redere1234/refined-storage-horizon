@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SES",
+    "GRG",
+    "SGS"
+  ],
+  "key": {
+    "S": "refined_storage_horizon:silicio",
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "G": "minecraft:glass",
+    "R": "minecraft:bucket"
+  },
+  "result": {
+    "id": "refined_storage_horizon:pieza_fluido_64k",
+    "count": 1
+  }
+}

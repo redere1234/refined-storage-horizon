@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ECE",
+    "EME",
+    "EPE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido",
+    "C": "minecraft:chest",
+    "M": "refined_storage_horizon:carcasa_maquina",
+    "P": "refined_storage_horizon:procesador_avanzado"
+  },
+  "result": {
+    "id": "refined_storage_horizon:drive_almacen",
+    "count": 1
+  }
+}

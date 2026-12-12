@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:lore": [
+      {
+        "text": "Tarjeta de seguridad",
+        "color": "aqua",
+        "italic": false
+      },
+      {
+        "text": "Permisos de un jugador en la red",
+        "color": "gray",
+        "italic": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "parent": "refined_storage_horizon:rs/conectando",
+  "display": {
+    "icon": {
+      "id": "refined_storage_horizon:panel_almacen_1"
+    },
+    "title": {
+      "translate": "advancements.refined_storage_horizon.panel.title"
+    },
+    "description": {
+      "translate": "advancements.refined_storage_horizon.panel.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "tiene": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "refined_storage_horizon:panel_almacen_1"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "tiene"
+    ]
+  ]
+}

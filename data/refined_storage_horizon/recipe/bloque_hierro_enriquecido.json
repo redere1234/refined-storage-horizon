@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "EEE",
+    "EEE",
+    "EEE"
+  ],
+  "key": {
+    "E": "refined_storage_horizon:hierro_enriquecido"
+  },
+  "result": {
+    "id": "refined_storage_horizon:bloque_hierro_enriquecido",
+    "count": 1
+  }
+}

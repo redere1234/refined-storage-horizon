@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "refined_storage_horizon:block/controlador_red_frente_marron",
+    "front": "refined_storage_horizon:block/controlador_red_frente_marron",
+    "side": "refined_storage_horizon:block/controlador_red_frente_marron"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IRI",
+    "RSR",
+    "IRI"
+  ],
+  "key": {
+    "I": "refined_storage_horizon:hierro_enriquecido",
+    "R": "minecraft:redstone",
+    "S": "minecraft:book"
+  },
+  "result": {
+    "id": "refined_storage_horizon:mejora_toque_seda",
+    "count": 1
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "refined_storage_horizon:block/panel_almacen_frente",
+    "east": "refined_storage_horizon:block/panel_almacen_derecha",
+    "west": "refined_storage_horizon:block/panel_almacen_izquierda",
+    "south": "refined_storage_horizon:block/panel_almacen_atras",
+    "up": "refined_storage_horizon:block/panel_almacen_arriba",
+    "down": "refined_storage_horizon:block/rs_abajo",
+    "particle": "refined_storage_horizon:block/panel_almacen_derecha"
+  }
+}

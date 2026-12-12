@@ -1,0 +1,175 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "open": "false"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_rojo"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "open": "false"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_rojo",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "open": "false"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_rojo",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "open": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_on_rojo"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "open": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_on_rojo",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "open": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_on_rojo",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "false"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_rojo",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_on_rojo",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "false"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_rojo",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_on_rojo",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "false"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_rojo",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/constructor_red_cabeza_on_rojo",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "north": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_rojo"
+      }
+    },
+    {
+      "when": {
+        "east": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_rojo",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "south": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_rojo",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "west": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_rojo",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "up": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_rojo",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "down": "true"
+      },
+      "apply": {
+        "model": "refined_storage_horizon:block/cable_red_lado_rojo",
+        "x": 90
+      }
+    }
+  ]
+}
