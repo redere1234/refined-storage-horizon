@@ -96,6 +96,12 @@ pub fn get(key: &'static str) -> &'static str {
     with(|s| s.cur.get(key).or_else(|| s.en.get(key)).copied().unwrap_or(key))
 }
 
+/// The game's name for a block of the mod in the player's language (`block.<ns>.<path>`).
+pub fn block_name(host: &dyn ClientHost, id: &str) -> Option<String> {
+    let key = format!("block.{}", id.replacen(':', ".", 1));
+    host.translate(&key).filter(|v| *v != key && !v.is_empty())
+}
+
 /// The line of `key` with its `%s` / `%1$s` filled from `args`.
 pub fn fmt(key: &'static str, args: &[String]) -> String {
     format_line(get(key), args)

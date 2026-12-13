@@ -209,7 +209,7 @@ impl BlockEntityPart for StorageBlock {
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let title = storage_title(event.block);
+        let title = storage_title(host, event.block);
         almacen::storage_screen_draw(host, &mut *event.draw, event.origin, event.data, &title, false);
     }
 
@@ -229,7 +229,12 @@ impl BlockEntityPart for StorageBlock {
     }
 }
 
-fn storage_title(block: &str) -> String {
+/// The storage block's own translated name ("Creative Fluid Storage Block", "64B Fluid Storage
+/// Block"), built from its id only if the game has no name for it.
+fn storage_title(host: &dyn ClientHost, block: &str) -> String {
+    if let Some(name) = crate::lang::block_name(host, block) {
+        return name;
+    }
     let size = block.rsplit('_').next().unwrap_or("");
     if block.contains("fluido") {
         tr!("rsh.fluid_storage_block", size)
