@@ -2337,9 +2337,11 @@ impl BlockEntityPart for Monitor {
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        almacen::machine_frame(draw, o, MON_W, MON_H, tr!("rsh.autocrafting_monitor"));
+        // The job count is right-aligned on the title line; the title stops before it.
         let info = tr!("rsh.jobs", g(0));
         let w = draw.text_width(&info);
+        almacen::machine_frame(draw, o, MON_W, MON_H, "");
+        almacen::text_fit(draw, tr!("rsh.autocrafting_monitor"), [o[0] + 8.0, o[1] + 6.0], MON_W - 16.0 - w - 4.0, 0xFF40_4040, false);
         draw.text(&info, [o[0] + MON_W - 8.0 - w, o[1] + 6.0], 0xFF40_4040, false);
         let l = MON_LIST;
         // 1.26.0: RS 2's light list (autocrafting_monitor.png) instead of the dark screen.
@@ -2816,7 +2818,7 @@ impl BlockEntityPart for Controller {
             }
         }
         let title = if crate::rsnet::canon(event.block) == crate::rs2::CREATIVE_CONTROLLER { tr!("rsh.creative_controller") } else { tr!("rsh.controller") };
-        draw.text(title, [o[0] + 7.0, o[1] + 7.0], 0xFF40_4040, false);
+        almacen::text_fit(draw, title, [o[0] + 7.0, o[1] + 7.0], CT_W - 14.0, 0xFF40_4040, false);
         // RS's energy bar (controller.png at 178, 0), filled from the bottom.
         let stored = g(CD_STORED_K).max(0) as f32;
         let cap = (g(CD_CAP_K).max(0) as f32).max(stored).max(1.0);
@@ -2840,10 +2842,7 @@ impl BlockEntityPart for Controller {
             let Some((name, id, n, _)) = devs.get(row * 2 + k) else { break };
             let x = o[0] + CT_CELL0[0] + (k % 2) as f32 * CT_CELL[0];
             let y = o[1] + CT_CELL0[1] + (k / 2) as f32 * CT_CELL[1];
-            let mut label = name.to_string();
-            while label.chars().count() > 3 && draw.text_width(&label) > 56.0 {
-                label.pop();
-            }
+            let label = almacen::fit_text(draw, name, 56.0);
             draw.text(&label, [x + 2.0, y + 2.0], 0xFF40_4040, false);
             if let Some(key) = Identifier::parse(id).ok().and_then(|i| host.item_key(&i)) {
                 draw.item(key, [x + 3.0, y + 11.0], 16.0);

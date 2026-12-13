@@ -613,7 +613,7 @@ impl BlockEntityPart for FluidGrid {
         let draw = &mut *event.draw;
         almacen::machine_frame(draw, o, FG_W, FG_H, "");
         let t = 0xFF40_4040;
-        draw.text(tr!("rsh.fluid_grid"), [o[0] + 7.0, o[1] + 6.0], t, false);
+        almacen::text_fit(draw, tr!("rsh.fluid_grid"), [o[0] + 7.0, o[1] + 6.0], FG_W - 14.0, t, false);
         if g(FD_OK) == 1 {
             draw.text(&tr!("rsh.buckets_2", g(FD_USED), g(FD_CAP)), [o[0] + 7.0, o[1] + 18.0], 0xFF2E_7D32, false);
         } else {
@@ -821,13 +821,13 @@ impl BlockEntityPart for FluidInterface {
         let draw = &mut *event.draw;
         almacen::machine_frame(draw, o, IF_W, IF_H, "");
         let t = 0xFF40_4040;
-        draw.text(tr!("rsh.fluid_interface"), [o[0] + 7.0, o[1] + 6.0], t, false);
+        almacen::text_fit(draw, tr!("rsh.fluid_interface"), [o[0] + 7.0, o[1] + 6.0], IF_W - 14.0, t, false);
         almacen::draw_inset(draw, [o[0] + 7.0, o[1] + 18.0, 162.0, 52.0], 0xFF8B_8B8B);
         let w = 0xFFFF_FFFF;
         if g(ID_OK) != 1 {
             draw.text(tr!("rsh.the_network_is_not_working"), [o[0] + 11.0, o[1] + 22.0], 0xFFFF_8080, false);
         } else {
-            draw.text(&tr!("rsh.network_buckets_stored", g(ID_STORED)), [o[0] + 11.0, o[1] + 22.0], w, false);
+            almacen::text_fit(draw, &tr!("rsh.network_buckets_stored", g(ID_STORED)), [o[0] + 11.0, o[1] + 22.0], 154.0, w, false);
             draw.text(&tr!("rsh.moved_l_s", g(ID_MOVED)), [o[0] + 11.0, o[1] + 33.0], w, false);
             let side = |c: i32| match c {
                 -1 => tr!("rsh.nothing_place_a_tank").to_string(),

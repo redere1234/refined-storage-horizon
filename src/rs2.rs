@@ -77,7 +77,7 @@ fn simple_screen(slots: Vec<Option<[f32; 2]>>, inv_y: f32) -> Screen {
 
 fn frame(draw: &mut dyn DrawContext, o: [f32; 2], inv_y: f32, title: &str) {
     machine_frame(draw, o, W, inv_y + 83.0, "");
-    draw.text(title, [o[0] + 7.0, o[1] + 6.0], DARK, false);
+    text_fit(draw, title, [o[0] + 7.0, o[1] + 6.0], W - 14.0, DARK, false);
     draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + inv_y - 11.0], DARK, false);
     player_slots(draw, [o[0], o[1] + inv_y - 84.0]);
 }
@@ -194,10 +194,12 @@ impl BlockEntityPart for Emitter {
         let (line, col) = transmitter_status(g(1), g(5));
         text_fit(draw, &line, [o[0] + 8.0, o[1] + 44.0], 160.0, col, false);
         if g(1) != TX_MISSING_CARD {
-            text_fit(draw, &format!("→ {} {} {}", g(2), g(3), g(4)), [o[0] + 8.0, o[1] + 56.0], 160.0, DARK, false);
+            // The FE/t sits at x=120 on the same line, so the coordinates stop before it.
+            let max_w = if g(6) > 0 { 108.0 } else { 160.0 };
+            text_fit(draw, &format!("→ {} {} {}", g(2), g(3), g(4)), [o[0] + 8.0, o[1] + 56.0], max_w, DARK, false);
         }
         if g(6) > 0 {
-            draw.text(&format!("{} FE/t", g(6)), [o[0] + 120.0, o[1] + 56.0], DARK, false);
+            text_fit(draw, &format!("{} FE/t", g(6)), [o[0] + 120.0, o[1] + 56.0], 48.0, DARK, false);
         }
     }
     fn screen_click(&self, _h: &dyn ClientHost, _e: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -584,7 +586,10 @@ impl BlockEntityPart for SecurityManager {
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        frame(draw, o, SEC_INV_Y, tr!("rsh.security_manager"));
+        // The network's state goes on the right of the title line, and the title gives way to it.
+        let status_w = if g(0) == 0 { draw.text_width(tr!("rsh.inactive")) } else { 0.0 };
+        frame(draw, o, SEC_INV_Y, "");
+        text_fit(draw, tr!("rsh.security_manager"), [o[0] + 7.0, o[1] + 6.0], W - 14.0 - if status_w > 0.0 { status_w + 6.0 } else { 0.0 }, DARK, false);
         for i in 0..SECURITY_SLOTS {
             draw_slot(draw, o[0] + 7.0 + i as f32 * 18.0, o[1] + 21.0);
         }
@@ -620,7 +625,7 @@ impl BlockEntityPart for SecurityManager {
             text_fit(draw, tr!("rsh.no_fallback_card_others_can_t_do_anything"), [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
         }
         if g(0) == 0 {
-            draw.text(tr!("rsh.the_network_is_not_working"), [o[0] + 100.0, o[1] + 6.0], 0xFFB0_2020, false);
+            draw.text(tr!("rsh.inactive"), [o[0] + W - 7.0 - status_w, o[1] + 6.0], 0xFFB0_2020, false);
         }
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {

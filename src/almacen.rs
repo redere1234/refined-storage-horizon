@@ -2074,7 +2074,7 @@ pub(crate) fn storage_screen_draw(_host: &dyn ClientHost, draw: &mut dyn DrawCon
                 draw_slot(draw, o[0] + 8.0 + 18.0 * k as f32, o[1] + 20.0);
             }
         }
-        draw.text(title, [o[0] + 7.0, o[1] + 7.0], 0xFF40_4040, false);
+        text_fit(draw, title, [o[0] + 7.0, o[1] + 7.0], DRIVE_W - 14.0, 0xFF40_4040, false);
         let used = join15(g(DD_USED_HI), g(DD_USED_LO));
         let cap = join15(g(DD_CAP_HI), g(DD_CAP_LO));
         let disks = g(DD_DISKS).max(0) as u64;

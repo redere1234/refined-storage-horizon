@@ -570,7 +570,7 @@ impl BlockEntityPart for RelayEntity {
         let draw = &mut *event.draw;
         almacen::machine_frame(draw, o, 176.0, 167.0, "");
         let dark = 0xFF40_4040;
-        draw.text(tr!("rsh.relay"), [o[0] + 7.0, o[1] + 6.0], dark, false);
+        almacen::text_fit(draw, tr!("rsh.relay"), [o[0] + 7.0, o[1] + 6.0], 162.0, dark, false);
         draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 73.0], dark, false);
         almacen::player_slots(draw, [o[0], o[1]]);
         crate::rscfg::button(draw, o, relay_button_rect(0), crate::rscfg::IC_RS[rs.clamp(0, 2) as usize]);
