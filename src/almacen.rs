@@ -1115,9 +1115,9 @@ fn is_storage_disk(id: &str) -> bool {
 }
 
 /// Read all items stored across disks in a Drive at `pos`.
-/// 1.27.0 (Interfaz de discos): the first item a storage disc holds: (key, one-item
-/// prototype, count).
-pub(crate) fn disk_first(host: &dyn Host, disk: &ItemStack) -> Option<(String, ItemStack, u64)> {
+/// 1.27.0 (Interfaz de discos), 2.1.3: the first item on a storage disc whose prototype passes `keep` (the Disk Interface's
+/// filter): (key, one-item prototype, count). None when nothing on the disc passes.
+pub(crate) fn disk_first_where(host: &dyn Host, disk: &ItemStack, keep: impl Fn(&ItemStack) -> bool) -> Option<(String, ItemStack, u64)> {
     let data = crate::autocraft::custom_data(disk)?;
     let Some(Tag::List(entries)) = data.get(&DISK_STORE_KEY.into()) else { return None };
     for tag in entries {
@@ -1136,6 +1136,9 @@ pub(crate) fn disk_first(host: &dyn Host, disk: &ItemStack) -> Option<(String, I
         }
         let Some(Tag::Compound(c)) = e.get(&"s".into()) else { continue };
         let Some(proto) = ItemStack::from_nbt(host, c) else { continue };
+        if !keep(&proto) {
+            continue;
+        }
         return Some((key, proto, n));
     }
     None

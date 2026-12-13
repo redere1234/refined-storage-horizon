@@ -716,6 +716,29 @@ pub fn disk_interface_container() -> ModContainer {
 /// Items (or millibuckets) it moves each half second.
 const DISK_IF_RATE: u64 = 64;
 
+/// 2.1.3: which path of the Disk Interface a disc takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DiskKind {
+    Items,
+    Fluids,
+    Other,
+}
+
+pub(crate) fn disk_if_kind(id: &str) -> DiskKind {
+    if almacen::disk_capacity(id) > 0 {
+        DiskKind::Items
+    } else if fluidos::fluid_capacity(id) > 0 {
+        DiskKind::Fluids
+    } else {
+        DiskKind::Other
+    }
+}
+
+/// 2.1.3: the first liquid on a disc that passes the filter (its index), None when none does.
+pub(crate) fn first_fluid_passing(e: &[(String, u64)], passes: impl Fn(&str) -> bool) -> Option<usize> {
+    e.iter().position(|(f, n)| *n > 0 && passes(f))
+}
+
 /// Interfaz de discos (RS's Disk Interface): the discs in its 6 left slots are emptied into the
 /// network and then moved to the 6 right slots.
 pub struct DiskInterface;
@@ -843,8 +866,10 @@ impl BlockEntityPart for DiskInterface {
                 let Some(disk) = event.entity.items[i].clone() else { continue };
                 let id = disk.item().id(&*host);
                 let empty;
-                if almacen::is_storage_disk_id(&id) {
-                    match almacen::disk_first(&*host, &disk).filter(|(_, p, _)| passes(&p.item().id(&*host))) {
+                // 2.1.3: only item discs take the item path (a fluid disc is a storage disc too),
+                // and the disc is done only when nothing on it passes the filter.
+                if disk_if_kind(&id) == DiskKind::Items {
+                    match almacen::disk_first_where(&*host, &disk, |p| passes(&p.item().id(&*host))) {
                         Some((key, proto, n)) => {
                             let take = n.min(DISK_IF_RATE) as u32;
                             let mut st = proto.clone();
@@ -860,13 +885,14 @@ impl BlockEntityPart for DiskInterface {
                         }
                         None => empty = true,
                     }
-                } else if fluidos::fluid_capacity(&id) > 0 {
+                } else if disk_if_kind(&id) == DiskKind::Fluids {
                     let mut e = fluidos::entries(&disk);
-                    match e.first().cloned() {
-                        Some((f, n)) => {
+                    match first_fluid_passing(&e, |f| passes(f)) {
+                        Some(k) => {
+                            let (f, n) = e[k].clone();
                             let got = fluidos::insert(host, level, fluidos::Store::Net(&net), &f, n.min(DISK_IF_RATE * 1000));
                             if got > 0 {
-                                e[0].1 -= got;
+                                e[k].1 -= got;
                                 event.entity.items[i] = fluidos::with_entries(&disk, &e);
                                 moved += got / 1000;
                             }
