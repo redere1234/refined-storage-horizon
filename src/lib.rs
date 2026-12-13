@@ -222,6 +222,12 @@ impl Hooks for Mod {
         let ty = r.block_entity_type(rsextra::STORAGE_ENTITY).blocks(&names).build();
         let _ = r.block_entity_part(&ty, rsextra::StorageBlock);
         r.menu_part(rsextra::STORAGE_MENU, rsextra::StorageMenu);
+        // 2.1.3: the block item carries its disc (no free discs from breaking and placing).
+        for b in rsextra::STORAGE_BLOCKS {
+            let k = r.item_key(b);
+            rsextra::register_storage_item(k);
+            r.item_part(k, rsextra::StorageBlockItem);
+        }
         for n in rsnet::colored_names(rsextra::RELAY) {
             let relay = r.block_key(&format!("{MOD_ID}:{n}"));
             r.block_part(relay, rsextra::Relay(relay));
@@ -258,6 +264,12 @@ impl Hooks for Mod {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
             almacen::server_tick(host);
         }
+    }
+
+    /// 2.1.3: a storage block's item takes its disc with it.
+    fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        rsextra::storage_block_drops(level, event);
+        Flow::Continue
     }
 
     /// 1.46.0: RS 2's «Construir» permission when placing a network block.

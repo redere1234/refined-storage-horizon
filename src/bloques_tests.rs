@@ -72,3 +72,51 @@ fn the_filter_applies_to_fluid_discs() {
     let drained = vec![("minecraft:water".to_string(), 0), ("minecraft:lava".to_string(), 5)];
     assert_eq!(rs2::first_fluid_passing(&drained, |f| f == "minecraft:water"), None);
 }
+
+#[test]
+fn a_storage_block_makes_its_disc_only_once() {
+    use crate::rsextra::{self, Carry, K_HAS_HAD_DISC};
+    let mut nbt = Compound::new();
+    assert!(rsextra::should_make_disc(&nbt, false), "a new block makes its disc");
+    assert!(!rsextra::should_make_disc(&nbt, true));
+    nbt.insert(K_HAS_HAD_DISC.into(), Tag::Byte(1));
+    assert!(!rsextra::should_make_disc(&nbt, false), "a block that had a disc never makes another");
+    // Removed with the disc still inside (the container drops it) or already gone: the item is
+    // empty. A block that never had a disc drops plain.
+    assert!(matches!(rsextra::removal_carry(true, false), Some(Carry::Empty)));
+    assert!(matches!(rsextra::removal_carry(false, true), Some(Carry::Empty)));
+    assert!(rsextra::removal_carry(false, false).is_none());
+}
+
+#[test]
+fn the_storage_block_item_carries_its_disc() {
+    use crate::rsextra::{self, Carry};
+    let (host, _p) = host();
+    let disk = stack(&host, "refined_storage_horizon:disco_1k", 1);
+    let dia = stack(&host, "minecraft:diamond", 1);
+    let (disk, _) = almacen::disk_add(&host, &disk, &dia, 37).unwrap();
+    let block = stack(&host, "refined_storage_horizon:bloque_almacen_1k", 1);
+    // A crafted block brings nothing: it makes its disc when placed.
+    assert!(rsextra::placed_carry(&host, &block).is_none());
+    // Broken: the block item carries the disc, contents included, and gives it back.
+    let carry = Carry::Disc(disk.to_nbt(&host).unwrap(), disk.clone());
+    let mut drops = vec![ItemDrop::new(block.clone(), [0.5, 64.5, 0.5], [0.0; 3], 10)];
+    let block_key = block.item();
+    rsextra::apply_carry(&mut drops, carry.clone(), |s| s.item() == block_key, [0.5, 64.5, 0.5]);
+    assert_eq!(drops.len(), 1, "no extra disc drops");
+    assert_eq!(drops[0].stack.item(), block_key);
+    let back = rsextra::placed_carry(&host, &drops[0].stack).expect("carries something").expect("a disc");
+    assert_eq!(back.item().id(&host), "refined_storage_horizon:disco_1k");
+    assert_eq!(almacen::disk_usage(&back), (1, 37));
+    // Broken another way: the disc dropped by itself and the item is empty (makes none).
+    let empty = rsextra::mark_block_item(&block, &Carry::Empty).unwrap();
+    assert!(matches!(rsextra::placed_carry(&host, &empty), Some(None)));
+    // Marking again replaces what it carried.
+    let again = rsextra::mark_block_item(&drops[0].stack, &Carry::Empty).unwrap();
+    assert!(matches!(rsextra::placed_carry(&host, &again), Some(None)));
+    // The block item missing from the drops: the disc drops itself, nothing is lost.
+    let mut none: Vec<ItemDrop> = Vec::new();
+    rsextra::apply_carry(&mut none, carry, |s| s.item() == block_key, [0.5, 64.5, 0.5]);
+    assert_eq!(none.len(), 1);
+    assert_eq!(almacen::disk_usage(&none[0].stack), (1, 37));
+}

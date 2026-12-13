@@ -2,8 +2,8 @@
 //!
 //! - **Bloques de almacenamiento 1k / 4k / 16k / 64k**: a storage block is a disc that sits in the
 //!   world. It joins the network like a Drive (its one hidden slot holds its own disc, made when
-//!   it is placed) and stores up to its size. Broken, it drops itself and its disc with
-//!   everything on it.
+//!   it is placed) and stores up to its size. 2.1.3: broken, its item carries the disc with
+//!   everything on it (RS 2), and placed again the disc goes back in.
 //! - **Almacenamiento externo**: the inventory behind it (or in front) becomes part of the
 //!   network's storage, as in Refined Storage. Panels list it, take from it and, once the discs
 //!   are full, put into it.
@@ -57,6 +57,122 @@ pub fn is_storage_block(block: &str) -> bool {
     storage_disc(block).is_some()
 }
 
+// 2.1.3: a storage block and its disc are one thing (RS 2). Broken by a player, the block item
+// carries the disc (contents included) and no disc drops; placed again, that disc goes back in.
+// A block makes a new disc only once, the first time it ticks without one, so breaking and
+// placing it can't mint discs. Broken any other way (an explosion) the game drops the disc from
+// the container; then the block item is marked empty and makes no disc when placed: the disc
+// goes back in with a right click.
+
+/// The block entity's flag: it has had its disc (made it, got it back, or came empty).
+pub(crate) const K_HAS_HAD_DISC: &str = "rsh_disco_hecho";
+/// The block item's custom data: the disc it carries (its saved stack).
+pub(crate) const K_CARRIED_DISC: &str = "rsh_disco";
+/// The block item's custom data: its disc dropped by itself; it makes none.
+pub(crate) const K_EMPTY_BLOCK: &str = "rsh_vacio";
+
+/// What a broken storage block's item takes with it.
+#[derive(Clone, Debug)]
+pub(crate) enum Carry {
+    /// The disc's saved stack, and the disc (dropped by itself if the block item went missing).
+    Disc(Compound, ItemStack),
+    Empty,
+}
+
+/// Breaks under way: the block's position → what its item takes (set before the drops are built).
+static CARRY: std::sync::Mutex<Option<std::collections::HashMap<[i32; 3], Carry>>> = std::sync::Mutex::new(None);
+/// The storage block items (registration), to find the block among a break's drops.
+static STORAGE_ITEMS: std::sync::Mutex<Vec<ItemKey>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn register_storage_item(key: ItemKey) {
+    if let Ok(mut v) = STORAGE_ITEMS.lock() {
+        v.push(key);
+    }
+}
+
+fn set_carry(pos: [i32; 3], c: Carry) {
+    if let Ok(mut m) = CARRY.lock() {
+        let m = m.get_or_insert_with(Default::default);
+        if m.len() > 256 {
+            m.clear();
+        }
+        m.insert(pos, c);
+    }
+}
+
+fn has_carry(pos: [i32; 3]) -> bool {
+    CARRY.lock().ok().and_then(|m| m.as_ref().map(|m| m.contains_key(&pos))).unwrap_or(false)
+}
+
+fn take_carry(pos: [i32; 3]) -> Option<Carry> {
+    CARRY.lock().ok()?.as_mut()?.remove(&pos)
+}
+
+/// Whether a storage block's tick makes its disc: never when it has one, nor once it has had one.
+pub(crate) fn should_make_disc(nbt: &Compound, has_disc: bool) -> bool {
+    !has_disc && nbt.get(&K_HAS_HAD_DISC.into()).is_none()
+}
+
+/// What the block item of a block being removed takes, when nothing carries its disc: the
+/// container drops a disc that is still inside, so the item is empty; a block that never had a
+/// disc drops plain (it makes its disc when placed).
+pub(crate) fn removal_carry(disc_inside: bool, has_had_disc: bool) -> Option<Carry> {
+    (disc_inside || has_had_disc).then_some(Carry::Empty)
+}
+
+/// The block item with what it carries written on it.
+pub(crate) fn mark_block_item(stack: &ItemStack, carry: &Carry) -> Option<ItemStack> {
+    let mut data = crate::autocraft::custom_data(stack).unwrap_or_default();
+    data.remove(&K_CARRIED_DISC.into());
+    data.remove(&K_EMPTY_BLOCK.into());
+    match carry {
+        Carry::Disc(c, _) => data.insert(K_CARRIED_DISC.into(), Tag::Compound(c.clone())),
+        Carry::Empty => data.insert(K_EMPTY_BLOCK.into(), Tag::Byte(1)),
+    };
+    let mut patch = Compound::new();
+    patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+    let mut s = stack.clone();
+    s.apply_components(&patch).ok()?;
+    Some(s)
+}
+
+/// What a placed block item brings: Some(Some(disc)) a disc, Some(None) an empty block, None a
+/// new block (it makes its disc).
+pub(crate) fn placed_carry(host: &dyn Host, stack: &ItemStack) -> Option<Option<ItemStack>> {
+    let data = crate::autocraft::custom_data(stack)?;
+    if let Some(Tag::Compound(c)) = data.get(&K_CARRIED_DISC.into()) {
+        return Some(ItemStack::from_nbt(host, c));
+    }
+    data.get(&K_EMPTY_BLOCK.into()).map(|_| None)
+}
+
+/// A break's drops (`block_drops`): the storage block's item takes what `carry` says. When the
+/// block item isn't among them, the carried disc drops by itself, so nothing is lost.
+pub(crate) fn apply_carry(drops: &mut Vec<ItemDrop>, carry: Carry, is_block_item: impl Fn(&ItemStack) -> bool, at: [f64; 3]) {
+    if let Some(d) = drops.iter_mut().find(|d| is_block_item(&d.stack)) {
+        if let Some(s) = mark_block_item(&d.stack, &carry) {
+            d.stack = s;
+            return;
+        }
+    }
+    if let Carry::Disc(_, disc) = carry {
+        drops.push(ItemDrop::new(disc, at, [0.0, 0.1, 0.0], 10));
+    }
+}
+
+/// `block_drops` for the storage blocks.
+pub fn storage_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) {
+    let Some(block) = level.state_block(event.state) else { return };
+    if !is_storage_block(block) {
+        return;
+    }
+    let pos = [event.pos.x, event.pos.y, event.pos.z];
+    let Some(carry) = take_carry(pos) else { return };
+    let keys = STORAGE_ITEMS.lock().map(|v| v.clone()).unwrap_or_default();
+    let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+    apply_carry(event.drops, carry, |s| keys.contains(&s.item()), at);
+}
+
 /// 1.43.0: the storage blocks have RS 2's screen (filter, priority, access, void, redstone);
 /// their own disc stays out of sight.
 pub const STORAGE_MENU: &str = "refined_storage_horizon:bloque_almacen";
@@ -107,10 +223,55 @@ impl BlockPart for StorageBlock {
         crate::energia::bump();
     }
 
+    /// 2.1.3: a player's break takes the disc out first, so the block item carries it (the
+    /// container drops nothing then). Only when the break drops the block (`will_harvest`).
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        if !event.will_harvest {
+            return None;
+        }
+        let player = host.player(event.player)?;
+        let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let level = host.level(&dim)?;
+        let entity = host.block_entity(level, event.pos)?;
+        let disc = almacen::be_slot(&*host, entity, 0)?;
+        let nbt = disc.to_nbt(&*host)?;
+        if almacen::be_set(host, entity, 0, None) {
+            set_carry(event.pos, Carry::Disc(nbt, disc));
+        }
+        None
+    }
+
     /// 1.20.0: a bucket on a fluid storage block fills or empties it, network or not.
+    /// 2.1.3: its own kind of disc on an empty storage block goes in.
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
         let stack_id = click.stack.map(|s| s.item().id(&*host)).unwrap_or_default();
+        if !stack_id.is_empty() {
+            let level = host.level(click.dimension.key().id())?;
+            let id = level.block(&*host, click.pos).map(|b| b.id(&*host)).unwrap_or_default();
+            if storage_disc(&id) == Some(stack_id.as_str()) {
+                let entity = host.block_entity(level, click.pos)?;
+                if almacen::be_slot(&*host, entity, 0).is_some() {
+                    return None;
+                }
+                if click.side != LogicalSide::Server {
+                    return Some(InteractionResult::Success);
+                }
+                let player = host.player(click.player)?;
+                let disc = click.stack?.clone();
+                let slot = match click.hand {
+                    Hand::Off => 40,
+                    _ => player.selected_slot(&*host)? as u32,
+                };
+                if almacen::be_set(host, entity, 0, almacen::keep_count(disc.clone(), 1)) {
+                    let mut flag = Compound::new();
+                    flag.insert(K_HAS_HAD_DISC.into(), Tag::Byte(1));
+                    let _ = entity.merge_data(host, flag);
+                    let _ = player.set_inventory_slot(host, slot, almacen::keep_count(disc.clone(), disc.count().saturating_sub(1)));
+                }
+                return Some(InteractionResult::SuccessServer);
+            }
+        }
         if !crate::fluidos::is_container_id(&stack_id) {
             return None;
         }
@@ -126,6 +287,25 @@ impl BlockPart for StorageBlock {
         let entity = host.block_entity(level, click.pos)?;
         crate::fluidos::bucket_use(host, player, click.hand, level, click.pos, crate::fluidos::Store::Own(entity), None);
         Some(InteractionResult::SuccessServer)
+    }
+}
+
+/// 2.1.3: a storage block item put down: its carried disc goes back in, or it stays empty.
+pub struct StorageBlockItem;
+
+#[mod_api::horizon_part]
+impl ItemPart for StorageBlockItem {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        let Some(carry) = placed_carry(&*host, event.stack) else { return };
+        let dim = event.placer.and_then(|p| p.dimension(&*host)).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let Some(level) = host.level(&dim) else { return };
+        let Some(entity) = host.block_entity(level, event.pos) else { return };
+        if let Some(disc) = carry {
+            let _ = almacen::be_set(host, entity, 0, Some(disc));
+        }
+        let mut flag = Compound::new();
+        flag.insert(K_HAS_HAD_DISC.into(), Tag::Byte(1));
+        let _ = entity.merge_data(host, flag);
     }
 }
 
@@ -179,6 +359,14 @@ impl BlockEntityPart for StorageBlock {
             }
             return;
         }
+        // 2.1.3: the disc is made once (a block that had one, or came empty, makes none).
+        if !should_make_disc(&event.entity.nbt, has_disc) {
+            if !data_changed {
+                *event.reply = BlockEntityTickReply::Unchanged;
+            }
+            return;
+        }
+        event.entity.nbt.insert(K_HAS_HAD_DISC.into(), Tag::Byte(1));
         let id = level.block(&*host, pos).map(|b| b.id(&*host)).unwrap_or_default();
         let disc = storage_disc(&id)
             .and_then(|d| Identifier::parse(d).ok())
@@ -187,10 +375,25 @@ impl BlockEntityPart for StorageBlock {
         match (disc, event.entity.items.first_mut()) {
             (Some(d), Some(slot)) => *slot = Some(d),
             _ => {
+                event.entity.nbt.remove(&K_HAS_HAD_DISC.into());
                 if !data_changed {
                     *event.reply = BlockEntityTickReply::Unchanged;
                 }
             }
+        }
+    }
+
+    /// 2.1.3: removed by anything but a player's harvest, the container drops the disc still
+    /// inside: the block item goes empty.
+    fn pre_remove_side_effects(&self, _level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if has_carry(pos) {
+            return;
+        }
+        let inside = event.entity.items.first().is_some_and(|s| s.is_some());
+        let had = event.entity.nbt.get(&K_HAS_HAD_DISC.into()).is_some();
+        if let Some(c) = removal_carry(inside, had) {
+            set_carry(pos, c);
         }
     }
 
