@@ -16,8 +16,9 @@
 //! - **Detector** (new): gives a redstone signal when the network holds at least (or less
 //!   than) a chosen amount of the filter's items (empty filter: of all items).
 //! - **Panel inalámbrico**: Shift + right click on any block of a network links it; right
-//!   click opens a panel of that network while within 64 blocks of one of its Transmisores
-//!   inalámbricos (+32 when that panel has the wireless upgrade).
+//!   click opens a panel of that network from within the reach of any of its Transmisores
+//!   inalámbricos (16 blocks, +8 for each Mejora de alcance in the transmitter; the Creative
+//!   Range Upgrade makes it unlimited).
 
 use mod_api::*;
 
@@ -1630,28 +1631,28 @@ pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
             say(host, player, &trs!("rsh.the_network_is_not_working_2", why));
             return Some(InteractionResult::SuccessServer);
         }
-        let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
         // 1.46.0: RS 2's «Abrir» permission.
         if !crate::rs2::permitted(host, level, &net, who, crate::rs2::PERM_OPEN) {
             say(host, player, crate::rs2::no_permission(crate::rs2::PERM_OPEN));
             return Some(InteractionResult::SuccessServer);
         }
-        let Some((tx, dist)) = rsnet::nearest_transmitter(&net, me) else {
-            say(host, player, trs!("rsh.the_network_has_no_wireless_transmitter"));
-            return Some(InteractionResult::SuccessServer);
-        };
-        let Some((key, info)) = panel_to_open(&*host, level, &net, pos, &d, time) else {
+        // RS 2: the grid opens even out of reach; it is then inactive and empty until a
+        // Transmisor inalámbrico covers the player (checked live by the panel's replies).
+        let Some((key, _info)) = panel_to_open(&*host, level, &net, pos, &d, time) else {
             say(host, player, trs!("rsh.the_network_has_no_grid"));
             return Some(InteractionResult::SuccessServer);
         };
-        let creative = stack.item().id(&*host) == crate::rs2::CREATIVE_TERMINAL;
-        let range = if creative { f64::MAX } else { info.range };
-        if dist > range {
-            say(host, player, &trs!("rsh.out_of_range_blocks_from_the_transmitter", dist.round() as i64, range as i64));
-            return Some(InteractionResult::SuccessServer);
-        }
+        let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
+        let reach = crate::rs2::nearest_transmitter_covering(&*host, level, &net, me).is_some();
         with(&almacen::WIRELESS, |m| {
-            m.insert(who, (key.1, tx, range));
+            m.insert(who, key.1);
+        });
+        with(&almacen::OUT_OF_REACH, |s| {
+            if reach {
+                s.remove(&who);
+            } else {
+                s.insert(who);
+            }
         });
         almacen::queue_open(who, key);
         Some(InteractionResult::SuccessServer)
@@ -1669,7 +1670,6 @@ pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
             };
             v.push(tr!("rsh.right_click_opens_a_grid_of_the_network").into());
             v.push(tr!("rsh.within_blocks_of_a_wireless_transmitter", rsnet::TRANSMITTER_RANGE as i64));
-            v.push(tr!("rsh.32_if_the_grid_has_a_wireless_upgrade").into());
             v.push(tr!("rsh.shift_right_click_a_network_block_link").into());
             v
         }
@@ -1716,13 +1716,14 @@ pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
         rsnet::TRANSMITTER => vec![
             tr!("rsh.gives_range_to_the_wireless_grid").into(),
             tr!("rsh.blocks_around_it", rsnet::TRANSMITTER_RANGE as i64),
+            tr!("rsh.range_upgrades_4_slots_each").into(),
             tr!("rsh.join_it_to_the_network_with_cable").into(),
         ],
         almacen::CRAFT_BLOCK => vec![
             tr!("rsh.grid_with_a_3x3_crafting_table").into(),
             tr!("rsh.that_refills_from_the_disks_and_encode").into(),
             tr!("rsh.to_write_recipes_onto_patterns").into(),
-            tr!("rsh.range_upgrades_in_its_4_slots_2").into(),
+            tr!("rsh.range_upgrades_are_in_the_wireless").into(),
             tr!("rsh.energy_from_the_controller").into(),
         ],
         _ => Vec::new(),
@@ -1822,7 +1823,7 @@ mod tests {
 
     #[test]
     fn live_panels_are_found_by_position() {
-        let info = |t| almacen::PanelInfo { wireless: false, range: almacen::wireless_range(false), sources: Vec::new(), time: t };
+        let info = |t| almacen::PanelInfo { wireless: false, range: 0.0, sources: Vec::new(), time: t };
         with(&almacen::PANELS, |m| {
             m.insert(("minecraft:overworld".into(), [300, 64, 300]), info(1000));
         });

@@ -30,8 +30,9 @@ pub const TRANSMITTER: &str = "refined_storage_horizon:transmisor_red";
 pub const MAX_NET: usize = 2048;
 /// How long a cached network is trusted without a block change (pistons, other mods).
 pub const NET_TTL: i64 = 100;
-/// Range of the wireless terminal around each Transmisor inalámbrico.
-pub const TRANSMITTER_RANGE: f64 = 64.0;
+/// Base range of the wireless grid around each Transmisor inalámbrico (RS 2: 16 blocks, plus
+/// 8 for each Range Upgrade in the transmitter itself).
+pub const TRANSMITTER_RANGE: f64 = 16.0;
 /// Extra electricity a controller takes every second for each block on its network.
 pub const COST_PER_DEVICE: u32 = 1;
 
@@ -539,6 +540,7 @@ pub fn show_active(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], on
 }
 
 /// The nearest transmitter of the network to `at`, with its distance.
+#[allow(dead_code)]
 pub fn nearest_transmitter(net: &Net, at: [f64; 3]) -> Option<([i32; 3], f64)> {
     net.shape
         .transmitters
@@ -663,7 +665,7 @@ pub fn flood_with(
     flood_gated(start, lookup, links, |_| PASS_ALL, limit)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 /// 1.38.3: the cable arms (`north`..`down`) a cable part wants, toward each network block
 /// beside it, never on its head's side.
 pub fn arm_sides(mut node_at: impl FnMut([i32; 3]) -> bool, pos: [i32; 3], head: &str) -> [(&'static str, bool); 6] {
