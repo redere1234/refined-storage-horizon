@@ -1,18 +1,4 @@
 {
   "template": "minecraft:iron_ingot",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Pieza de fluidos 256k",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Con una Carcasa de disco: disco de fluidos",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

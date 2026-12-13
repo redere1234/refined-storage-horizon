@@ -1382,5 +1382,9 @@
   "rsh.no_cards_the_network_is_open": "No cards: the network is open",
   "rsh.no_fallback_card_others_can_t_do_anything": "No fallback card: others can't do anything",
   "rsh.autocrafting_upgrade_tip_1": "§7In an Exporter or Constructor: asks the",
-  "rsh.autocrafting_upgrade_tip_2": "§7autocrafters for a filtered item that is missing"
+  "rsh.autocrafting_upgrade_tip_2": "§7autocrafters for a filtered item that is missing",
+  "rsh.unlimited": "unlimited",
+  "rsh.fluid_disk_buckets": "§7Buckets: %s/%s",
+  "rsh.fluid_disk_liquids": "§7Liquids: %s/%s",
+  "rsh.wrench_tip": "§7Right click a block of the mod: turns it"
 }

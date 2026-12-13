@@ -281,6 +281,8 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
         _ if almacen::disk_capacity(id) > 0 => {
             storage_disk_tooltip(stack, id)
         }
+        _ if crate::fluidos::is_fluid_disk(id) => fluid_disk_tooltip(stack, id),
+        crate::rsextra::WRENCH => vec![tr!("rsh.wrench_tip").into()],
         _ => Vec::new(),
     }
 }
@@ -288,11 +290,26 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
 fn storage_disk_tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
     let cap = almacen::disk_capacity(id);
     let (types, items) = almacen::disk_usage(stack);
+    // The creative disc shows «unlimited» rather than its internal cap.
+    let cap_text = if cap >= almacen::DISK_CREATIVE { tr!("rsh.unlimited").to_string() } else { cap.to_string() };
     vec![
-        tr!("rsh.items_2", items, cap),
-        tr!("rsh.types_2", types, almacen::DISK_MAX_TYPES),
+        tr!("rsh.items_2", items, cap_text),
+        tr!("rsh.types_2", types, almacen::disk_max_types(cap)),
         tr!("rsh.put_it_in_a_disk_drive").into(),
         tr!("rsh.it_is_the_network_s_only_storage_1_16").into(),
+    ]
+}
+
+/// Tooltip of a fluid disc: buckets stored, liquids and where it goes.
+fn fluid_disk_tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
+    let cap = crate::fluidos::fluid_capacity(id);
+    let e = crate::fluidos::entries(stack);
+    let stored: u64 = e.iter().map(|(_, n)| *n).sum::<u64>() / 1000;
+    let cap_text = if cap >= crate::fluidos::FLUID_CREATIVE { tr!("rsh.unlimited").to_string() } else { (cap / 1000).to_string() };
+    vec![
+        tr!("rsh.fluid_disk_buckets", stored, cap_text),
+        tr!("rsh.fluid_disk_liquids", e.len(), crate::fluidos::FLUID_TYPES),
+        tr!("rsh.put_it_in_a_disk_drive").into(),
     ]
 }
 

@@ -1,11 +1,4 @@
 {
   "template": "minecraft:diamond",
-  "max_stack_size": 1,
-  "components": {
-    "minecraft:lore": [
-      {"text": "Disco de Almacenamiento 16k", "color": "aqua", "italic": false},
-      {"text": "Capacidad: 16384 ítems (64 tipos)", "color": "gray", "italic": false},
-      {"text": "Colócalo en un Drive de Almacén", "color": "dark_gray", "italic": false}
-    ]
-  }
+  "max_stack_size": 1
 }

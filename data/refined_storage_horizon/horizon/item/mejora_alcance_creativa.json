@@ -1,18 +1,4 @@
 {
   "template": "minecraft:paper",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Mejora de alcance creativa",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Alcance infinito para el Transmisor",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

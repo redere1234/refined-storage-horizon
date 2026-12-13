@@ -1,13 +1,4 @@
 {
   "template": "minecraft:diamond",
-  "max_stack_size": 4,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Destructor: rompe con Fortuna III",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 4
 }

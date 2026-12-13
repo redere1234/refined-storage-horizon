@@ -1,23 +1,4 @@
 {
   "template": "minecraft:iron_ingot",
-  "max_stack_size": 1,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Disco de fluidos 64k",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "64 cubos, hasta 32 líquidos",
-        "color": "gray",
-        "italic": false
-      },
-      {
-        "text": "Va en el Drive de Almacén",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 1
 }

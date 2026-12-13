@@ -1,18 +1,4 @@
 {
   "template": "minecraft:paper",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Aglutinante de procesador",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Une los procesadores crudos",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

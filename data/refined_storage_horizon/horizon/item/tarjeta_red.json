@@ -1,18 +1,4 @@
 {
   "template": "minecraft:paper",
-  "max_stack_size": 1,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Tarjeta de red",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Clic derecho en un Receptor de red",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 1
 }
