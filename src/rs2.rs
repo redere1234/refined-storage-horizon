@@ -25,6 +25,8 @@ pub const CONFIGURATION_CARD: &str = "refined_storage_horizon:tarjeta_configurac
 pub const RANGE_UPGRADE: &str = "refined_storage_horizon:mejora_alcance";
 pub const CREATIVE_RANGE_UPGRADE: &str = "refined_storage_horizon:mejora_alcance_creativa";
 pub const REGULATOR_UPGRADE: &str = "refined_storage_horizon:mejora_regulador";
+/// 2.1.2: RS 2's Autocrafting Upgrade (Exporter, Constructor).
+pub const AUTOCRAFTING_UPGRADE: &str = "refined_storage_horizon:mejora_autocrafteo";
 
 /// Enlaces Emisor -> Receptor por dimensión: (dimensión, emisor) -> receptor, y al revés.
 static LINKS: Mutex<Option<HashMap<(String, [i32; 3]), Vec<[i32; 3]>>>> = Mutex::new(None);
@@ -692,6 +694,7 @@ pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
         RANGE_UPGRADE => vec![tr!("rsh.in_a_grid_16_blocks_of_range").into(), tr!("rsh.for_the_wireless_grid_up_to_4").into()],
         CREATIVE_RANGE_UPGRADE => vec![tr!("rsh.in_a_grid_unlimited_range").into()],
         REGULATOR_UPGRADE => vec![tr!("rsh.in_an_exporter_only_fills_up_to").into(), tr!("rsh.one_stack_of_each_filtered_item").into()],
+        AUTOCRAFTING_UPGRADE => vec![tr!("rsh.autocrafting_upgrade_tip_1").into(), tr!("rsh.autocrafting_upgrade_tip_2").into()],
         WIRELESS_MONITOR | CREATIVE_WIRELESS_MONITOR => match red::link_of(stack) {
             Some((_, p)) => vec![tr!("rsh.linked_to_the_network_at", p[0], p[1], p[2]), tr!("rsh.right_click_opens_the_autocrafting_monit").into()],
             None => vec![tr!("rsh.not_linked").into(), tr!("rsh.shift_right_click_a_network_block").into()],
@@ -795,6 +798,31 @@ impl BlockEntityPart for DiskInterface {
                             let _ = almacen::insert(host, level, &sources, back);
                         }
                         break;
+                    }
+                } else if fluidos::fluid_capacity(&id) > 0 {
+                    // 2.1.2: a fluid disc fills from the network too (RS 2), as the item discs.
+                    let cap = fluidos::fluid_capacity(&id);
+                    let mut e = fluidos::entries(&disk);
+                    let all = fluidos::totals(host, level, fluidos::Store::Net(&net));
+                    if let Some((f, n)) = all.into_iter().find(|(f, n)| *n > 0 && passes(f) && fluidos::room(cap, &e, f) > 0) {
+                        let want = n.min(fluidos::room(cap, &e, &f)).min(DISK_IF_RATE * 1000);
+                        let got = fluidos::extract(host, level, fluidos::Store::Net(&net), &f, want);
+                        if got > 0 {
+                            match e.iter_mut().find(|(k, _)| *k == f) {
+                                Some(x) => x.1 += got,
+                                None => e.push((f.clone(), got)),
+                            }
+                            match fluidos::with_entries(&disk, &e) {
+                                Some(d) => {
+                                    event.entity.items[i] = Some(d);
+                                    moved += got / 1000;
+                                    done = false;
+                                }
+                                None => {
+                                    let _ = fluidos::insert(host, level, fluidos::Store::Net(&net), &f, got);
+                                }
+                            }
+                        }
                     }
                 }
                 if done {

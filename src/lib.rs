@@ -31,6 +31,8 @@ mod tank;
 mod visual;
 #[cfg(test)]
 mod fase3_tests;
+#[cfg(test)]
+mod ext_tests;
 
 const MOD_ID: &str = "refined_storage_horizon";
 

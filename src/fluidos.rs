@@ -135,7 +135,45 @@ pub fn totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> B
             *map.entry(k).or_insert(0) += n;
         }
     }
+    // 2.1.2: and the tanks of the network's External Storages.
+    for cap in ext_tanks(host, level, store, |c| c.visible()) {
+        for i in 0..cap.size(host) {
+            let n = cap.amount(host, i);
+            if n == 0 {
+                continue;
+            }
+            let Some(fluid) = cap.resource(host, i).and_then(|r| r.fluid().clone().key().map(|k| k.id(&*host))) else { continue };
+            *map.entry(fluid).or_insert(0) += n as u64;
+        }
+    }
     map
+}
+
+type Tanks = Capability<dyn ResourceHandler<FluidResource>>;
+
+/// 2.1.2: the tanks a network's External Storages reach, each once, where `ok` lets (their
+/// redstone and access modes).
+fn ext_tanks(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, ok: impl Fn(&crate::rscfg::StoreCfg) -> bool) -> Vec<Tanks> {
+    let Store::Net(net) = store else { return Vec::new() };
+    let mut seen: Vec<[i32; 3]> = Vec::new();
+    let mut out = Vec::new();
+    let mut order: Vec<(i32, [i32; 3])> = Vec::new();
+    for &p in &net.shape.externals {
+        let cfg = crate::rscfg::StoreCfg::read(&*host, level, p);
+        if ok(&cfg) {
+            order.push((cfg.prio, p));
+        }
+    }
+    order.sort_by_key(|(prio, _)| std::cmp::Reverse(*prio));
+    for (_, p) in order {
+        if let Some((t, cap)) = crate::rsextra::external_tanks(host, level, p)
+            && !seen.contains(&t)
+        {
+            seen.push(t);
+            out.push(cap);
+        }
+    }
+    out
 }
 
 /// (used, capacity) of the store's fluid discs, in millibuckets.
@@ -147,7 +185,20 @@ pub fn usage(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> (u
 
 /// Room in the store for `fluid`.
 pub fn network_room(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, fluid: &str) -> u64 {
-    discs(host, level, store).iter().map(|(_, _, d, cap)| room(*cap, &entries(d), fluid)).sum()
+    let mut n: u64 = discs(host, level, store).iter().map(|(_, _, d, cap)| room(*cap, &entries(d), fluid)).sum();
+    // 2.1.2: what the External Storages' tanks would take.
+    if let Some(res) = fluid_resource(&*host, fluid) {
+        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 2) {
+            for i in 0..cap.size(host) {
+                let held = cap.resource(host, i).and_then(|r| r.fluid().clone().key().map(|k| k.id(&*host)));
+                let amount = cap.amount(host, i);
+                if amount == 0 || held.as_deref() == Some(fluid) {
+                    n += cap.capacity(host, i, &res).saturating_sub(amount) as u64;
+                }
+            }
+        }
+    }
+    n
 }
 
 /// Stores up to `mb` of `fluid` in the discs (those that hold it first): what went in.
@@ -174,6 +225,19 @@ pub fn insert(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, flui
             left -= put;
         }
     }
+    // 2.1.2: what the discs can't take goes to the External Storages' tanks.
+    if left > 0
+        && let Some(res) = fluid_resource(&*host, fluid)
+    {
+        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 2) {
+            if left == 0 {
+                break;
+            }
+            let amount = left.min(u32::MAX as u64) as u32;
+            let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, amount))).unwrap_or(0).min(amount);
+            left -= put as u64;
+        }
+    }
     mb - left
 }
 
@@ -192,6 +256,31 @@ pub fn extract(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, flu
             && almacen::be_set(host, entity, slot, Some(nd))
         {
             need -= take;
+        }
+    }
+    // 2.1.2: then from the External Storages' tanks.
+    if need > 0
+        && let Some(res) = fluid_resource(&*host, fluid)
+    {
+        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 1) {
+            if need == 0 {
+                break;
+            }
+            for i in 0..cap.size(host) {
+                if need == 0 {
+                    break;
+                }
+                let held = cap.resource(host, i).and_then(|r| r.fluid().clone().key().map(|k| k.id(&*host)));
+                if held.as_deref() != Some(fluid) {
+                    continue;
+                }
+                let n = (cap.amount(host, i) as u64).min(need) as u32;
+                if n == 0 {
+                    continue;
+                }
+                let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &res, n))).unwrap_or(0).min(n);
+                need -= got as u64;
+            }
         }
     }
     mb - need

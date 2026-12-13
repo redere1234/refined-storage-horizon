@@ -1457,6 +1457,8 @@ pub(crate) fn aggregate(host: &mut dyn ServerHost, level: LevelRef, sources: &[S
     // 1.16.0: the discs only (chests, barrels, hoppers and helpers are never read); 1.17.0:
     // and the inventories of the Almacenamientos externos. 1.43.0: not a storage its redstone
     // mode turns off.
+    // 2.1.2: an inventory two external storages reach counts once.
+    let mut seen: Vec<[i32; 3]> = Vec::new();
     for (s, cfg) in crate::rscfg::ordered(&*host, level, sources) {
         if !cfg.visible() {
             continue;
@@ -1464,7 +1466,13 @@ pub(crate) fn aggregate(host: &mut dyn ServerHost, level: LevelRef, sources: &[S
         let list = if s.kind == SRC_DRIVE {
             drive_contents(host, level, s.pos)
         } else if crate::rsextra::is_external(&s) {
-            crate::rsextra::external_contents(host, level, s.pos)
+            match crate::rsextra::external_target(host, level, s.pos) {
+                Some(t) if !seen.contains(&t) => {
+                    seen.push(t);
+                    crate::rsextra::external_contents(host, level, s.pos)
+                }
+                _ => continue,
+            }
         } else {
             continue;
         };

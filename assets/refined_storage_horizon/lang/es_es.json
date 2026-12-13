@@ -1380,5 +1380,7 @@
   "rsh.security_card": "Tarjeta de seguridad",
   "rsh.reset": "[Restablecer]",
   "rsh.no_cards_the_network_is_open": "Sin tarjetas: la red está abierta",
-  "rsh.no_fallback_card_others_can_t_do_anything": "Sin tarjeta de respaldo: los demás no pueden nada"
+  "rsh.no_fallback_card_others_can_t_do_anything": "Sin tarjeta de respaldo: los demás no pueden nada",
+  "rsh.autocrafting_upgrade_tip_1": "§7En un Exportador o Constructor: pide a los",
+  "rsh.autocrafting_upgrade_tip_2": "§7autofabricadores un ítem del filtro que falte"
 }

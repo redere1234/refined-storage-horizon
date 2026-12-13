@@ -87,6 +87,9 @@ pub struct PortUps {
     pub silk: bool,
     /// 1.29.0: Mejora reguladora (RS 2): the Exporter only tops the target up to one stack.
     pub regulator: bool,
+    /// 2.1.2: Mejora de autocrafteo (RS 2): the Exporter and the Constructor ask the network's
+    /// autocrafters for a filtered item the network has none of.
+    pub autocraft: bool,
 }
 
 impl PortUps {
@@ -105,6 +108,7 @@ impl PortUps {
             UP_STACK => self.stack = true,
             UP_SILK => self.silk = true,
             crate::rs2::REGULATOR_UPGRADE => self.regulator = true,
+            crate::rs2::AUTOCRAFTING_UPGRADE => self.autocraft = true,
             _ => {
                 if let Some(i) = UP_FORTUNE.iter().position(|f| *f == id) {
                     self.fortune = self.fortune.max(i as u8 + 1);
@@ -113,13 +117,14 @@ impl PortUps {
         }
     }
 
-    /// Into one data slot: bits 0-2 speed, 3 stack, 4-5 fortune, 6 silk.
+    /// Into one data slot: bits 0-2 speed, 3 stack, 4-5 fortune, 6 silk, 7 regulator, 8
+    /// autocrafting.
     pub fn pack(&self) -> i32 {
-        (self.speed.min(7) as i32) | ((self.stack as i32) << 3) | ((self.fortune.min(3) as i32) << 4) | ((self.silk as i32) << 6) | ((self.regulator as i32) << 7)
+        (self.speed.min(7) as i32) | ((self.stack as i32) << 3) | ((self.fortune.min(3) as i32) << 4) | ((self.silk as i32) << 6) | ((self.regulator as i32) << 7) | ((self.autocraft as i32) << 8)
     }
 
     pub fn unpack(v: i32) -> Self {
-        PortUps { speed: (v & 7) as u8, stack: v & 8 != 0, fortune: ((v >> 4) & 3) as u8, silk: v & 64 != 0, regulator: v & 128 != 0 }
+        PortUps { speed: (v & 7) as u8, stack: v & 8 != 0, fortune: ((v >> 4) & 3) as u8, silk: v & 64 != 0, regulator: v & 128 != 0, autocraft: v & 256 != 0 }
     }
 }
 
@@ -462,7 +467,8 @@ impl BlockEntityPart for Port {
         if event.entity.items.len() < want_len {
             event.entity.items.resize(want_len, None);
         }
-        let ups = PortUps::read(&*host, &event.entity.items);
+        // 2.1.2: only the upgrade slots (the Interfaz keeps what it exports after them).
+        let ups = PortUps::read(&*host, &event.entity.items[..PORT_UPGRADE_SLOTS.min(event.entity.items.len())]);
         let speed = ups.speed;
         let filter = Filter::read(&nbt);
 
@@ -519,7 +525,8 @@ impl BlockEntityPart for Port {
                 K_EXTERNAL => {
                     // 1.38.5: the network reads and fills the inventory itself (rsextra); here
                     // only whether there is one.
-                    target_ok = crate::rsextra::external_target(host, level, pos).is_some();
+                    // 2.1.2: a tank counts too (liquids).
+                    target_ok = crate::rsextra::external_target(host, level, pos).is_some() || crate::rsextra::external_tanks(host, level, pos).is_some();
                 }
                 K_DETECTOR => {
                     target_ok = true;
@@ -578,6 +585,20 @@ impl BlockEntityPart for Port {
                             let _ = rsnet::draw(host, level, &net, time, cost_of(moved) as u32);
                             changed = true;
                         }
+                    }
+                }
+            }
+            // 2.1.2: RS 2's Autocrafting Upgrade: an Exporter or Constructor asks for what it
+            // can't find; its own requests run here, as a grid runs its own.
+            if matches!(kind, K_EXPORT | K_CONSTRUCTOR) {
+                if ups.autocraft && active && moved == 0 && (time + phase).rem_euclid(40) == 0 && !crate::autocraft::has_jobs(&key) {
+                    request_missing(host, level, &key, &net, &sources, &filter, time);
+                }
+                if crate::autocraft::has_jobs(&key) {
+                    if !ups.autocraft {
+                        let _ = crate::autocraft::cancel_all(&key);
+                    } else if active {
+                        let _ = crate::autocraft::run_jobs(host, level, &key, &sources, 4, time);
                     }
                 }
             }
@@ -1034,6 +1055,36 @@ fn destruct(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at: 
 }
 
 /// 1.16.0 Detector: how many of the filter's items the discs hold (all items with no filter).
+/// 2.1.2: the filtered item an Exporter or Constructor with the Autocrafting Upgrade asks
+/// for: the first of its white list the network has none of and a pattern makes. A black
+/// list or an empty filter asks for nothing (as RS 2).
+pub fn missing_to_craft(filter: &Filter, stocked: impl Fn(&str) -> bool, craftable: impl Fn(&str) -> bool) -> Option<String> {
+    if filter.except {
+        return None;
+    }
+    filter.ids.iter().find(|id| !stocked(id) && craftable(id)).cloned()
+}
+
+/// 2.1.2: queues one craft of the item [`missing_to_craft`] picks, as a request of the port
+/// itself (it runs in the port's tick).
+fn request_missing(host: &mut dyn ServerHost, level: LevelRef, key: &Key, net: &rsnet::Net, sources: &[Source], filter: &Filter, time: i64) {
+    if filter.except || filter.ids.is_empty() {
+        return;
+    }
+    let pats = crate::autocraft::net_patterns(net, time);
+    if pats.is_empty() {
+        return;
+    }
+    let all = almacen::aggregate(host, level, sources);
+    let stocked: Vec<String> = all.values().filter(|(_, n)| *n > 0).map(|(p, _)| p.item().id(&*host)).collect();
+    let makes: Vec<String> = pats.iter().map(|(_, p)| p.output.item().id(&*host)).collect();
+    let Some(id) = missing_to_craft(filter, |i| stocked.iter().any(|s| s == i), |i| makes.iter().any(|m| m == i)) else { return };
+    let Some((_, p)) = pats.iter().find(|(_, p)| p.output.item().id(&*host) == id) else { return };
+    let (target, qty) = (p.out_key.clone(), p.output.count().max(1) as u64);
+    let stock: std::collections::HashMap<String, u64> = all.into_iter().map(|(k, (_, n))| (k, n)).collect();
+    let _ = crate::autocraft::start_job(&*host, key, 0, &target, qty, &stock, pats, crate::autocraft::MAX_DEPTH, false, false, time);
+}
+
 fn network_count(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], filter: &Filter) -> u64 {
     let all = almacen::aggregate(host, level, sources);
     if filter.ids.is_empty() {
@@ -1709,7 +1760,7 @@ mod tests {
         u.add(UP_STACK, 1);
         u.add(UP_FORTUNE[1], 1);
         u.add(UP_FORTUNE[0], 1);
-        assert_eq!(u, PortUps { speed: 4, stack: true, fortune: 2, silk: false, regulator: false });
+        assert_eq!(u, PortUps { speed: 4, stack: true, fortune: 2, silk: false, regulator: false, autocraft: false });
         assert_eq!(PortUps::unpack(u.pack()), u);
         u.add(UP_SILK, 1);
         assert_eq!(PortUps::unpack(u.pack()), u);
@@ -1788,7 +1839,7 @@ thread_local! {
 }
 
 /// 1.35.1: the face of `target` that looks at `port`.
-fn face_toward(target: [i32; 3], port: [i32; 3]) -> Option<Direction> {
+pub(crate) fn face_toward(target: [i32; 3], port: [i32; 3]) -> Option<Direction> {
     Some(match [port[0] - target[0], port[1] - target[1], port[2] - target[2]] {
         [0, -1, 0] => Direction::Down,
         [0, 1, 0] => Direction::Up,

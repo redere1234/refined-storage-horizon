@@ -267,15 +267,49 @@ fn storage_data(host: &dyn Host, level: LevelRef, pos: [i32; 3], disc: Option<It
     data
 }
 
-/// The inventory an external storage at `pos` works on: behind it first, then in front; never
-/// a block of a network, a cable or a helper.
+/// The inventory an external storage at `pos` works on: behind it first (its head, where the
+/// player looked when placing it), then in front; never a block of a network, a cable or a
+/// helper.
 pub fn external_target(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<[i32; 3]> {
-    let facing = level.block_property(&*host, pos, "facing").unwrap_or_default();
-    red::port_targets(pos, &facing).into_iter().find(|t| {
-        let Some(tid) = level.block(&*host, *t).map(|b| b.id(&*host)) else { return false };
-        !almacen::is_network_block(&tid)
-            && level.capability(host, &ITEMS, *t, None).is_some()
+    #[cfg(test)]
+    if let Some(t) = TEST_TARGETS.with(|m| m.borrow().get(&pos).copied()) {
+        return Some(t);
+    }
+    let facing = facing_of(&*host, level, pos);
+    pick_target(red::port_targets(pos, &facing), |t| {
+        let Some(tid) = level.block(&*host, t).map(|b| b.id(&*host)) else { return false };
+        !almacen::is_network_block(&tid) && ext_cap(host, level, pos, t).is_some()
     })
+}
+
+/// 2.1.2: the first of `candidates` that `usable` accepts (the order is the port's).
+pub fn pick_target(candidates: Vec<[i32; 3]>, mut usable: impl FnMut([i32; 3]) -> bool) -> Option<[i32; 3]> {
+    candidates.into_iter().find(|t| usable(*t))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the inventory each external storage reaches (the fake host keeps neither block
+    /// properties nor block ids).
+    pub static TEST_TARGETS: std::cell::RefCell<std::collections::HashMap<[i32; 3], [i32; 3]>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn facing_of(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> String {
+    level.block_property(host, pos, "facing").unwrap_or_default()
+}
+
+/// 2.1.2: the inventory at `t` as the external storage at `pos` touches it. As in RS 2 (and as
+/// the Importador since 1.35.1) through the face that looks at the external storage first, so
+/// blocks that only answer for a side (many mods' machines and storages) are found too; the
+/// whole inventory when that side reaches no slot.
+pub(crate) fn ext_cap(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], t: [i32; 3]) -> Option<Capability<dyn ResourceHandler<ItemResource>>> {
+    if let Some(side) = red::face_toward(t, pos)
+        && let Some(cap) = level.capability(host, &ITEMS, t, Some(side))
+        && cap.size(host) > 0
+    {
+        return Some(cap);
+    }
+    level.capability(host, &ITEMS, t, None)
 }
 
 /// 1.38.5: the filter of an external storage (its port screen): what the network sees and
@@ -284,7 +318,7 @@ fn ext_filter(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> almacen:
     host.block_entity(level, pos).and_then(|e| e.data(host)).map(|d| almacen::Filter::read(&d)).unwrap_or_default()
 }
 
-fn ext_allows(f: &almacen::Filter, id: &str) -> bool {
+pub(crate) fn ext_allows(f: &almacen::Filter, id: &str) -> bool {
     f.ids.is_empty() || f.ids.iter().any(|x| x == id) != f.except
 }
 
@@ -292,8 +326,14 @@ fn ext_allows(f: &almacen::Filter, id: &str) -> bool {
 pub fn external_contents(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Vec<(String, ItemStack, u64)> {
     let Some(t) = external_target(host, level, pos) else { return Vec::new() };
     let filter = ext_filter(&*host, level, pos);
-    let Some(cap) = level.capability(host, &ITEMS, t, None) else { return Vec::new() };
-    let mut out = Vec::new();
+    contents_at(host, level, pos, t, &filter)
+}
+
+/// 2.1.2: what the inventory at `t` holds, as the external storage at `pos` sees it through
+/// `filter`; the same item in several slots is one entry.
+pub(crate) fn contents_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], t: [i32; 3], filter: &almacen::Filter) -> Vec<(String, ItemStack, u64)> {
+    let Some(cap) = ext_cap(host, level, pos, t) else { return Vec::new() };
+    let mut out: Vec<(String, ItemStack, u64)> = Vec::new();
     for i in 0..cap.size(host) {
         let Some(r) = cap.resource(host, i) else { continue };
         let n = cap.amount(host, i);
@@ -301,11 +341,14 @@ pub fn external_contents(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 
             continue;
         }
         let Some(proto) = r.to_stack(1) else { continue };
-        if !ext_allows(&filter, &proto.item().id(&*host)) {
+        if !ext_allows(filter, &proto.item().id(&*host)) {
             continue;
         }
         let Some(key) = almacen::stack_key(&*host, &proto) else { continue };
-        out.push((key, proto, n as u64));
+        match out.iter_mut().find(|e| e.0 == key) {
+            Some(e) => e.2 += n as u64,
+            None => out.push((key, proto, n as u64)),
+        }
     }
     out
 }
@@ -313,10 +356,16 @@ pub fn external_contents(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 
 /// Takes up to `amount` of `proto` from the inventory an external storage reaches.
 pub fn external_extract(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], proto: &ItemStack, amount: u32) -> u32 {
     let Some(t) = external_target(host, level, pos) else { return 0 };
-    if !ext_allows(&ext_filter(&*host, level, pos), &proto.item().id(&*host)) {
+    let filter = ext_filter(&*host, level, pos);
+    extract_at(host, level, pos, t, &filter, proto, amount)
+}
+
+/// 2.1.2: [`external_extract`] on a known inventory.
+pub(crate) fn extract_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], t: [i32; 3], filter: &almacen::Filter, proto: &ItemStack, amount: u32) -> u32 {
+    if amount == 0 || !ext_allows(filter, &proto.item().id(&*host)) {
         return 0;
     }
-    let Some(cap) = level.capability(host, &ITEMS, t, None) else { return 0 };
+    let Some(cap) = ext_cap(host, level, pos, t) else { return 0 };
     let Some(want) = almacen::stack_key(&*host, proto) else { return 0 };
     let mut got = 0u32;
     for i in 0..cap.size(host) {
@@ -340,13 +389,49 @@ pub fn external_extract(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
 /// Puts up to `left` of `stack` into the inventory an external storage reaches; what is left.
 pub fn external_insert(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], stack: &ItemStack, left: u32) -> u32 {
     let Some(t) = external_target(host, level, pos) else { return left };
-    if !ext_allows(&ext_filter(&*host, level, pos), &stack.item().id(&*host)) {
+    let filter = ext_filter(&*host, level, pos);
+    insert_at(host, level, pos, t, &filter, stack, left)
+}
+
+/// 2.1.2: [`external_insert`] on a known inventory.
+pub(crate) fn insert_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], t: [i32; 3], filter: &almacen::Filter, stack: &ItemStack, left: u32) -> u32 {
+    if left == 0 || !ext_allows(filter, &stack.item().id(&*host)) {
         return left;
     }
-    let Some(cap) = level.capability(host, &ITEMS, t, None) else { return left };
+    let Some(cap) = ext_cap(host, level, pos, t) else { return left };
     let res = ItemResource::of(stack);
     let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, left))).unwrap_or(0).min(left);
     left - put
+}
+
+/// 2.1.2: the tanks an external storage at `pos` reaches (RS 2's external storage keeps
+/// liquids too): behind it first, then in front, through the face that looks at it.
+pub fn external_tanks(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<([i32; 3], Capability<dyn ResourceHandler<FluidResource>>)> {
+    #[cfg(test)]
+    let cands: Vec<[i32; 3]> = TEST_TARGETS.with(|m| m.borrow().get(&pos).copied()).into_iter().collect();
+    #[cfg(not(test))]
+    let cands = red::port_targets(pos, &facing_of(&*host, level, pos));
+    for t in cands {
+        #[cfg(not(test))]
+        {
+            let Some(tid) = level.block(&*host, t).map(|b| b.id(&*host)) else { continue };
+            if almacen::is_network_block(&tid) {
+                continue;
+            }
+        }
+        if let Some(side) = red::face_toward(t, pos)
+            && let Some(cap) = level.capability(host, &FLUIDS, t, Some(side))
+            && cap.size(host) > 0
+        {
+            return Some((t, cap));
+        }
+        if let Some(cap) = level.capability(host, &FLUIDS, t, None)
+            && cap.size(host) > 0
+        {
+            return Some((t, cap));
+        }
+    }
+    None
 }
 
 pub fn is_external(s: &Source) -> bool {
