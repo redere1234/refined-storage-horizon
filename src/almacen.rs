@@ -1981,8 +1981,19 @@ impl BlockEntityPart for Drive {
         let look_changed = crate::visual::set(host, pos, &mut event.entity.nbt, crate::visual::pack_discs(&states));
         let (mut disks, mut used, mut cap, mut types) = (0u64, 0u64, 0u64, 0u64);
         for stack in event.entity.items.iter().take(DRIVE_SLOTS).flatten() {
-            let c = disk_capacity(&stack.item().id(&*host));
+            let id = stack.item().id(&*host);
+            let c = disk_capacity(&id);
             if c == 0 {
+                // 2.1.3: fluid discs count too (millibuckets, as the storage blocks show them).
+                let fc = crate::fluidos::fluid_capacity(&id);
+                if fc == 0 {
+                    continue;
+                }
+                let e = crate::fluidos::entries(stack);
+                disks += 1;
+                cap += fc;
+                used += e.iter().map(|(_, n)| n).sum::<u64>();
+                types += e.len() as u64;
                 continue;
             }
             let (t, n) = disk_usage(stack);
