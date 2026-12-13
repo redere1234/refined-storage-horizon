@@ -2129,10 +2129,12 @@ pub(crate) fn player_slots(draw: &mut dyn DrawContext, o: [f32; 2]) {
     }
 }
 
-/// 1.19.1: short tooltips. Keeps the title and two lines of what was added from `start` (the
-/// grey hints, «§8», go first), each cut to [`TIP_CHARS`]; holding Shift shows everything.
-pub const TIP_CHARS: usize = 34;
-pub const TIP_LINES: usize = 2;
+/// 1.19.1: short tooltips. Keeps the title and the first whole sentences of what was added
+/// from `start` (the grey hints, «§8», are left for Shift), wrapped at [`TIP_CHARS`] without
+/// cutting words; holding Shift shows everything.
+pub const TIP_CHARS: usize = 44;
+/// Most wrapped lines the short view shows (the first sentence always shows whole).
+pub const TIP_LINES: usize = 4;
 
 pub(crate) fn compact_tip(host: &dyn ClientHost, lines: &mut Vec<String>, start: usize) {
     if lines.len() <= start {
@@ -2143,46 +2145,109 @@ pub(crate) fn compact_tip(host: &dyn ClientHost, lines: &mut Vec<String>, start:
     lines.extend(compact_lines(added, shift, true));
 }
 
-/// The rule of [`compact_tip`]: `titled` keeps the first line as the title.
-pub fn compact_lines(added: Vec<String>, shift: bool, titled: bool) -> Vec<String> {
-    let cut = |s: &str| -> String {
-        let visible = s.chars().filter(|c| *c != '§').count().saturating_sub(s.matches('§').count());
-        if shift || visible <= TIP_CHARS {
-            return s.to_string();
+/// The leading colour codes of a line («§7») and the text after them.
+fn split_codes(s: &str) -> (String, String) {
+    let mut codes = String::new();
+    let mut it = s.chars().peekable();
+    while it.peek() == Some(&'§') {
+        codes.push(it.next().unwrap_or('§'));
+        if let Some(c) = it.next() {
+            codes.push(c);
         }
-        let mut out = String::new();
-        let mut shown = 0;
-        let mut it = s.chars().peekable();
-        while let Some(c) = it.next() {
-            if c == '§' {
-                out.push(c);
-                if let Some(n) = it.next() {
-                    out.push(n);
-                }
+    }
+    (codes, it.collect())
+}
+
+/// Visible characters of `s` (colour codes left out).
+fn visible_len(s: &str) -> usize {
+    s.chars().count().saturating_sub(2 * s.matches('§').count())
+}
+
+/// Tooltip lines joined back into sentences: a line carries on into the next one of the same
+/// colour when it ends in «:», or when it has no closing stop and the next starts in lower case
+/// or with «(».
+fn join_sentences(lines: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut open = false;
+    let mut prev_codes = String::new();
+    for l in lines {
+        let (codes, text) = split_codes(l);
+        let first = text.trim_start().chars().next();
+        let continues = first.is_some_and(|c| c.is_lowercase() || c == '(');
+        if open && codes == prev_codes && let Some(last) = out.last_mut() {
+            let ends = last.trim_end().chars().last();
+            if ends == Some(':') || continues {
+                last.push(' ');
+                last.push_str(text.trim());
+                open = !matches!(text.trim_end().chars().last(), Some('.' | '!' | '?' | '…'));
                 continue;
             }
-            if shown + 1 >= TIP_CHARS {
-                break;
-            }
-            out.push(c);
-            shown += 1;
         }
-        out.push('…');
-        out
-    };
+        out.push(l.clone());
+        open = !matches!(text.trim_end().chars().last(), Some('.' | '!' | '?' | '…'));
+        prev_codes = codes;
+    }
+    out
+}
+
+/// `s` wrapped at [`TIP_CHARS`] visible characters on spaces, each piece keeping its colour.
+fn wrap_line(s: &str) -> Vec<String> {
+    if visible_len(s) <= TIP_CHARS {
+        return vec![s.to_string()];
+    }
+    let (codes, text) = split_codes(s);
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for word in text.split(' ') {
+        if !cur.is_empty() && visible_len(&cur) + 1 + visible_len(word) > TIP_CHARS {
+            out.push(format!("{codes}{cur}"));
+            cur.clear();
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(word);
+    }
+    if !cur.is_empty() {
+        // A last scrap of a word or two goes back on the line before it.
+        match out.last_mut() {
+            Some(prev) if visible_len(&cur) <= 8 && visible_len(prev) + 1 + visible_len(&cur) <= TIP_CHARS + 8 => {
+                prev.push(' ');
+                prev.push_str(&cur);
+            }
+            _ => out.push(format!("{codes}{cur}")),
+        }
+    }
+    out
+}
+
+/// The rule of [`compact_tip`]: `titled` keeps the first line as the title.
+pub fn compact_lines(added: Vec<String>, shift: bool, titled: bool) -> Vec<String> {
     if shift {
         return added;
     }
     let mut out = Vec::new();
     let mut rest = added.into_iter();
     if titled && let Some(t) = rest.next() {
-        out.push(cut(&t));
+        out.push(t);
     }
     let rest: Vec<String> = rest.collect();
-    let total = rest.len();
-    let kept: Vec<String> = rest.iter().filter(|l| !l.starts_with("§8")).take(TIP_LINES).map(|l| cut(l)).collect();
-    let dropped = total > kept.len();
-    out.extend(kept);
+    let sentences = join_sentences(&rest);
+    let mut shown = 0usize;
+    let mut dropped = false;
+    for sentence in &sentences {
+        if sentence.starts_with("§8") {
+            dropped = true;
+            continue;
+        }
+        let wrapped = wrap_line(sentence);
+        if shown > 0 && shown + wrapped.len() > TIP_LINES {
+            dropped = true;
+            break;
+        }
+        shown += wrapped.len();
+        out.extend(wrapped);
+    }
     if dropped {
         out.push(tr!("rsh.shift_more").into());
     }
@@ -4694,6 +4759,29 @@ pub fn craft_button(version: u8, qty_code: u32, index: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_tooltips_keep_whole_sentences() {
+        let lines: Vec<String> = [
+            "§7Puts into its network's disks what is",
+            "§7in the inventory behind it (filter of up to 9)",
+            "§e16 items/0.5 s · 6 per 16",
+            "§8Join it with Cable",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let short = compact_lines(lines.clone(), false, false);
+        assert!(short.iter().all(|l| !l.contains('…')), "{short:?}");
+        assert_eq!(short.first().map(|l| l.starts_with("§7Puts")), Some(true));
+        let text: String = short.iter().map(|l| split_codes(l).1).collect::<Vec<_>>().join(" ");
+        assert!(text.contains("behind it (filter of up to 9)"), "{short:?}");
+        assert!(short.iter().all(|l| visible_len(l) <= TIP_CHARS + 8), "{short:?}");
+        assert_eq!(short.last().map(String::as_str), Some(tr!("rsh.shift_more")), "{short:?}");
+        assert_eq!(compact_lines(lines.clone(), true, false), lines, "Shift shows everything");
+        let joined = join_sentences(&["§7Items: 3/1024".into(), "§7Types: 1/64".into()]);
+        assert_eq!(joined.len(), 2, "separate labels stay apart");
+    }
 
     #[test]
     fn disc_room_and_plan() {
