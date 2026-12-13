@@ -1287,6 +1287,13 @@
   "rsh.the_machine_furnace_etc_that_the": "§7Lo hace la máquina (horno, etc.) a la que",
   "rsh.the_network_has_no_grid": "La red no tiene ninguna Rejilla",
   "rsh.the_network_has_no_wireless_transmitter": "La red no tiene Transmisor inalámbrico",
+  "rsh.wireless_transmitter": "Transmisor inalámbrico",
+  "rsh.active": "Activo",
+  "rsh.range_blocks": "Alcance: %s bloques",
+  "rsh.range_upgrades_4_slots_each": "§74 huecos de mejora: +8 bloques cada una (Creativa: sin límite)",
+  "rsh.range_upgrade_tip": "§7En un Transmisor inalámbrico: +8 bloques de alcance",
+  "rsh.range_upgrade_tip_creative": "§7En un Transmisor inalámbrico: alcance sin límite",
+  "rsh.range_upgrades_are_in_the_wireless": "§7Las mejoras de alcance van en el Transmisor inalámbrico.",
   "rsh.the_network_inserts_into_and_extracts_fr": "§7La red mete y saca primero en la de",
   "rsh.the_network_is_in_another_dimension": "La red está en otra dimensión",
   "rsh.the_network_is_not_working": "La red no funciona",
@@ -1382,5 +1389,7 @@
   "rsh.no_cards_the_network_is_open": "Sin tarjetas: la red está abierta",
   "rsh.no_fallback_card_others_can_t_do_anything": "Sin tarjeta de respaldo: los demás no pueden nada",
   "rsh.autocrafting_upgrade_tip_1": "§7En un Exportador o Constructor: pide a los",
-  "rsh.autocrafting_upgrade_tip_2": "§7autofabricadores un ítem del filtro que falte"
+  "rsh.autocrafting_upgrade_tip_2": "§7autofabricadores un ítem del filtro que falte",
+  "rsh.portable_disk_slot": "§7El disco de almacenamiento de la rejilla",
+  "rsh.no_transmitter_in_range": "Ningún Transmisor inalámbrico de la red te alcanza"
 }

@@ -10,19 +10,19 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.0-3b82f6?style=for-the-badge" alt="version 2.1.0">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.4-3b82f6?style=for-the-badge" alt="version 2.1.4">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--11--22-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-11-22">
   <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
 </p>
 
 <p align="center">
-  <a href="#-español">🇪🇸 Español</a> · <a href="#-english">🇺🇸 English</a>
+  <a href="#-espa%C3%B1ol">🇪🇸 Espa&ntilde;ol</a> · <a href="#-english">🇺🇸 English</a>
 </p>
 
 ---
 
-## 🇪🇸 Español
+## 🇪🇸 Espa&ntilde;ol
 
 > Se acabaron los cofres por todas partes. Mete cada ítem y cada fluido en discos, conéctalo todo con cable y sácalo desde una sola rejilla. Busca, fabrica y automatiza sin moverte.
 
@@ -45,9 +45,11 @@
 
 ### 📥 Instalar
 
+Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo para tu SDK): compílalo tú con los pasos de abajo y coloca el `.hmod` resultante en tu carpeta de mods.
+
 1. Usa **Horizon Nightly 2026-11-22** (build `f1bb66f`).
-2. Descarga `refined_storage_horizon-2.1.0.hmod` desde [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
-3. Ponlo en tu carpeta de mods de Horizon y abre el juego.
+2. Compila (ver *Compilar*) y pon el `.hmod` en tu carpeta de mods de Horizon.
+3. Abre el juego.
 
 ### 🛠️ Compilar
 
@@ -59,6 +61,21 @@ SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
 
+**2.1.4**
+- **Paneles 100% RS 2**: sin ranuras de mejora ni ranura de entrada visibles y sin el panel lateral. Para meter ítems haz clic con el ítem sobre la rejilla (izquierdo: todo el montón, derecho: uno) o shift + clic desde tu inventario. Las tolvas ya no meten nada en un Panel, como en RS 2.
+- La **Rejilla portátil** muestra su disco en una ranura propia y ya no se cuelga (en la 2.1.3 leía una ranura que no existía).
+- El **alcance del Transmisor inalámbrico ahora se comprueba de verdad** y en vivo: fuera de su alcance el Panel inalámbrico sigue abierto pero inactivo y vacío, y no deja meter ni sacar nada hasta que vuelvas a entrar. El Monitor de autofabricación inalámbrico no abre si ningún transmisor te alcanza.
+- **Mundos de la 2.1.2**: al primer tick, los Paneles pasan al nuevo orden de ranuras; lo que hubiera en la entrada y en las mejoras va a la red (si no cabe, cae junto al Panel). El Panel de crafteo conserva su matriz y sus patrones.
+- `Cargo.toml` vuelve a tener `[workspace]` y la versión correcta.
+
+**2.1.3**
+- **Transmisor inalámbrico** como en RS 2: su alcance es 16 bloques + 8 por cada **Mejora de alcance** (4 ranuras) y la **Mejora de Rango Creativo** lo hace ilimitado. Su pantalla muestra alcance y estado, y solo acepta mejoras de alcance, una por ranura.
+- El **Panel inalámbrico** y el **Monitor de autofabricación inalámbrico** abren la red igual que RS 2: si no hay un transmisor que te cubra, se abre un panel vacío/inactivo (no hay mensaje de rechazo).
+- El **Panel inalámbrico creativo** no da alcance por sí mismo: como en RS 2, el alcance ilimitado viene de la Mejora de Rango Creativa en el transmisor.
+- En RS 2 el alcance es del transmisor, no del panel.
+- **Mejora de toque de seda** y **Mejora de fortuna 1/2/3** se fabrican con un libro encantado, con la receta de RS 2.
+- Al alejarte del transmisor el panel sigue abierto (`canMenuStayOpen`), como en RS 2.
+
 **2.1.0**
 - Nuevo nombre: **Refined Storage Horizon**, id `refined_storage_horizon` (antes `ayudantes_isla`). Los mundos con la versión anterior pierden los bloques del mod.
 - Para Horizon Nightly 2026-11-22 (`f1bb66f`).
@@ -66,6 +83,10 @@ SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 **2.0.0**
 - Solo Refined Storage 2: fuera los ayudantes de isla.
 - El Controlador guarda 32 000 FE; la autofabricación prueba todos los patrones de un mismo ítem.
+
+### ⚠️ Diferencias conocidas con Refined Storage 2
+
+- El Monitor de autofabricación inalámbrico comprueba el alcance solo al abrirlo (el Panel inalámbrico lo comprueba en vivo).
 
 ---
 
@@ -92,9 +113,11 @@ SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 
 ### 📥 Install
 
+This zip contains the **source code** (no `mod.wasm`, it has to be built for your SDK): build it yourself with the steps below and drop the resulting `.hmod` into your mods folder.
+
 1. Run **Horizon Nightly 2026-11-22** (build `f1bb66f`).
-2. Download `refined_storage_horizon-2.1.0.hmod` from [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
-3. Drop it in your Horizon mods folder and launch the game.
+2. Build (see *Build*) and drop the `.hmod` in your Horizon mods folder.
+3. Launch the game.
 
 ### 🛠️ Build
 
@@ -106,6 +129,21 @@ SDK pinned to `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
 
+**2.1.4**
+- **Grids 100% RS 2**: no visible upgrade or input slots and no side panel. Insert by clicking the grid with an item (left: the whole stack, right: one) or shift-clicking from your inventory. Hoppers no longer feed a Grid, as in RS 2.
+- The **Portable Grid** shows its disk in its own slot and no longer crashes (2.1.3 read a slot that didn't exist).
+- The **Wireless Transmitter's range is now really checked**, live: out of range the Wireless Grid stays open but inactive and empty, and takes or gives nothing until you walk back. The Wireless Autocrafting Monitor won't open if no transmitter reaches you.
+- **2.1.2 worlds**: on their first tick, Grids move to the new slot order; whatever was in the input and upgrade slots goes to the network (if it doesn't fit, it drops by the Grid). The Crafting Grid keeps its matrix and patterns.
+- `Cargo.toml` has its `[workspace]` back and the right version.
+
+**2.1.3**
+- **Wireless Transmitter** as in RS 2: its range is 16 blocks + 8 per **Range Upgrade** (4 slots), and the **Creative Range Upgrade** makes it unlimited. Its screen shows range and status, and only takes range upgrades, one per slot.
+- The **Wireless Grid** and **Wireless Autocrafting Monitor** open the network as in RS 2: if no transmitter covers you, an empty/inactive grid opens (no rejection message).
+- The **Creative Wireless Grid** does not provide range by itself: as in RS 2, unlimited range comes from the Creative Range Upgrade in the transmitter.
+- In RS 2 the range belongs to the transmitter, not the grid.
+- **Silk Touch Upgrade** and **Fortune Upgrade 1/2/3** are crafted with an enchanted book, with RS 2's recipe.
+- Walking away from the transmitter keeps the grid open (`canMenuStayOpen`), as in RS 2.
+
 **2.1.0**
 - New name: **Refined Storage Horizon**, id `refined_storage_horizon` (was `ayudantes_isla`). Worlds from the previous version lose the mod's blocks.
 - Built for Horizon Nightly 2026-11-22 (`f1bb66f`).
@@ -113,6 +151,10 @@ SDK pinned to `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 **2.0.0**
 - Refined Storage 2 only: the island helpers are gone.
 - The Controller holds 32,000 FE; autocrafting tries every pattern for the same item.
+
+### ⚠️ Known differences from Refined Storage 2
+
+- The Wireless Autocrafting Monitor checks the range only when it opens (the Wireless Grid checks it live).
 
 ---
 

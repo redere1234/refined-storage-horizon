@@ -234,6 +234,153 @@ pub fn distance(a: [i32; 3], b: [i32; 3]) -> i32 {
     (d(0) * d(0) + d(1) * d(1) + d(2) * d(2)).sqrt().round().min(i32::MAX as f64) as i32
 }
 
+// ------------------------------------------------------- Transmisor inalámbrico
+
+/// 2.1.3: RS 2's Wireless Transmitter owns the wireless reach of the grid: its four upgrade
+/// slots take Range Upgrades (16 blocks + 8 each) or a Creative Range Upgrade (unlimited).
+pub const WIRELESS_TRANSMITTER_MENU: &str = "refined_storage_horizon:transmisor_red";
+pub const TRANSMITTER_SLOTS: usize = 4;
+pub const RANGE_PER_UPGRADE: f64 = 8.0;
+
+pub fn wireless_transmitter_container() -> ModContainer {
+    container(TRANSMITTER_SLOTS, WIRELESS_TRANSMITTER_MENU)
+}
+
+/// The range the upgrade slots give, as RS 2's range modifiers do.
+fn range_from_slots(host: &dyn Host, mut slot: impl FnMut(usize) -> Option<ItemStack>) -> f64 {
+    let mut upgrades = 0u32;
+    for i in 0..TRANSMITTER_SLOTS {
+        let Some(stack) = slot(i).filter(|s| s.count() > 0) else { continue };
+        let id = stack.item().id(host);
+        match rsnet::canon(&id) {
+            CREATIVE_RANGE_UPGRADE => return f64::MAX,
+            RANGE_UPGRADE => upgrades = upgrades.saturating_add(stack.count()),
+            _ => {}
+        }
+    }
+    rsnet::TRANSMITTER_RANGE + RANGE_PER_UPGRADE * upgrades as f64
+}
+
+/// The reach of the Wireless Transmitter at `pos`: 16 blocks, plus 8 for each Range Upgrade in
+/// it; unlimited with the Creative Range Upgrade.
+pub fn wireless_transmitter_range(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> f64 {
+    let Some(entity) = host.block_entity(level, pos) else { return rsnet::TRANSMITTER_RANGE };
+    range_from_slots(host, |i| almacen::be_slot(host, entity, i))
+}
+
+/// The nearest transmitter of the network whose own range covers `at`, with its distance and
+/// the range it gives (RS 2 accepts any transmitter in range, not only the nearest one).
+pub fn nearest_transmitter_covering(
+    host: &dyn Host,
+    level: LevelRef,
+    net: &rsnet::Net,
+    at: [f64; 3],
+) -> Option<([i32; 3], f64, f64)> {
+    net.shape
+        .transmitters
+        .iter()
+        .filter_map(|&p| {
+            let c = [p[0] as f64 + 0.5, p[1] as f64 + 0.5, p[2] as f64 + 0.5];
+            let d = ((at[0] - c[0]).powi(2) + (at[1] - c[1]).powi(2) + (at[2] - c[2]).powi(2)).sqrt();
+            let range = wireless_transmitter_range(host, level, p);
+            (d <= range).then_some((p, d, range))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// The Wireless Transmitter: a network block whose four slots set the wireless grid's reach.
+pub struct WirelessTransmitter;
+
+#[mod_api::horizon_part]
+impl BlockPart for WirelessTransmitter {
+    /// The transmitter's template is the amethyst cluster (it sits on a face), so nothing
+    /// opens its menu by itself: a right click with an empty hand does, as RS 2.
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.side != LogicalSide::Server {
+            return Some(InteractionResult::Success);
+        }
+        let level = host.level(click.dimension.key().id())?;
+        let entity = host.block_entity(level, click.pos)?;
+        let player = host.player(click.player)?;
+        let _ = player.open_menu(host, entity);
+        Some(InteractionResult::SuccessServer)
+    }
+    fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        bump_parts();
+        None
+    }
+    fn affect_neighbors_after_removal(&self, _level: &dyn LevelHost, _event: &mut AffectNeighborsAfterRemovalEvent<'_>) {
+        bump_parts();
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for WirelessTransmitter {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let pos = event.pos;
+        let dim = host.dimension().to_string();
+        let Some(level) = host.level(&dim) else {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        };
+        let time = level.game_time(&*host).unwrap_or(0);
+        if !every(time, pos, 20) {
+            *event.reply = BlockEntityTickReply::Unchanged;
+            return;
+        }
+        let range = range_from_slots(&*host, |i| event.entity.items.get(i).and_then(Option::as_ref).cloned());
+        let net = rsnet::network(&*host, level, &dim, pos, time);
+        let active = rsnet::active(&net, time) && rsnet::problem(&net, time).is_none();
+        rsnet::show_active(host, level, pos, active);
+        let shown = if range >= i32::MAX as f64 { i32::MAX } else { range as i32 };
+        put_data(event, vec![shown, active as i32]);
+    }
+    fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        Some(simple_screen((0..TRANSMITTER_SLOTS).map(|i| Some([62.0 + i as f32 * 18.0, 22.0])).collect(), 84.0))
+    }
+    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = event.origin;
+        let data = event.data;
+        let g = |i: usize| data.get(i).copied().unwrap_or(0);
+        let draw = &mut *event.draw;
+        frame(draw, o, 84.0, tr!("rsh.wireless_transmitter"));
+        for i in 0..TRANSMITTER_SLOTS {
+            draw_slot(draw, o[0] + 61.0 + i as f32 * 18.0, o[1] + 21.0);
+        }
+        // The lang value keeps RS 2's tooltip prefix (`§7`); a screen draws its own colour.
+        let line = if g(0) >= i32::MAX {
+            let s = tr!("rsh.wireless_grid_unlimited_range").to_string();
+            s.strip_prefix("§7").unwrap_or(&s).to_string()
+        } else {
+            tr!("rsh.range_blocks", g(0))
+        };
+        text_fit(draw, &line, [o[0] + 8.0, o[1] + 46.0], 160.0, DARK, false);
+        let status = if g(1) != 0 { tr!("rsh.active") } else { tr!("rsh.inactive") };
+        draw.text(status, [o[0] + 8.0, o[1] + 58.0], DARK, false);
+    }
+    fn screen_click(&self, _host: &dyn ClientHost, _event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        None
+    }
+}
+
+/// The transmitter's four slots take only Range Upgrades, one each, as RS 2's UpgradeContainer.
+pub struct WirelessTransmitterMenu;
+
+#[mod_api::horizon_part]
+impl MenuPart for WirelessTransmitterMenu {
+    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if matches!(event.container, MenuContainer::Main) && event.slot < TRANSMITTER_SLOTS {
+            let id = event.stack.item().id(host);
+            event.may_place &= matches!(rsnet::canon(&id), RANGE_UPGRADE | CREATIVE_RANGE_UPGRADE);
+            event.max_stack = 1;
+        }
+    }
+}
+
 /// The status text and colour of a state (RS 2's lang lines).
 pub fn transmitter_status(state: i32, dist: i32) -> (String, u32) {
     let red_c = 0xFFB0_2020;
@@ -691,8 +838,8 @@ pub fn tooltip(stack: &ItemStack, id: &str) -> Vec<String> {
         }
         FALLBACK_SECURITY_CARD => vec![tr!("rsh.in_the_security_manager_for_anyone_witho").into(), perm_line(card_mask(stack))],
         CONFIGURATION_CARD => vec![tr!("rsh.shift_right_click_a_port_copy").into(), tr!("rsh.right_click_another_paste_filter_and_mod").into()],
-        RANGE_UPGRADE => vec![tr!("rsh.in_a_grid_16_blocks_of_range").into(), tr!("rsh.for_the_wireless_grid_up_to_4").into()],
-        CREATIVE_RANGE_UPGRADE => vec![tr!("rsh.in_a_grid_unlimited_range").into()],
+        RANGE_UPGRADE => vec![tr!("rsh.range_upgrade_tip").into()],
+        CREATIVE_RANGE_UPGRADE => vec![tr!("rsh.range_upgrade_tip_creative").into()],
         REGULATOR_UPGRADE => vec![tr!("rsh.in_an_exporter_only_fills_up_to").into(), tr!("rsh.one_stack_of_each_filtered_item").into()],
         AUTOCRAFTING_UPGRADE => vec![tr!("rsh.autocrafting_upgrade_tip_1").into(), tr!("rsh.autocrafting_upgrade_tip_2").into()],
         WIRELESS_MONITOR | CREATIVE_WIRELESS_MONITOR => match red::link_of(stack) {
@@ -1687,8 +1834,8 @@ pub fn is_portable(block: &str) -> bool {
     let b = rsnet::canon(block);
     b == PORTABLE_GRID || b == CREATIVE_PORTABLE_GRID
 }
-/// The disc's slot: the last of the panel's right column (slot 0 is the input).
-pub const PORTABLE_DISK: usize = 4;
+/// The disc's slot (2.1.4: slot 1, shown in the side panel; slot 0 is the hidden input).
+pub const PORTABLE_DISK: usize = 1;
 
 
 // ----------------------------------------------------------------- Tarjeta de configuración
@@ -1808,15 +1955,15 @@ pub fn open_wireless_monitor(host: &mut dyn ServerHost, who: u128, stack: &ItemS
             return Some(InteractionResult::SuccessServer);
         }
         let Some(&monitor) = net.shape.monitors.first() else { return Some(InteractionResult::SuccessServer) };
-        let creative = stack.item().id(&*host) == CREATIVE_WIRELESS_MONITOR;
+        // 2.1.4: as the wireless grid, it needs a Transmisor inalámbrico whose own reach covers
+        // the player (16 blocks, +8 per Mejora de alcance, unlimited with the creative one).
         let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
-        let Some((tx, dist)) = rsnet::nearest_transmitter(&net, me) else { return Some(InteractionResult::SuccessServer) };
-        let range = if creative { f64::MAX } else { almacen::wireless_range(false) };
-        if dist > range {
+        if nearest_transmitter_covering(&*host, level, &net, me).is_none() {
+            let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_transmitter_in_range")));
             return Some(InteractionResult::SuccessServer);
         }
         almacen::with(&almacen::WIRELESS, |m| {
-            m.insert(who, (monitor, tx, range));
+            m.insert(who, monitor);
         });
         almacen::queue_open(who, (d, monitor));
         Some(InteractionResult::SuccessServer)
