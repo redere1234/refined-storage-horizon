@@ -1082,6 +1082,44 @@ pub struct StorageMonitor;
 
 #[mod_api::horizon_part]
 impl BlockPart for StorageMonitor {
+    /// 2.1.3: RS 2's insert: a right click with the item it shows puts the held stack into the
+    /// network (with the «Insertar» permission).
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let click = event.click;
+        let held = click.stack.filter(|s| s.count() > 0)?.clone();
+        let dim = click.dimension.key().id().to_string();
+        let level = host.level(&dim)?;
+        let entity = host.block_entity(level, click.pos)?;
+        let saved = entity.data(&*host).unwrap_or_default();
+        let shown = mon_item(&*host, &saved)?;
+        if almacen::stack_key(&*host, &shown) != almacen::stack_key(&*host, &held) {
+            return None;
+        }
+        if click.side != LogicalSide::Server {
+            return Some(InteractionResult::Success);
+        }
+        if !check_at(host, click.player, &dim, click.pos, PERM_INSERT) {
+            return Some(InteractionResult::Consume);
+        }
+        let time = level.game_time(&*host).unwrap_or(0);
+        let net = rsnet::network(&*host, level, &dim, click.pos, time);
+        if !(rsnet::active(&net, time) && rsnet::problem(&net, time).is_none()) {
+            return Some(InteractionResult::Consume);
+        }
+        let player = host.player(click.player)?;
+        let slot = match click.hand {
+            Hand::Off => 40,
+            _ => player.selected_slot(&*host)? as u32,
+        };
+        let tried = held.count();
+        let left = almacen::insert(host, level, &net.sources(), held);
+        let put = tried - left.as_ref().map_or(0, |l| l.count());
+        if put > 0 {
+            let _ = player.set_inventory_slot(host, slot, left);
+            let _ = rsnet::draw(host, level, &net, time, (put.div_ceil(16)).saturating_mul(red::COST_PER_16 as u32));
+        }
+        Some(InteractionResult::SuccessServer)
+    }
     /// 2.1.3: RS 2's «Construir» when a player breaks it.
     fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
         guard_break(host, event.player, event.pos)
