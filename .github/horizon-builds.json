@@ -1,0 +1,19 @@
+{
+  "_comment": "Builds de Horizon para los que se compila el mod. Para compilar solo uno, pon \"enabled\": false en el otro.",
+  "builds": [
+    {
+      "name": "nightly-2026-11-22",
+      "enabled": true,
+      "horizon_commit": "2b77287de099c9316278ba7ac4d83590fdb7ef30",
+      "mode": "sdk",
+      "asset_suffix": ""
+    },
+    {
+      "name": "nightly-2026-12-06",
+      "enabled": true,
+      "horizon_commit": "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be",
+      "mode": "checkout",
+      "asset_suffix": "-nightly-2026-12-06"
+    }
+  ]
+}
