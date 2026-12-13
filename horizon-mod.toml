@@ -9,3 +9,7 @@ issues = "https://github.com/redere1234/refined-storage-horizon/issues"
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
+
+[wasm]
+sha512 = "a8c4d854daa9b29ea382d789e349d0e10df1dee31ac0b03b7a99ffffd39202b9d9569f748a65742e43c4c17b5dc872241eced3aacbe14bc63cb0deffe137b273"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
