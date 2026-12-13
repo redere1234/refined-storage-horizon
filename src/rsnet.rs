@@ -586,9 +586,44 @@ pub fn orient(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Opti
     let s = level.state_string(event.state)?;
     let start = s.find("facing=")? + "facing=".len();
     let end = s[start..].find([',', ']']).map(|e| start + e)?;
-    let want = looking_direction(event.context.yaw, event.context.pitch);
+    let want = if crafter { crafter_facing(level, event.context) } else { looking_direction(event.context.yaw, event.context.pitch) };
     let new = format!("{}{}{}", &s[..start], want, &s[end..]);
     level.block_state_id(&new)
+}
+
+/// 2.1.5: the Autocrafter faces the machine it is placed against (a furnace, a chest, a
+/// barrel, another mod's block with an inventory...), on any side, so on top of a furnace it
+/// looks down at it. Placed against anything else (the floor, a wall) it faces where the player
+/// looks, level with the ground, instead of always looking down.
+fn crafter_facing(level: &dyn LevelHost, ctx: &mod_api::PlacementContext) -> &'static str {
+    let toward = match ctx.face {
+        Direction::Up => "down",
+        Direction::Down => "up",
+        Direction::North => "south",
+        Direction::South => "north",
+        Direction::West => "east",
+        _ => "west",
+    };
+    let hit = [ctx.hit_pos.x, ctx.hit_pos.y, ctx.hit_pos.z];
+    let machine = level.block_state(hit).and_then(|st| level.state_block(st)).is_some_and(is_machine_block);
+    if machine {
+        return toward;
+    }
+    looking_direction(ctx.yaw, 0.0)
+}
+
+/// 2.1.5: blocks an Autocrafter would serve: vanilla blocks with an inventory, and any other
+/// mod's block (Refined Storage's own blocks and plain building blocks excluded).
+fn is_machine_block(id: &str) -> bool {
+    const VANILLA: [&str; 14] = [
+        "furnace", "blast_furnace", "smoker", "chest", "trapped_chest", "barrel", "hopper", "dispenser",
+        "dropper", "brewing_stand", "crafter", "shulker_box", "smithing_table", "stonecutter",
+    ];
+    match id.split_once(':') {
+        Some(("minecraft", name)) => VANILLA.contains(&name) || name.ends_with("_shulker_box"),
+        Some((ns, _)) => ns != "refined_storage_horizon",
+        None => false,
+    }
 }
 
 /// 1.38.4: the side the player looks toward (`Entity.getNearestViewDirection` for placement):

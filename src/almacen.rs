@@ -3227,7 +3227,7 @@ pub struct Layout {
 pub fn layout(kind: Kind, size: u8) -> Layout {
     // 1.19.0: Refined Storage's own Grid / Pattern Grid geometry (textures/gui/rs/*.png, MIT):
     // a 19 px top, 18 px rows, the item cells at (8, 20), the scrollbar at (174, 20), the search
-    // field at (80, 6), and RS's bottom part with the 3×3 matrix, the output, the pattern slots
+    // field at (93, 5) as the texture draws it (2.1.5: was 80, the text sat left of the box), and RS's bottom part with the 3×3 matrix, the output, the pattern slots
     // and the player inventory. The four upgrades sit in RS's side panel (197, 0) and the input
     // slot in a one-slot panel under it.
     let rows = rows_for(kind, size);
@@ -3238,7 +3238,7 @@ pub fn layout(kind: Kind, size: u8) -> Layout {
         h: 0.0,
         grid: [MX + 8.0, RS_TOP + 1.0],
         scroll: [MX + 174.0, RS_TOP + 1.0, 12.0, rows as f32 * CELL - 2.0],
-        search: [MX + 80.0, 6.0, 88.0, 10.0],
+        search: [MX + 93.0, 5.0, 76.0, 12.0],
         input: [MX + 204.0, 92.0],
         ups: [[MX + 204.0, 6.0], [MX + 204.0, 24.0], [MX + 204.0, 42.0], [MX + 204.0, 60.0]],
         filter: [0.0; 2],
@@ -4028,7 +4028,7 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
             if s.focused && (s.tick / 6) % 2 == 0 { format!("{t}_") } else { t }
         };
-        draw.text(&shown, at(sr[0] + 2.0, sr[1] + 1.0), if placeholder { 0xFFC0_C0C0 } else { 0xFFFF_FFFF }, true);
+        draw.text(&shown, at(sr[0] + 2.0, sr[1] + 2.0), if placeholder { 0xFFC0_C0C0 } else { 0xFFFF_FFFF }, true);
 
         // The items.
         let gr = grid_rect(&l);
