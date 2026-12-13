@@ -1387,6 +1387,9 @@ pub fn manager_container() -> ModContainer {
 const MAN_TEX: &str = "refined_storage_horizon:gui/rs/autocrafter_manager";
 const MAN_NAME_TEX: &str = "refined_storage_horizon:gui/rs/autocrafter_name";
 const MAN_W: f32 = 193.0;
+/// 2.1.5: the side buttons live in 0..22 of the screen (as the Grid's), so their clicks land
+/// inside it; the panel itself starts here.
+const MAN_X: f32 = 24.0;
 const MAN_H: f32 = 172.0;
 const MAN_LIST: [f32; 4] = [7.0, 19.0, 162.0, 54.0];
 const MAN_BAR: [f32; 4] = [174.0, 20.0, 12.0, 52.0];
@@ -1682,11 +1685,11 @@ impl BlockEntityPart for AutocrafterManager {
         }
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(Screen { width: MAN_W, height: MAN_H, slots: vec![None], inventory_y: 90.0, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None })
+        Some(Screen { width: MAN_X + MAN_W, height: MAN_H, slots: vec![None], inventory_y: 90.0, inventory_x: MAN_X + 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None })
     }
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
         let _ = almacen::client_touch();
-        let o = event.origin;
+        let o = [event.origin[0] + MAN_X, event.origin[1]];
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let rows = man_rows(host);
@@ -1716,10 +1719,13 @@ impl BlockEntityPart for AutocrafterManager {
             let t = if g(1) == 0 { tr!("rsh.no_autocrafters") } else { tr!("rsh.nothing_matches_the_search") };
             text_fit(draw, t, [o[0] + 10.0, o[1] + 23.0], 156.0, 0xFF60_6060, false);
         }
+        // 2.1.5: the rows start inside the list's frame and are cut at its inner edge (RS 2
+        // clips its list the same way), so the third row no longer draws over the frame.
+        let clipped = draw.push_clip([o[0] + MAN_LIST[0], o[1] + MAN_LIST[1] + 1.0, MAN_LIST[2], MAN_LIST[3] - 2.0]).is_ok();
         for r in 0..MAN_VIS {
             let line = scroll + r;
             let Some(row) = rows.get(line / 2) else { break };
-            let y = o[1] + MAN_LIST[1] + 18.0 * r as f32;
+            let y = o[1] + MAN_LIST[1] + 1.0 + 18.0 * r as f32;
             if line % 2 == 0 {
                 draw.sprite(MAN_NAME_TEX, [0.0, 0.0, 162.0, 18.0], [o[0] + MAN_LIST[0], y, 162.0, 18.0], None);
                 text_fit(draw, &row.name, [o[0] + MAN_LIST[0] + 4.0, y + 5.0], 154.0, DARK, false);
@@ -1733,6 +1739,9 @@ impl BlockEntityPart for AutocrafterManager {
                 }
             }
         }
+        if clipped {
+            let _ = draw.pop_clip();
+        }
         let max_off = (rows.len() * 2).saturating_sub(MAN_VIS) as f32;
         let t = if max_off > 0.0 { scroll as f32 / max_off } else { 0.0 };
         let ky = o[1] + MAN_BAR[1] + t * (MAN_BAR[3] - 15.0);
@@ -1742,7 +1751,7 @@ impl BlockEntityPart for AutocrafterManager {
         }
     }
     fn screen_tooltip(&self, host: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
-        let at = e.at;
+        let at = [e.at[0] - MAN_X, e.at[1]];
         if inside_rect(MAN_VIEW_BTN, at) {
             let v = e.data.get(5).copied().unwrap_or(0).clamp(0, 2) as usize;
             e.lines.push(tr!("rsh.view_type_2").into());
@@ -1763,7 +1772,7 @@ impl BlockEntityPart for AutocrafterManager {
         if inside_rect(MAN_LIST, at) {
             let rows = man_rows(host);
             let scroll = man_client(|c| c.scroll);
-            let r = ((at[1] - MAN_LIST[1]) / 18.0) as usize;
+            let r = ((at[1] - MAN_LIST[1] - 1.0) / 18.0) as usize;
             let k = ((at[0] - MAN_LIST[0]) / 18.0) as usize;
             let line = scroll + r;
             if line % 2 == 1
@@ -1771,14 +1780,23 @@ impl BlockEntityPart for AutocrafterManager {
                 && let Some(Some((_, name, ins))) = row.slots.get(k)
             {
                 e.lines.push(name.clone());
-                if !ins.is_empty() {
-                    e.lines.push(format!("§7{}", ins.join(", ")));
+                // 2.1.5: one line per ingredient with its count («7x Iron Ingot»), as RS 2's
+                // pattern tooltip, instead of every input in one long line.
+                let mut counted: Vec<(&str, u32)> = Vec::new();
+                for i in ins.iter().filter(|i| !i.is_empty()) {
+                    match counted.iter_mut().find(|(n, _)| *n == i.as_str()) {
+                        Some((_, c)) => *c += 1,
+                        None => counted.push((i.as_str(), 1)),
+                    }
+                }
+                for (n, c) in counted {
+                    e.lines.push(format!("§7{c}x {n}"));
                 }
             }
         }
     }
     fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        let at = event.at;
+        let at = [event.at[0] - MAN_X, event.at[1]];
         if inside_rect(MAN_SEARCH, at) {
             man_client(|c| {
                 c.focused = true;
@@ -1809,7 +1827,7 @@ impl BlockEntityPart for AutocrafterManager {
         }
         if inside_rect(MAN_LIST, at) {
             let scroll = man_client(|c| c.scroll);
-            let r = ((at[1] - MAN_LIST[1]) / 18.0) as usize;
+            let r = ((at[1] - MAN_LIST[1] - 1.0) / 18.0) as usize;
             let k = ((at[0] - MAN_LIST[0]) / 18.0) as usize;
             let line = scroll + r;
             if r < MAN_VIS

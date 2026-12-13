@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.4-3b82f6?style=for-the-badge" alt="version 2.1.4">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.5-3b82f6?style=for-the-badge" alt="version 2.1.5">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--11--22-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-11-22">
   <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -60,6 +60,11 @@ cargo horizon-mod build --wasm
 SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.1.5**
+- **Buscador de las Rejillas**: el texto ahora se escribe dentro de su caja (antes empezaba a la izquierda, fuera de ella). Vale para la Rejilla, la de fabricación, la de patrones y la portátil.
+- **Gestor de autofabricación**: la lista ya no se sale de su marco, el tooltip de cada patrón muestra un ingrediente por línea con su cantidad («7x Lingote de hierro») y los botones laterales (tipo de vista y modo de búsqueda) responden al clic.
+- **Autofabricador**: sus botones laterales (bloqueo, visible en el gestor, prioridad) también responden al clic. Al colocarlo contra una máquina o un inventario (un horno, un cofre, un barril…) mira hacia ella, por cualquier lado; en el suelo o contra un bloque normal mira hacia donde miras tú, en horizontal, en vez de hacia abajo.
 
 **2.1.4**
 - **Paneles 100% RS 2**: sin ranuras de mejora ni ranura de entrada visibles y sin el panel lateral. Para meter ítems haz clic con el ítem sobre la rejilla (izquierdo: todo el montón, derecho: uno) o shift + clic desde tu inventario. Las tolvas ya no meten nada en un Panel, como en RS 2.
@@ -128,6 +133,11 @@ cargo horizon-mod build --wasm
 SDK pinned to `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.1.5**
+- **Grid search field**: the text is now drawn inside its box (it used to start to the left of it). Covers the Grid, Crafting Grid, Pattern Grid and Portable Grid.
+- **Autocrafter Manager**: the list no longer spills over its frame, each pattern's tooltip shows one ingredient per line with its count ("7x Iron Ingot"), and the side buttons (view type and search mode) respond to clicks.
+- **Autocrafter**: its side buttons (lock mode, visible in the manager, priority) respond to clicks too. Placed against a machine or inventory (a furnace, chest, barrel...) it faces it, on any side; on the floor or against a plain block it faces where you look, horizontally, instead of down.
 
 **2.1.4**
 - **Grids 100% RS 2**: no visible upgrade or input slots and no side panel. Insert by clicking the grid with an item (left: the whole stack, right: one) or shift-clicking from your inventory. Hoppers no longer feed a Grid, as in RS 2.
