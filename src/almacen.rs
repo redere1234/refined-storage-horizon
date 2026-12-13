@@ -1891,9 +1891,16 @@ impl MenuPart for DriveMenu {
 
 #[mod_api::horizon_part]
 impl BlockPart for Drive {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
     /// 1.43.0: remembers which Drive the player opens (its filter list).
-    fn use_without_item(&self, _host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
+        if let Some(no) = crate::rs2::guard_open(host, click) {
+            return Some(no);
+        }
         if click.side == LogicalSide::Server {
             crate::rscfg::remember_open(click.player, click.dimension.key().id().to_string(), click.pos);
         }
@@ -2218,6 +2225,10 @@ pub struct Panel;
 
 #[mod_api::horizon_part]
 impl BlockPart for Panel {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
     /// Remembers which panel the player opens; the furnace template opens the menu.
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;

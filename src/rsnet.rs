@@ -617,6 +617,10 @@ pub struct ReceiverPart;
 
 #[mod_api::horizon_part]
 impl BlockPart for ReceiverPart {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
     fn use_without_item(&self, _host: &mut dyn ServerHost, _event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         Some(InteractionResult::Pass)
     }
@@ -632,6 +636,10 @@ impl BlockPart for ReceiverPart {
 
 #[mod_api::horizon_part]
 impl BlockPart for NetPart {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
     fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
         crate::energia::bump();
         None

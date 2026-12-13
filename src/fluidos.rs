@@ -469,6 +469,13 @@ impl FluidGrid {
 
 #[mod_api::horizon_part]
 impl BlockPart for FluidGrid {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        crate::rs2::guard_open(host, event.click)
+    }
     fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
         crate::energia::bump();
         None
@@ -492,6 +499,11 @@ impl BlockPart for FluidGrid {
         let player = host.player(click.player)?;
         let dim = click.dimension.key().id().to_string();
         let pos = click.pos;
+        // 2.1.3: RS 2's permissions: a full container inserts, an empty one extracts.
+        let perm = if matches!(held_fluid(host, player, click.hand), Some(Some(_))) { crate::rs2::PERM_INSERT } else { crate::rs2::PERM_EXTRACT };
+        if !crate::rs2::check_at(host, click.player, &dim, pos, crate::rs2::PERM_OPEN) || !crate::rs2::check_at(host, click.player, &dim, pos, perm) {
+            return Some(InteractionResult::Consume);
+        }
         let Some((level, net, time, ok)) = Self::network(host, &dim, pos) else { return Some(InteractionResult::Consume) };
         if !ok {
             say(host, player, trs!("rsh.the_network_is_not_working_check_the_con"));
@@ -711,6 +723,13 @@ pub struct FluidInterface;
 
 #[mod_api::horizon_part]
 impl BlockPart for FluidInterface {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        crate::rs2::guard_open(host, event.click)
+    }
     fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
         crate::energia::bump();
         None

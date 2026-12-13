@@ -206,6 +206,9 @@ impl BlockPart for StorageBlock {
         if click.side != LogicalSide::Server {
             return Some(InteractionResult::Success);
         }
+        if let Some(no) = crate::rs2::guard_open(host, click) {
+            return Some(no);
+        }
         crate::rscfg::remember_open(click.player, click.dimension.key().id().to_string(), click.pos);
         let level = host.level(click.dimension.key().id())?;
         let entity = host.block_entity(level, click.pos)?;
@@ -225,7 +228,11 @@ impl BlockPart for StorageBlock {
 
     /// 2.1.3: a player's break takes the disc out first, so the block item carries it (the
     /// container drops nothing then). Only when the break drops the block (`will_harvest`).
+    /// 2.1.3: RS 2's «Construir» when a player breaks it, too.
     fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        if let Some(keep) = crate::rs2::guard_break(host, event.player, event.pos) {
+            return Some(keep);
+        }
         if !event.will_harvest {
             return None;
         }
@@ -257,6 +264,9 @@ impl BlockPart for StorageBlock {
                 if click.side != LogicalSide::Server {
                     return Some(InteractionResult::Success);
                 }
+                if let Some(no) = crate::rs2::guard_open(host, click) {
+                    return Some(no);
+                }
                 let player = host.player(click.player)?;
                 let disc = click.stack?.clone();
                 let slot = match click.hand {
@@ -282,6 +292,11 @@ impl BlockPart for StorageBlock {
         }
         if click.side != LogicalSide::Server {
             return Some(InteractionResult::Success);
+        }
+        // 2.1.3: RS 2's permissions when it is on a guarded network.
+        let dim = click.dimension.key().id().to_string();
+        if !crate::rs2::check_at(host, click.player, &dim, click.pos, crate::rs2::PERM_INSERT | crate::rs2::PERM_EXTRACT) {
+            return Some(InteractionResult::Consume);
         }
         let player = host.player(click.player)?;
         let entity = host.block_entity(level, click.pos)?;
@@ -834,6 +849,10 @@ pub struct Relay(pub BlockKey);
 
 #[mod_api::horizon_part]
 impl BlockPart for Relay {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
     /// 1.46.0: its screen (RS 2's options), with the «Abrir» permission.
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;

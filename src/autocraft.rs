@@ -1519,8 +1519,15 @@ pub struct Autocrafter;
 
 #[mod_api::horizon_part]
 impl BlockPart for Autocrafter {
-    fn use_without_item(&self, _host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
+        if let Some(no) = crate::rs2::guard_open(host, click) {
+            return Some(no);
+        }
         if click.side == LogicalSide::Server {
             crate::rscfg::remember_open(click.player, click.dimension.key().id().to_string(), click.pos);
         }
@@ -2089,6 +2096,10 @@ fn publish_monitor(host: &dyn Host, key: &Key, rows: &[JobRow], now: i64) {
 pub struct Monitor;
 #[mod_api::horizon_part]
 impl BlockPart for Monitor {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
     fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
         None
     }
@@ -2098,6 +2109,9 @@ impl BlockPart for Monitor {
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         if event.click.side != LogicalSide::Server {
             return None;
+        }
+        if let Some(no) = crate::rs2::guard_open(host, event.click) {
+            return Some(no);
         }
         let pos = event.click.pos;
         let dim = event.click.dimension.key().id().to_string();
@@ -2566,6 +2580,13 @@ pub struct Controller;
 
 #[mod_api::horizon_part]
 impl BlockPart for Controller {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        crate::rs2::guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        crate::rs2::guard_open(host, event.click)
+    }
     fn state_for_placement(&self, _level: &dyn LevelHost, _event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
         crate::energia::bump();
         None

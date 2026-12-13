@@ -126,6 +126,13 @@ pub struct Emitter;
 
 #[mod_api::horizon_part]
 impl BlockPart for Emitter {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        guard_open(host, event.click)
+    }
     fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
         bump_parts();
         None
@@ -425,7 +432,7 @@ pub fn no_permission(perm: i32) -> &'static str {
 }
 
 /// 1.46.0: RS 2's «Construir»: placing a network block next to a network needs it there.
-/// (Breaking is not checked: the game's break hook does not say who breaks.)
+/// 2.1.3: breaking one is checked by each block's `on_destroyed_by_player` (`guard_break`).
 pub fn build_allowed(host: &mut dyn ServerHost, event: &EntityPlaceEvent) -> bool {
     let Some(placer) = event.placer else { return true };
     let Some(who) = placer.uuid(host) else { return true };
@@ -473,6 +480,23 @@ pub fn check_at(host: &mut dyn ServerHost, player: u128, dim: &str, pos: [i32; 3
     false
 }
 
+/// 2.1.3: RS 2's «Abrir» on a network block's screen. Some(Consume) when the player may not
+/// open it (the message goes to the action bar); None to go on.
+pub fn guard_open(host: &mut dyn ServerHost, click: &BlockClick<'_>) -> Option<InteractionResult> {
+    if click.side != LogicalSide::Server {
+        return None;
+    }
+    let dim = click.dimension.key().id().to_string();
+    if check_at(host, click.player, &dim, click.pos, PERM_OPEN) { None } else { Some(InteractionResult::Consume) }
+}
+
+/// 2.1.3: RS 2's «Construir» when a player breaks a network block: Some(false) keeps it.
+pub fn guard_break(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) -> Option<bool> {
+    let p = host.player(player)?;
+    let dim = p.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+    if check_at(host, player, &dim, pos, PERM_BUILD) { None } else { Some(false) }
+}
+
 // 1.46.0: the manager's screen: card slots, then the six checkboxes of the chosen card.
 pub const SEC_INV_Y: f32 = 108.0;
 pub const SB_SELECT: i32 = 100;
@@ -486,6 +510,10 @@ pub struct SecurityManager;
 
 #[mod_api::horizon_part]
 impl BlockPart for SecurityManager {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        guard_break(host, event.player, event.pos)
+    }
     /// 1.46.0: opening the manager needs the «Seguridad» permission (RS 2).
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
@@ -745,8 +773,15 @@ pub struct DiskInterface;
 
 #[mod_api::horizon_part]
 impl BlockPart for DiskInterface {
-    fn use_without_item(&self, _host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
+        if let Some(no) = guard_open(host, click) {
+            return Some(no);
+        }
         if click.side == LogicalSide::Server {
             crate::rscfg::remember_open(click.player, click.dimension.key().id().to_string(), click.pos);
         }
@@ -1047,6 +1082,13 @@ pub struct StorageMonitor;
 
 #[mod_api::horizon_part]
 impl BlockPart for StorageMonitor {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        guard_open(host, event.click)
+    }
     fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
         bump_parts();
         None
@@ -1187,6 +1229,10 @@ impl BlockEntityPart for StorageMonitor {
                 if room == 0 {
                     return;
                 }
+                let dim = host.dimension().to_string();
+                if !check_at(host, event.context.player, &dim, pos, PERM_EXTRACT) {
+                    return;
+                }
                 let Some((level, net, time, ok)) = net_at(host, pos) else { return };
                 if !ok {
                     return;
@@ -1298,8 +1344,15 @@ pub struct AutocrafterManager;
 
 #[mod_api::horizon_part]
 impl BlockPart for AutocrafterManager {
-    fn use_without_item(&self, _host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+    /// 2.1.3: RS 2's «Construir» when a player breaks it.
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        guard_break(host, event.player, event.pos)
+    }
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
+        if let Some(no) = guard_open(host, click) {
+            return Some(no);
+        }
         if click.side == LogicalSide::Server {
             crate::rscfg::remember_open(click.player, click.dimension.key().id().to_string(), click.pos);
         }
