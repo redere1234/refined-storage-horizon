@@ -1,18 +1,4 @@
 {
   "template": "minecraft:iron_ingot",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Circuito básico de crafteo",
-        "color": "gray",
-        "italic": false
-      },
-      {
-        "text": "Material para máquinas y mejoras de autocrafteo",
-        "color": "dark_gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

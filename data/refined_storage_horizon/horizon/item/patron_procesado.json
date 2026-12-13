@@ -1,28 +1,4 @@
 {
   "template": "minecraft:paper",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Patrón de Procesado",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Para máquinas externas (fundidor,",
-        "color": "gray",
-        "italic": false
-      },
-      {
-        "text": "triturador, criador…). Codifícalo",
-        "color": "gray",
-        "italic": false
-      },
-      {
-        "text": "cerca de la máquina que quieras usar.",
-        "color": "dark_gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

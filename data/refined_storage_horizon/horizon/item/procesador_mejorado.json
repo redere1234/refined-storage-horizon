@@ -1,18 +1,4 @@
 {
   "template": "minecraft:gold_ingot",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Circuito mejorado de crafteo",
-        "color": "gray",
-        "italic": false
-      },
-      {
-        "text": "Requiere procesador básico",
-        "color": "dark_gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

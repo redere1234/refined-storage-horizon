@@ -427,7 +427,7 @@ impl BlockEntityPart for StorageBlock {
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let title = storage_title(event.block);
+        let title = storage_title(host, event.block);
         almacen::storage_screen_draw(host, &mut *event.draw, event.origin, event.data, &title, false);
     }
 
@@ -447,7 +447,12 @@ impl BlockEntityPart for StorageBlock {
     }
 }
 
-fn storage_title(block: &str) -> String {
+/// The storage block's own translated name ("Creative Fluid Storage Block", "64B Fluid Storage
+/// Block"), built from its id only if the game has no name for it.
+fn storage_title(host: &dyn ClientHost, block: &str) -> String {
+    if let Some(name) = crate::lang::block_name(host, block) {
+        return name;
+    }
     let size = block.rsplit('_').next().unwrap_or("");
     if block.contains("fluido") {
         tr!("rsh.fluid_storage_block", size)
@@ -783,7 +788,7 @@ impl BlockEntityPart for RelayEntity {
         let draw = &mut *event.draw;
         almacen::machine_frame(draw, o, 176.0, 167.0, "");
         let dark = 0xFF40_4040;
-        draw.text(tr!("rsh.relay"), [o[0] + 7.0, o[1] + 6.0], dark, false);
+        almacen::text_fit(draw, tr!("rsh.relay"), [o[0] + 7.0, o[1] + 6.0], 162.0, dark, false);
         draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 73.0], dark, false);
         almacen::player_slots(draw, [o[0], o[1]]);
         crate::rscfg::button(draw, o, relay_button_rect(0), crate::rscfg::IC_RS[rs.clamp(0, 2) as usize]);

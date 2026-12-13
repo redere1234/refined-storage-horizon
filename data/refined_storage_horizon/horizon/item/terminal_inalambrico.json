@@ -1,18 +1,4 @@
 {
   "template": "minecraft:diamond",
-  "max_stack_size": 1,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Shift + clic derecho en un bloque de la red: enlazar",
-        "color": "gray",
-        "italic": false
-      },
-      {
-        "text": "Clic derecho: abre un Panel cerca de un Transmisor",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 1
 }

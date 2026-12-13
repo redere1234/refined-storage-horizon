@@ -1287,7 +1287,7 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
         for i in 1..PORT_UPGRADE_SLOTS {
             almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
         }
-        draw.text(tr!("rsh.interface"), at(7.0, 7.0), 0xFF40_4040, false);
+        almacen::text_fit(draw, tr!("rsh.interface"), at(7.0, 7.0), 162.0, 0xFF40_4040, false);
         draw.text(tr!("rsh.exporting"), at(7.0, IF_OUT_Y - 11.0), 0xFF40_4040, false);
         draw.text(tr!("rsh.inventory"), at(7.0, 89.0), 0xFF40_4040, false);
         for k in 0..IF_N {
@@ -1327,7 +1327,7 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
             almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 113.0 + P_BAND);
         }
     }
-    draw.text(port_title(block), at(7.0, 7.0), 0xFF40_4040, false);
+    almacen::text_fit(draw, port_title(block), at(7.0, 7.0), 162.0, 0xFF40_4040, false);
     for k in 0..P_FILTER_N {
         let x = P_FILTER[0] + k as f32 * 18.0;
         if let Some(id) = filter.get(k)
@@ -1393,7 +1393,7 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
     draw.text(&l1, at(8.0, 40.0), if get(data, P_LINK) != 1 { 0xFFA0_3030 } else { 0xFF40_4040 }, false);
     draw.text(&l2, at(8.0, 50.0), 0xFF40_4040, false);
     if flags & 16 != 0 {
-        draw.text(tr!("rsh.turned_off_by_redstone"), at(112.0, 63.0), 0xFFC0_3030, false);
+        almacen::text_fit(draw, tr!("rsh.turned_off_by_redstone"), at(8.0, 63.0), 160.0, 0xFFC0_3030, false);
     } else if flags & 2 == 0 && kind != Some(K_EXTERNAL) && kind != Some(K_DETECTOR) {
         draw.text(tr!("rsh.no_energy_2"), at(8.0, 63.0), 0xFFC0_3030, false);
     }

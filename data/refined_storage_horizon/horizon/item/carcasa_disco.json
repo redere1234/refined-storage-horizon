@@ -1,18 +1,4 @@
 {
   "template": "minecraft:iron_ingot",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Carcasa de disco",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Ponle una pieza de almacén para hacer un disco",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

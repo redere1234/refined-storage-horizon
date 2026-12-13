@@ -1,18 +1,4 @@
 {
   "template": "minecraft:paper",
-  "max_stack_size": 64,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Mejora",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Base de las mejoras",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 64
 }

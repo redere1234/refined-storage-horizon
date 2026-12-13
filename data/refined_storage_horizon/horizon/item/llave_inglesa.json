@@ -1,18 +1,4 @@
 {
   "template": "minecraft:iron_ingot",
-  "max_stack_size": 1,
-  "components": {
-    "minecraft:lore": [
-      {
-        "text": "Llave inglesa",
-        "color": "aqua",
-        "italic": false
-      },
-      {
-        "text": "Clic derecho: gira un bloque del mod",
-        "color": "gray",
-        "italic": false
-      }
-    ]
-  }
+  "max_stack_size": 1
 }
