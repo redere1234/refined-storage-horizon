@@ -1571,6 +1571,18 @@ fn panel_to_open(host: &dyn Host, level: LevelRef, net: &rsnet::Net, linked: [i3
     storage.or_else(|| live.into_iter().next())
 }
 
+/// 2.1.3: the wireless reach of a network: the best Range Upgrades in any of its live Grids
+/// (where the upgrades go), else the transmitter's own range. The wireless crafting monitor
+/// uses it, as the wireless grid uses its Grid's.
+pub fn network_range(net: &rsnet::Net, dim: &str, time: i64) -> f64 {
+    net.shape
+        .panels
+        .iter()
+        .filter_map(|p| almacen::panel_at(dim, *p, time))
+        .map(|(_, i)| i.range)
+        .fold(almacen::wireless_range(false), f64::max)
+}
+
 pub struct Terminal;
 
 #[mod_api::horizon_part]

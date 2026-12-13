@@ -1890,7 +1890,8 @@ pub fn open_wireless_monitor(host: &mut dyn ServerHost, who: u128, stack: &ItemS
         let creative = stack.item().id(&*host) == CREATIVE_WIRELESS_MONITOR;
         let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
         let Some((tx, dist)) = rsnet::nearest_transmitter(&net, me) else { return Some(InteractionResult::SuccessServer) };
-        let range = if creative { f64::MAX } else { almacen::wireless_range(false) };
+        // 2.1.3: Range Upgrades count, as for the wireless grid.
+        let range = if creative { f64::MAX } else { red::network_range(&net, &d, time) };
         if dist > range {
             return Some(InteractionResult::SuccessServer);
         }
