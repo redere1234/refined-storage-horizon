@@ -128,6 +128,55 @@ impl PortUps {
     }
 }
 
+/// 2.1.3: how many of the upgrade `id` one of a port's upgrade slots takes (0: refused), as
+/// RS 2's upgrade containers: only upgrades, at most 4 Speed Upgrades and one of each other
+/// kind in all the slots. `others` are the upgrades in the other slots. The Interface takes
+/// only what it reads (speed and stack).
+pub fn upgrade_slot_limit(menu: &str, id: &str, others: &[(String, u32)]) -> u32 {
+    let allowed: &[&str] = if menu == MENU_INTERFACE {
+        &[UP_SPEED, UP_STACK]
+    } else {
+        &[UP_SPEED, UP_STACK, UP_SILK, UP_FORTUNE[0], UP_FORTUNE[1], UP_FORTUNE[2], crate::rs2::REGULATOR_UPGRADE, crate::rs2::AUTOCRAFTING_UPGRADE]
+    };
+    if !allowed.contains(&id) {
+        return 0;
+    }
+    let max = if id == UP_SPEED { 4 } else { 1 };
+    let have: u32 = others.iter().filter(|(o, _)| o == id).map(|(_, n)| *n).sum();
+    max - have.min(max)
+}
+
+/// The upgrade slots of the ports and the Interface take only upgrades.
+pub struct PortMenu;
+
+#[mod_api::horizon_part]
+impl MenuPart for PortMenu {
+    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if !matches!(event.container, MenuContainer::Main) || event.slot >= PORT_UPGRADE_SLOTS {
+            return;
+        }
+        let others: Vec<(String, u32)> = event
+            .context
+            .slots
+            .first()
+            .map(|main| {
+                main.iter()
+                    .take(PORT_UPGRADE_SLOTS)
+                    .enumerate()
+                    .filter(|(i, _)| *i != event.slot)
+                    .filter_map(|(_, s)| s.as_ref().map(|s| (s.item().id(host), s.count())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let n = upgrade_slot_limit(event.menu, &event.stack.item().id(host), &others);
+        if n == 0 {
+            event.may_place = false;
+        } else {
+            event.max_stack = event.max_stack.min(n);
+        }
+    }
+}
+
 /// 1.19.0: puts Fortune `fortune` or Silk Touch on the Destructor's tool (silk wins, as in RS).
 fn enchant_tool(tool: &mut ItemStack, fortune: u8, silk: bool) {
     let (ench, level) = if silk { ("minecraft:silk_touch", 1) } else if fortune > 0 { ("minecraft:fortune", fortune as i32) } else { return };

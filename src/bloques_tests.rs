@@ -120,3 +120,21 @@ fn the_storage_block_item_carries_its_disc() {
     assert_eq!(none.len(), 1);
     assert_eq!(almacen::disk_usage(&none[0].stack), (1, 37));
 }
+
+#[test]
+fn port_upgrade_slots_take_only_upgrades() {
+    use crate::red::{MENU_INTERFACE, MENU_PORT, UP_SILK, UP_SPEED, UP_STACK, upgrade_slot_limit};
+    let none: Vec<(String, u32)> = Vec::new();
+    assert_eq!(upgrade_slot_limit(MENU_PORT, "minecraft:dirt", &none), 0);
+    assert_eq!(upgrade_slot_limit(MENU_PORT, "refined_storage_horizon:disco_1k", &none), 0);
+    assert_eq!(upgrade_slot_limit(MENU_PORT, UP_SPEED, &none), 4);
+    assert_eq!(upgrade_slot_limit(MENU_PORT, UP_SILK, &none), 1);
+    // At most 4 speed and one of each other kind across the slots.
+    let three = vec![(UP_SPEED.to_string(), 3)];
+    assert_eq!(upgrade_slot_limit(MENU_PORT, UP_SPEED, &three), 1);
+    let stack = vec![(UP_STACK.to_string(), 1)];
+    assert_eq!(upgrade_slot_limit(MENU_PORT, UP_STACK, &stack), 0);
+    // The Interface reads only speed and stack.
+    assert_eq!(upgrade_slot_limit(MENU_INTERFACE, UP_SILK, &none), 0);
+    assert_eq!(upgrade_slot_limit(MENU_INTERFACE, UP_STACK, &none), 1);
+}

@@ -108,6 +108,9 @@ impl Hooks for Mod {
         let ty = r.block_entity_type(red::PORT_ENTITY).blocks(&port_refs).build();
         // Only block_entity_part: it attaches the BlockPart too (never block_part as well).
         let _ = r.block_entity_part(&ty, red::Port);
+        // 2.1.3: their upgrade slots take only upgrades.
+        r.menu_part(red::MENU_PORT, red::PortMenu);
+        r.menu_part(red::MENU_INTERFACE, red::PortMenu);
         // 1.14.0: the autocrafter (patterns for the panel's crafting requests).
         let names = rsnet::colored_names(autocraft::BLOCK);
         for n in &names {
