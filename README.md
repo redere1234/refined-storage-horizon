@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.0-3b82f6?style=for-the-badge" alt="version 2.1.0">
-  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--11--22-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-11-22">
+  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--13-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-13">
   <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
 </p>
@@ -45,7 +45,7 @@
 
 ### 📥 Instalar
 
-1. Usa **Horizon Nightly 2026-11-22** (build `f1bb66f`).
+1. Usa **Horizon Nightly 2026-12-13** (build `7ec3f5b`).
 2. Descarga `refined_storage_horizon-2.1.0.hmod` desde [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
 3. Ponlo en tu carpeta de mods de Horizon y abre el juego.
 
@@ -55,13 +55,13 @@
 cargo horizon-mod build --wasm
 ```
 
-SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
+SDK fijado en `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
 
 **2.1.0**
 - Nuevo nombre: **Refined Storage Horizon**, id `refined_storage_horizon` (antes `ayudantes_isla`). Los mundos con la versión anterior pierden los bloques del mod.
-- Para Horizon Nightly 2026-11-22 (`f1bb66f`).
+- Para Horizon Nightly 2026-12-13 (`7ec3f5b`).
 
 **2.0.0**
 - Solo Refined Storage 2: fuera los ayudantes de isla.
@@ -92,7 +92,7 @@ SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 
 ### 📥 Install
 
-1. Run **Horizon Nightly 2026-11-22** (build `f1bb66f`).
+1. Run **Horizon Nightly 2026-12-13** (build `7ec3f5b`).
 2. Download `refined_storage_horizon-2.1.0.hmod` from [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
 3. Drop it in your Horizon mods folder and launch the game.
 
@@ -102,13 +102,13 @@ SDK fijado en `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
 cargo horizon-mod build --wasm
 ```
 
-SDK pinned to `f1bb66f353cf67f2aa4665293fc75c8d91186fc7`, API 0.2, Rust 1.99.1.
+SDK pinned to `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
 
 **2.1.0**
 - New name: **Refined Storage Horizon**, id `refined_storage_horizon` (was `ayudantes_isla`). Worlds from the previous version lose the mod's blocks.
-- Built for Horizon Nightly 2026-11-22 (`f1bb66f`).
+- Built for Horizon Nightly 2026-12-13 (`7ec3f5b`).
 
 **2.0.0**
 - Refined Storage 2 only: the island helpers are gone.
