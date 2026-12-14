@@ -43,6 +43,9 @@ pub const SLOTS: usize = 9;
 /// 1.19.0: the Crafter screen's status band, and its height.
 const CR_BAND: f32 = 14.0;
 const CR_H: f32 = 137.0 + CR_BAND;
+/// 2.1.5: the side buttons live in 0..22 of the screen so their clicks land inside it; the
+/// panel itself starts here.
+const CR_X: f32 = 24.0;
 /// Electricity per craft and every second being on.
 pub const COST_CRAFT: u32 = 20;
 pub const IDLE_COST: u32 = 2;
@@ -1646,11 +1649,11 @@ impl BlockEntityPart for Autocrafter {
 
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
         Some(Screen {
-            width: 176.0,
+            width: CR_X + 176.0,
             height: CR_H,
-            slots: (0..SLOTS).map(|i| Some([8.0 + i as f32 * 18.0, 20.0])).collect(),
+            slots: (0..SLOTS).map(|i| Some([CR_X + 8.0 + i as f32 * 18.0, 20.0])).collect(),
             inventory_y: 55.0 + CR_BAND,
-            inventory_x: 8.0,
+            inventory_x: CR_X + 8.0,
             own_labels: true,
             own_background: true,
             recipe_book: None,
@@ -1659,7 +1662,7 @@ impl BlockEntityPart for Autocrafter {
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+        let o = [event.origin[0] + CR_X, event.origin[1]];
         let data = event.data;
         let get = |i: usize| data.get(i).copied().unwrap_or(0);
         let typed = unpack_name(data.get(29..).unwrap_or(&[]));
@@ -1731,7 +1734,7 @@ impl BlockEntityPart for Autocrafter {
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        let at = event.at;
+        let at = [event.at[0] - CR_X, event.at[1]];
         if almacen::inside_rect(AC_EDIT, at) {
             let current = unpack_name(event.data.get(29..).unwrap_or(&[]));
             with(&EDITING, |e| *e = Some(current));
@@ -1776,7 +1779,7 @@ impl BlockEntityPart for Autocrafter {
         let start = event.lines.len();
         let data = event.data.to_vec();
         let g = |i: usize| data.get(i).copied().unwrap_or(0);
-        let at = event.at;
+        let at = [event.at[0] - CR_X, event.at[1]];
         if almacen::inside_rect(AC_LOCK, at) {
             event.lines.push(tr!("rsh.lock_mode").into());
             event.lines.push(format!("§7{}", lock_names()[g(24).clamp(0, 5) as usize]));

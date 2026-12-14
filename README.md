@@ -10,19 +10,19 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.0-3b82f6?style=for-the-badge" alt="version 2.1.0">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.6-3b82f6?style=for-the-badge" alt="version 2.1.6">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--13-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-13">
   <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
 </p>
 
 <p align="center">
-  <a href="#-español">🇪🇸 Español</a> · <a href="#-english">🇺🇸 English</a>
+  <a href="#-espa%C3%B1ol">🇪🇸 Espa&ntilde;ol</a> · <a href="#-english">🇺🇸 English</a>
 </p>
 
 ---
 
-## 🇪🇸 Español
+## 🇪🇸 Espa&ntilde;ol
 
 > Se acabaron los cofres por todas partes. Mete cada ítem y cada fluido en discos, conéctalo todo con cable y sácalo desde una sola rejilla. Busca, fabrica y automatiza sin moverte.
 
@@ -45,9 +45,11 @@
 
 ### 📥 Instalar
 
+Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo para tu SDK): compílalo tú con los pasos de abajo y coloca el `.hmod` resultante en tu carpeta de mods.
+
 1. Usa **Horizon Nightly 2026-12-13** (build `7ec3f5b`).
-2. Descarga `refined_storage_horizon-2.1.0.hmod` desde [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
-3. Ponlo en tu carpeta de mods de Horizon y abre el juego.
+2. Compila (ver *Compilar*) y pon el `.hmod` en tu carpeta de mods de Horizon.
+3. Abre el juego.
 
 ### 🛠️ Compilar
 
@@ -59,13 +61,53 @@ SDK fijado en `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
 
+**2.1.6**
+- Para **Horizon Nightly 2026-12-13** (`7ec3f5b`).
+- **Interfaz de discos**: los discos de fluidos van por la ruta de fluidos y el filtro encuentra cualquier entrada que pase (ítems y fluidos).
+- **Bloques de almacenamiento**: el ítem del bloque lleva su disco y cada bloque crea su disco una sola vez (ya no se duplican discos).
+- **Seguridad**: el permiso Abrir se comprueba en la pantalla de todos los bloques de red; Insertar/Extraer en el Monitor de almacenamiento y con cubos de fluido; Construir al romper un bloque de red.
+- **Monitor de almacenamiento**: clic derecho con el ítem que muestra mete el montón que llevas en la mano (permiso Insertar).
+- La pantalla de la **Unidad de disco** cuenta los discos de fluidos (capacidad, uso y tipos).
+- Las ranuras de mejora de **Importador, Exportador y demás puertos** y de la **Interfaz** solo aceptan mejoras (límites de RS 2: 4 de velocidad, 1 de cada otra).
+- Los cables con **etiqueta de color** conectan con el Monitor de almacenamiento y los bloques de almacenamiento creativos.
+- Fuera el *lore* fijo en español: los tooltips de discos de fluidos, disco creativo y llave se traducen.
+- El título de la pantalla de los bloques de almacenamiento usa el nombre traducido del bloque.
+- Pantallas: ningún texto se solapa ni se sale; los títulos se recortan al ancho de la GUI.
+- Los tooltips cortos muestran frases completas (Shift muestra todo).
+- El **Relé** vuelve a leer la redstone en cada comprobación, aunque no le llegue una actualización de vecino.
+- Textos: Rejilla, Emisor de red, Relé, mayúscula solo al inicio y On/Off en todas las pantallas; los mismos textos para todas las variantes de español.
+
+**2.1.5**
+- **Buscador de las Rejillas**: el texto ahora se escribe dentro de su caja (antes empezaba a la izquierda, fuera de ella). Vale para la Rejilla, la de fabricación, la de patrones y la portátil.
+- **Gestor de autofabricación**: la lista ya no se sale de su marco, el tooltip de cada patrón muestra un ingrediente por línea con su cantidad («7x Lingote de hierro») y los botones laterales (tipo de vista y modo de búsqueda) responden al clic.
+- **Autofabricador**: sus botones laterales (bloqueo, visible en el gestor, prioridad) también responden al clic. Al colocarlo contra una máquina o un inventario (un horno, un cofre, un barril…) mira hacia ella, por cualquier lado; en el suelo o contra un bloque normal mira hacia donde miras tú, en horizontal, en vez de hacia abajo.
+
+**2.1.4**
+- **Paneles 100% RS 2**: sin ranuras de mejora ni ranura de entrada visibles y sin el panel lateral. Para meter ítems haz clic con el ítem sobre la rejilla (izquierdo: todo el montón, derecho: uno) o shift + clic desde tu inventario. Las tolvas ya no meten nada en un Panel, como en RS 2.
+- La **Rejilla portátil** muestra su disco en una ranura propia y ya no se cuelga (en la 2.1.3 leía una ranura que no existía).
+- El **alcance del Transmisor inalámbrico ahora se comprueba de verdad** y en vivo: fuera de su alcance el Panel inalámbrico sigue abierto pero inactivo y vacío, y no deja meter ni sacar nada hasta que vuelvas a entrar. El Monitor de autofabricación inalámbrico no abre si ningún transmisor te alcanza.
+- **Mundos de la 2.1.2**: al primer tick, los Paneles pasan al nuevo orden de ranuras; lo que hubiera en la entrada y en las mejoras va a la red (si no cabe, cae junto al Panel). El Panel de crafteo conserva su matriz y sus patrones.
+- `Cargo.toml` vuelve a tener `[workspace]` y la versión correcta.
+
+**2.1.3**
+- **Transmisor inalámbrico** como en RS 2: su alcance es 16 bloques + 8 por cada **Mejora de alcance** (4 ranuras) y la **Mejora de Rango Creativo** lo hace ilimitado. Su pantalla muestra alcance y estado, y solo acepta mejoras de alcance, una por ranura.
+- El **Panel inalámbrico** y el **Monitor de autofabricación inalámbrico** abren la red igual que RS 2: si no hay un transmisor que te cubra, se abre un panel vacío/inactivo (no hay mensaje de rechazo).
+- El **Panel inalámbrico creativo** no da alcance por sí mismo: como en RS 2, el alcance ilimitado viene de la Mejora de Rango Creativa en el transmisor.
+- En RS 2 el alcance es del transmisor, no del panel.
+- **Mejora de toque de seda** y **Mejora de fortuna 1/2/3** se fabrican con un libro encantado, con la receta de RS 2.
+- Al alejarte del transmisor el panel sigue abierto (`canMenuStayOpen`), como en RS 2.
+
 **2.1.0**
 - Nuevo nombre: **Refined Storage Horizon**, id `refined_storage_horizon` (antes `ayudantes_isla`). Los mundos con la versión anterior pierden los bloques del mod.
-- Para Horizon Nightly 2026-12-13 (`7ec3f5b`).
+- Para Horizon Nightly 2026-11-22 (`f1bb66f`).
 
 **2.0.0**
 - Solo Refined Storage 2: fuera los ayudantes de isla.
 - El Controlador guarda 32 000 FE; la autofabricación prueba todos los patrones de un mismo ítem.
+
+### ⚠️ Diferencias conocidas con Refined Storage 2
+
+- El Monitor de autofabricación inalámbrico comprueba el alcance solo al abrirlo (el Panel inalámbrico lo comprueba en vivo).
 
 ---
 
@@ -92,9 +134,11 @@ SDK fijado en `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 ### 📥 Install
 
+This zip contains the **source code** (no `mod.wasm`, it has to be built for your SDK): build it yourself with the steps below and drop the resulting `.hmod` into your mods folder.
+
 1. Run **Horizon Nightly 2026-12-13** (build `7ec3f5b`).
-2. Download `refined_storage_horizon-2.1.0.hmod` from [Releases](https://github.com/redere1234/refined-storage-horizon/releases).
-3. Drop it in your Horizon mods folder and launch the game.
+2. Build (see *Build*) and drop the `.hmod` in your Horizon mods folder.
+3. Launch the game.
 
 ### 🛠️ Build
 
@@ -106,13 +150,53 @@ SDK pinned to `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
 
+**2.1.6**
+- Built for **Horizon Nightly 2026-12-13** (`7ec3f5b`).
+- **Disk Interface**: fluid discs take the fluid path and the filter finds any entry that passes (items and fluids).
+- **Storage Blocks**: the block item carries its disc and each block makes its disc only once (no more duplicated discs).
+- **Security**: the Open permission is checked on every network block screen; Insert/Extract on the Storage Monitor and with fluid buckets; Build when a player breaks a network block.
+- **Storage Monitor**: right-clicking it with the shown item inserts the held stack (Insert permission).
+- The **Disk Drive** screen counts fluid discs (capacity, usage and types).
+- Upgrade slots of the **Importer, Exporter and other ports** and the **Interface** take only upgrades (RS 2 limits: 4 speed, 1 of each other).
+- **Coloured cable tags** connect to the Storage Monitor and creative storage blocks.
+- Hard-coded Spanish item lore removed: fluid disc, creative disc and wrench tooltips are translated.
+- The storage block screen title uses the block's translated name.
+- Screens: no overlapping or overflowing texts; titles are trimmed to the GUI width.
+- Short tooltips show whole sentences (Shift shows everything).
+- The **Relay** re-reads redstone on every check, even without a neighbour update.
+- Spanish texts: Rejilla, Emisor de red, Relé, sentence case and On/Off everywhere; the same texts for every Spanish variant.
+
+**2.1.5**
+- **Grid search field**: the text is now drawn inside its box (it used to start to the left of it). Covers the Grid, Crafting Grid, Pattern Grid and Portable Grid.
+- **Autocrafter Manager**: the list no longer spills over its frame, each pattern's tooltip shows one ingredient per line with its count ("7x Iron Ingot"), and the side buttons (view type and search mode) respond to clicks.
+- **Autocrafter**: its side buttons (lock mode, visible in the manager, priority) respond to clicks too. Placed against a machine or inventory (a furnace, chest, barrel...) it faces it, on any side; on the floor or against a plain block it faces where you look, horizontally, instead of down.
+
+**2.1.4**
+- **Grids 100% RS 2**: no visible upgrade or input slots and no side panel. Insert by clicking the grid with an item (left: the whole stack, right: one) or shift-clicking from your inventory. Hoppers no longer feed a Grid, as in RS 2.
+- The **Portable Grid** shows its disk in its own slot and no longer crashes (2.1.3 read a slot that didn't exist).
+- The **Wireless Transmitter's range is now really checked**, live: out of range the Wireless Grid stays open but inactive and empty, and takes or gives nothing until you walk back. The Wireless Autocrafting Monitor won't open if no transmitter reaches you.
+- **2.1.2 worlds**: on their first tick, Grids move to the new slot order; whatever was in the input and upgrade slots goes to the network (if it doesn't fit, it drops by the Grid). The Crafting Grid keeps its matrix and patterns.
+- `Cargo.toml` has its `[workspace]` back and the right version.
+
+**2.1.3**
+- **Wireless Transmitter** as in RS 2: its range is 16 blocks + 8 per **Range Upgrade** (4 slots), and the **Creative Range Upgrade** makes it unlimited. Its screen shows range and status, and only takes range upgrades, one per slot.
+- The **Wireless Grid** and **Wireless Autocrafting Monitor** open the network as in RS 2: if no transmitter covers you, an empty/inactive grid opens (no rejection message).
+- The **Creative Wireless Grid** does not provide range by itself: as in RS 2, unlimited range comes from the Creative Range Upgrade in the transmitter.
+- In RS 2 the range belongs to the transmitter, not the grid.
+- **Silk Touch Upgrade** and **Fortune Upgrade 1/2/3** are crafted with an enchanted book, with RS 2's recipe.
+- Walking away from the transmitter keeps the grid open (`canMenuStayOpen`), as in RS 2.
+
 **2.1.0**
 - New name: **Refined Storage Horizon**, id `refined_storage_horizon` (was `ayudantes_isla`). Worlds from the previous version lose the mod's blocks.
-- Built for Horizon Nightly 2026-12-13 (`7ec3f5b`).
+- Built for Horizon Nightly 2026-11-22 (`f1bb66f`).
 
 **2.0.0**
 - Refined Storage 2 only: the island helpers are gone.
 - The Controller holds 32,000 FE; autocrafting tries every pattern for the same item.
+
+### ⚠️ Known differences from Refined Storage 2
+
+- The Wireless Autocrafting Monitor checks the range only when it opens (the Wireless Grid checks it live).
 
 ---
 

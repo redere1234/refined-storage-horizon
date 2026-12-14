@@ -22,6 +22,7 @@ mod extras;
 mod fluidos;
 mod logic;
 mod menu;
+mod recetas;
 mod red;
 mod rscfg;
 mod rsextra;
@@ -150,11 +151,22 @@ impl Hooks for Mod {
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let ty = r.block_entity_type(autocraft::CONTROLLER_ENTITY).blocks(&refs).build();
         let _ = r.block_entity_part(&ty, autocraft::Controller);
-        // 1.16.0: the storage network's own cable and the wireless transmitter.
-        for n in rsnet::colored_names_gray(rsnet::NET_CABLE).into_iter().chain(rsnet::colored_names(rsnet::TRANSMITTER)) {
+        // 1.16.0: the storage network's own cable.
+        for n in rsnet::colored_names_gray(rsnet::NET_CABLE) {
             let k = r.block_key(&format!("{MOD_ID}:{n}"));
             r.block_part(k, rsnet::NetPart);
         }
+        // 2.1.3: RS 2's Wireless Transmitter owns the wireless reach: four Range Upgrade
+        // slots (16 blocks + 8 per upgrade, unlimited with the creative one).
+        let names = rsnet::colored_names(rsnet::TRANSMITTER);
+        for n in &names {
+            let k = r.block_key(&format!("{MOD_ID}:{n}"));
+            r.block_container(&k, rs2::wireless_transmitter_container());
+        }
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let ty = r.block_entity_type("transmisor_red").blocks(&refs).build();
+        let _ = r.block_entity_part(&ty, rs2::WirelessTransmitter);
+        r.menu_part(rs2::WIRELESS_TRANSMITTER_MENU, rs2::WirelessTransmitterMenu);
         // 1.31.3: the Receptor de red has no screen (RS 2).
         for n in rsnet::colored_names(rs2::RECEIVER) {
             let k = r.block_key(&format!("{MOD_ID}:{n}"));
@@ -259,6 +271,8 @@ impl Hooks for Mod {
         r.item_part(wrench, rsextra::Wrench);
         let terminal = r.item_key(red::TERMINAL);
         r.item_part(terminal, red::Terminal);
+        // 2.1.3: RS 2's Silk Touch / Fortune recipes (an enchanted book in the pattern).
+        recetas::register(r);
         almacen::register_payloads(r);
         let _ = r.register_setting(energia::setting_spec());
     }

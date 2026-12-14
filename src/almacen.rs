@@ -119,38 +119,13 @@ pub fn block_names() -> Vec<String> {
 #[allow(dead_code)]
 pub const VERTICAL: i32 = 6;
 
-/// What a Grid can do. Since 2.0.0 only RS 2's Range Upgrades count (wireless reach); the
-/// old capacity / crafting / speed / efficiency upgrades of the helper era are gone: a Grid
-/// shows everything and crafts at full speed, as in RS 2.
+/// What a Grid can do. RS 2 has no upgrades on the grid: it shows everything and crafts at
+/// full speed. Kept as a unit struct for signature compatibility; its menu data slots are
+/// unused (RS 2 panels do not store range upgrades).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PanelUps {
-    /// 1.29.0: Mejoras de alcance (RS 2), 255 with the creative one.
-    pub range: u8,
-}
+pub struct PanelUps;
 
 impl PanelUps {
-    /// The most of each that counts.
-    pub fn cap(id: &str) -> Option<u8> {
-        Some(match id {
-            crate::rs2::RANGE_UPGRADE => 4,
-            crate::rs2::CREATIVE_RANGE_UPGRADE => 1,
-            _ => return None,
-        })
-    }
-
-    pub fn from_items<'a>(items: impl IntoIterator<Item = (&'a str, u32)>) -> Self {
-        let mut u = PanelUps::default();
-        for (id, n) in items {
-            let Some(cap) = Self::cap(id) else { continue };
-            if id == crate::rs2::CREATIVE_RANGE_UPGRADE {
-                u.range = 255;
-            } else if u.range != 255 {
-                u.range = (u.range as u32 + n).min(cap as u32) as u8;
-            }
-        }
-        u
-    }
-
     /// Item types listed: everything the network holds (RS 2 has no limit).
     pub fn max_types(self) -> usize {
         100_000
@@ -196,13 +171,13 @@ impl PanelUps {
         false
     }
 
-    /// Two menu data slots.
+    /// Two unused menu data slots.
     pub fn pack(self) -> [i32; 2] {
-        [self.range as i32, 0]
+        [0, 0]
     }
 
-    pub fn unpack(a: i32, _b: i32) -> Self {
-        PanelUps { range: (a & 0xFF) as u8 }
+    pub fn unpack(_a: i32, _b: i32) -> Self {
+        PanelUps
     }
 }
 
@@ -214,40 +189,37 @@ pub const COST_AUTO: u32 = 6;
 #[allow(dead_code)]
 pub const MAX_SOURCES: usize = 256;
 
+/// 2.1.4: the panels' input slot is hidden, as RS 2's grids have none on screen: a click with
+/// an item on the grid, or a shift-click from the inventory (the menu sends it to the first
+/// slot with room), drops it here and the next tick stores it in the network. No hopper
+/// reaches it (RS 2's grids take nothing from hoppers).
 pub const SLOT_INPUT: usize = 0;
-/// The storage panel: input and four upgrade slots.
-pub const SLOTS: usize = 5;
-pub const UP_STORAGE: [usize; 4] = [1, 2, 3, 4];
-/// The crafting panel's 3 × 3 matrix: slots 3 to 11 (kept from 1.13.0).
-pub const MATRIX: std::ops::Range<usize> = 3..12;
-/// The crafting panel's upgrade slots (1 and 2 as in 1.13.0, two new ones after the matrix),
-/// the blank pattern and the encoded pattern.
-pub const UP_CRAFT: [usize; 4] = [1, 2, 12, 13];
-pub const SLOT_BLANK: usize = 14;
-pub const SLOT_ENCODED: usize = 15;
-pub const CRAFT_SLOTS: usize = 16;
+/// The storage panel: the hidden input and, on the Rejilla portátil only, its disc (RS 2's
+/// grids have no upgrade slots). On the other panels slot 1 is hidden and stored like slot 0.
+pub const SLOTS: usize = 2;
+/// The crafting panel's 3 × 3 matrix: slots 1 to 9 (slot 0 is the hidden input).
+pub const MATRIX: std::ops::Range<usize> = 1..10;
+pub const SLOT_BLANK: usize = 10;
+pub const SLOT_ENCODED: usize = 11;
+pub const CRAFT_SLOTS: usize = 12;
 
-pub fn upgrade_slots(crafting: bool) -> [usize; 4] {
-    if crafting { UP_CRAFT } else { UP_STORAGE }
-}
-
-/// Slot 0 takes from hoppers on any face; the upgrade slots only by hand.
+/// No face reaches the panel (RS 2: no hoppers into a grid).
 pub fn container() -> ModContainer {
     ModContainer {
         slots: SLOTS,
-        faces: std::array::from_fn(|_| vec![SLOT_INPUT]),
-        inputs: vec![SLOT_INPUT],
+        faces: std::array::from_fn(|_| Vec::new()),
+        inputs: vec![],
         outputs: vec![],
         menu: Some(MENU.into()),
     }
 }
 
-/// The crafting panel: the same, plus the matrix and the patterns (only by hand).
+/// The crafting panel: the hidden input, the matrix and the patterns (only by hand).
 pub fn container_craft() -> ModContainer {
     ModContainer {
         slots: CRAFT_SLOTS,
-        faces: std::array::from_fn(|_| vec![SLOT_INPUT]),
-        inputs: vec![SLOT_INPUT],
+        faces: std::array::from_fn(|_| Vec::new()),
+        inputs: vec![],
         outputs: vec![],
         menu: Some(MENU_CRAFT.into()),
     }
@@ -261,13 +233,9 @@ pub const D_IDLE: usize = 1;
 pub const D_UPS_A: usize = 2;
 pub const D_RADIUS: usize = 3;
 pub const D_SOURCES: usize = 4;
-pub const D_TYPES: usize = 5;
 /// bit 0 import, 1 export, 2 filter is a blacklist, 3 has power, 4 list truncated.
 pub const D_FLAGS: usize = 6;
-pub const D_ITEMS_K: usize = 8;
 pub const D_UPS_B: usize = 9;
-/// Patterns of the autocrafters in range.
-pub const D_PATTERNS: usize = 11;
 pub const DATA_SLOTS: usize = 12;
 
 pub const F_IMPORT: i32 = 1;
@@ -727,21 +695,24 @@ struct Action {
 }
 
 /// 1.13.0: what the other network blocks (importer, exporter, wireless terminal) know of a
-/// panel: whether it has the wireless upgrade, its sources, the game time it said so.
+/// panel: its sources and the game time it said so. 2.1.3: the wireless reach belongs to the
+/// Wireless Transmitter, so `range` is only the base reach kept for saved worlds.
 #[derive(Clone)]
 #[allow(dead_code)]
 pub(crate) struct PanelInfo {
     pub(crate) wireless: bool,
-    /// 1.29.0: how far the wireless terminal reaches it.
+    /// 1.29.0: how far the wireless terminal reached it (inert since 2.1.3).
     pub(crate) range: f64,
     pub(crate) sources: Vec<Source>,
     pub(crate) time: i64,
 }
 
 pub(crate) static PANELS: Mutex<Option<HashMap<Key, PanelInfo>>> = Mutex::new(None);
-/// Players who opened a panel with the wireless terminal: (panel, range in blocks).
-/// 1.16.0: (panel, transmitter the range is measured from, range).
-pub(crate) static WIRELESS: Mutex<Option<HashMap<u128, ([i32; 3], [i32; 3], f64)>>> = Mutex::new(None);
+/// Players who opened a panel with the wireless terminal, and which panel it was.
+/// 2.1.3: RS 2 freezes the position when a wireless grid opens and keeps the menu open
+/// afterwards (`WirelessGrid.canMenuStayOpen` returns `true`); the transmitter's range is
+/// checked when the grid opens. The panel is all we need to recognise our own menu.
+pub(crate) static WIRELESS: Mutex<Option<HashMap<u128, [i32; 3]>>> = Mutex::new(None);
 /// Menus to open (again) at the end of the server tick: (player, panel).
 pub(crate) static REOPEN: Mutex<Option<Vec<(u128, Key)>>> = Mutex::new(None);
 
@@ -757,12 +728,6 @@ pub(crate) fn panel_at(dim: &str, pos: [i32; 3], now: i64) -> Option<(Key, Panel
             .find(|(k, i)| k.1 == pos && same_dim(&k.0, dim) && (now - i.time).abs() <= 100)
             .map(|(k, i)| (k.clone(), i.clone()))
     })
-}
-
-/// 1.16.0: range of the wireless terminal around a Transmisor inalámbrico of the network:
-/// 64 blocks, +32 when the opened panel has the wireless upgrade.
-pub fn wireless_range(upgraded: bool) -> f64 {
-    crate::rsnet::TRANSMITTER_RANGE + if upgraded { 32.0 } else { 0.0 }
 }
 
 /// Opens the panel's menu for a player at the end of this server tick.
@@ -788,8 +753,9 @@ pub fn server_tick(host: &mut dyn ServerHost) {
     }
 }
 
-/// The menu part of both panel menus: keeps a menu opened with the wireless terminal open
-/// while the player stays in range.
+/// The menu part of both panel menus: keeps a menu opened with a transmitter open, as RS 2
+/// does (`WirelessGrid.canMenuStayOpen`); the range was checked when it opened, so walking
+/// away does not close it.
 pub struct PanelMenu;
 
 #[mod_api::horizon_part]
@@ -798,14 +764,29 @@ impl MenuPart for PanelMenu {
         if event.valid {
             return;
         }
-        let Some((pos, center, range)) = with(&WIRELESS, |m| m.get(&event.player).copied()) else { return };
-        if pos != event.pos {
+        let Some(pos) = with(&WIRELESS, |m| m.get(&event.player).copied()) else { return };
+        if pos == event.pos {
+            event.valid = true;
+        }
+    }
+
+    /// 2.1.4: the storage panel's slot 1 is the Rejilla portátil's disc slot (one disc); a
+    /// wireless grid out of reach takes nothing into its hidden input (RS 2: inactive).
+    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if !matches!(event.container, MenuContainer::Main) {
             return;
         }
-        let c = [center[0] as f64 + 0.5, center[1] as f64 + 0.5, center[2] as f64 + 0.5];
-        let d2 = (0..3).map(|i| (event.eye[i] - c[i]).powi(2)).sum::<f64>();
-        if d2 <= range * range {
-            event.valid = true;
+        if event.menu == MENU && event.slot == crate::rs2::PORTABLE_DISK {
+            if !is_storage_disk_id(&event.stack.item().id(host)) {
+                event.may_place = false;
+            }
+            event.max_stack = 1;
+        }
+        if (event.menu == MENU || event.menu == MENU_CRAFT)
+            && event.slot == SLOT_INPUT
+            && event.context.player.is_some_and(out_of_reach)
+        {
+            event.may_place = false;
         }
     }
 }
@@ -954,11 +935,25 @@ fn serve_request(req: PanelRequest, cx: &mut dyn IPayloadContext) -> Result<(), 
                 m.insert(key.clone(), ask);
             });
         }
-        let Some(listing) = with(&LISTINGS, |l| l.get(&key).cloned()) else { return Ok(()) };
+        let Some(mut listing) = with(&LISTINGS, |l| l.get(&key).cloned()) else { return Ok(()) };
+        // 2.1.4: RS 2 checks a wireless grid's reach live: out of it, the grid shows inactive
+        // and empty until the player walks back into a transmitter's range.
+        let reach = in_reach(host, player.uuid(), &key, time);
+        with(&OUT_OF_REACH, |s| {
+            if reach {
+                s.remove(&player.uuid());
+            } else {
+                s.insert(player.uuid());
+            }
+        });
+        if !reach {
+            listing.items.clear();
+            listing.power = false;
+        }
         let prev = with(&PREVIEWS, |m| m.remove(&player.uuid())).unwrap_or_default();
         // 1.46.0: the network's fluids too (only for the Panels).
         let fluids: Vec<(String, u64)> = match (player.container_menu(&*host).and_then(|m| m.kind(&*host)).flatten(), host.level(&key.0)) {
-            (Some(k), Some(level)) if k == MENU || k == MENU_CRAFT => {
+            (Some(k), Some(level)) if reach && (k == MENU || k == MENU_CRAFT) => {
                 let net = crate::rsnet::network(&*host, level, &key.0, key.1, time);
                 if net.shape.members.is_empty() {
                     Vec::new()
@@ -1630,14 +1625,10 @@ fn spend_op(key: &Key, time: i64, ops: u32) -> bool {
     })
 }
 
-/// The upgrades in a panel's upgrade slots.
-pub(crate) fn panel_ups(host: &dyn Host, items: &[Option<ItemStack>], crafting: bool) -> PanelUps {
-    let found: Vec<(String, u32)> = upgrade_slots(crafting)
-        .iter()
-        .filter_map(|&s| items.get(s).and_then(Option::as_ref))
-        .map(|st| (st.item().id(host), st.count()))
-        .collect();
-    PanelUps::from_items(found.iter().map(|(id, n)| (id.as_str(), *n)))
+/// The upgrades in a panel's upgrade slots. RS 2 panels have no range upgrades; kept for
+/// signature compatibility only.
+pub(crate) fn panel_ups(_host: &dyn Host, _items: &[Option<ItemStack>], _crafting: bool) -> PanelUps {
+    PanelUps
 }
 
 /// The importer's / exporter's own buffer (they keep theirs).
@@ -2330,6 +2321,9 @@ impl BlockPart for Panel {
         with(&WIRELESS, |m| {
             m.remove(&click.player);
         });
+        with(&OUT_OF_REACH, |s| {
+            s.remove(&click.player);
+        });
         None
     }
 
@@ -2372,8 +2366,10 @@ impl BlockEntityPart for Panel {
         if event.entity.items.len() < slots {
             event.entity.items.resize(slots, None);
         }
-        // A disc left in slot 0 by 1.28/1.29 (one-slot screen) moves to the disc slot.
+        // A disc in the hidden input (a shift-click, or 1.28/1.29's one-slot screen) moves to the
+        // disc slot when that is empty, as RS 2's Portable Grid takes it.
         if portable
+            && event.entity.items.len() == SLOTS
             && event.entity.items[crate::rs2::PORTABLE_DISK].is_none()
             && event.entity.items[SLOT_INPUT].as_ref().is_some_and(|d| is_storage_disk_id(&d.item().id(&*host)))
         {
@@ -2429,11 +2425,26 @@ impl BlockEntityPart for Panel {
         let r = net.shape.devices().min(32767) as i32;
         // 1.13.0: tell the importers, exporters and terminals about this panel.
         if !portable && (rescan || (time + phase).rem_euclid(20) == 0 || with(&PANELS, |m| !m.contains_key(&key))) {
-            let range = if ups.range == 255 { f64::MAX } else { wireless_range(false) + 16.0 * ups.range as f64 };
-            let info = PanelInfo { wireless: false, range, sources: sources.clone(), time };
+            let info = PanelInfo { wireless: false, range: 0.0, sources: sources.clone(), time };
             with(&PANELS, |m| {
                 m.insert(key.clone(), info);
             });
+        }
+
+        // 2.1.4: a panel saved by 2.1.2 (four upgrade slots) moves to RS 2's layout: what sat in
+        // the old input and upgrade slots goes to the network (else it drops on the panel).
+        let migrated = event.entity.items.len() > slots;
+        if migrated {
+            let old = std::mem::take(&mut event.entity.items);
+            let (kept, extra) = migrate_slots(old, crafting, portable);
+            event.entity.items = kept;
+            event.entity.items.resize(slots, None);
+            for st in extra.into_iter().filter(|s| s.count() > 0) {
+                if let Some(rest) = insert(host, level, &sources, st) {
+                    let _ = level.pop_resource(host, pos, rest);
+                }
+            }
+            changed = true;
         }
 
         // Queued clicks.
@@ -2506,10 +2517,16 @@ impl BlockEntityPart for Panel {
             });
         }
 
-        // Slot 0 into storage.
-        if power
-            && let Some(stack) = event.entity.items[SLOT_INPUT].take()
-        {
+        // The hidden input into storage (slot 1 too on the panels that have no disc there).
+        let hidden: &[usize] = if portable || crafting { &[SLOT_INPUT] } else { &[SLOT_INPUT, 1] };
+        for &slot in hidden {
+            let Some(stack) = event.entity.items.get_mut(slot).and_then(Option::take) else { continue };
+            if !power {
+                // 2.1.4: nothing to store it in: back to whoever has the panel open, else on the panel.
+                give_back(host, level, &key, pos, stack);
+                changed = true;
+                continue;
+            }
             let before = stack.count();
             let left = insert(host, level, &sources, stack);
             if left.as_ref().map_or(0, ItemStack::count) != before {
@@ -2518,7 +2535,11 @@ impl BlockEntityPart for Panel {
                 }
                 changed = true;
             }
-            event.entity.items[SLOT_INPUT] = left;
+            // What the network can't take goes back too: a hidden slot never keeps anything.
+            if let Some(left) = left {
+                give_back(host, level, &key, pos, left);
+                changed = true;
+            }
         }
 
         // Interface mode, every half second.
@@ -2642,7 +2663,9 @@ impl BlockEntityPart for Panel {
             }
         }
         // 1.30.0: the disc slot as the storage writes left it (they write the live block entity).
+        // (Not on the tick that moved a 2.1.2 panel's slots: the live entity still has the old ones.)
         if portable
+            && !migrated
             && let Some(e) = host.block_entity(level, pos)
         {
             event.entity.items[crate::rs2::PORTABLE_DISK] = be_slot(&*host, e, crate::rs2::PORTABLE_DISK);
@@ -2694,6 +2717,11 @@ impl BlockEntityPart for Panel {
         let block = block_id(&*host, level, pos).unwrap_or_default();
         let crafting = is_crafting(&block);
         let who = event.context.player;
+        // 2.1.4: a wireless grid out of every transmitter's reach is inactive (RS 2): no click
+        // reaches the network; the item on the cursor stays there.
+        if out_of_reach(who) {
+            return;
+        }
         let qkey = key.clone();
         let queue = move |op: Op| {
             with(&PENDING, |p| {
@@ -2921,6 +2949,68 @@ impl BlockEntityPart for Panel {
     }
 }
 
+/// 2.1.4: a saved panel's items in RS 2's layout, and what no longer has a slot. 2.1.2 kept
+/// the input in slot 0 and four upgrades in slots 1..=4 (the Rejilla portátil its disc in 4);
+/// its crafting panel had upgrades in 1, 2, 12 and 13, the matrix in 3..12 and the patterns in
+/// 14 and 15.
+fn migrate_slots(old: Vec<Option<ItemStack>>, crafting: bool, portable: bool) -> (Vec<Option<ItemStack>>, Vec<ItemStack>) {
+    let mut old = old;
+    let mut take = |i: usize| old.get_mut(i).and_then(Option::take);
+    let mut kept: Vec<Option<ItemStack>> = Vec::new();
+    if crafting {
+        kept.resize(CRAFT_SLOTS, None);
+        kept[SLOT_INPUT] = take(0);
+        for (k, i) in (3..12).enumerate() {
+            kept[MATRIX.start + k] = take(i);
+        }
+        kept[SLOT_BLANK] = take(14);
+        kept[SLOT_ENCODED] = take(15);
+    } else {
+        kept.resize(SLOTS, None);
+        kept[SLOT_INPUT] = take(0);
+        if portable {
+            kept[crate::rs2::PORTABLE_DISK] = take(4);
+        }
+    }
+    let extra = old.into_iter().flatten().collect();
+    (kept, extra)
+}
+
+/// 2.1.4: a stack the panel can't keep (its slots are hidden): to a player who has the panel
+/// open, else dropped on the panel.
+fn give_back(host: &mut dyn ServerHost, level: LevelRef, key: &Key, pos: [i32; 3], stack: ItemStack) {
+    let viewer = with(&OPEN, |m| m.iter().find(|(_, k)| *k == key).map(|(p, _)| *p));
+    if let Some(player) = viewer.and_then(|p| host.player(p))
+        && player.give_stack(host, stack.clone()).is_ok()
+    {
+        return;
+    }
+    let _ = level.pop_resource(host, pos, stack);
+}
+
+/// 2.1.4: players whose wireless grid is out of every Transmisor inalámbrico's reach right now
+/// (RS 2 checks the reach live: the grid stays open, inactive and empty, until they walk back).
+pub(crate) static OUT_OF_REACH: Mutex<Option<std::collections::HashSet<u128>>> = Mutex::new(None);
+
+/// 2.1.4: whether `player` reaches the panel `key`: always when opened by hand, and with a
+/// wireless grid while any Transmisor inalámbrico of its network covers them (16 blocks, +8 for
+/// each Mejora de alcance in that transmitter, unlimited with the creative one).
+pub(crate) fn in_reach(host: &mut dyn ServerHost, player: u128, key: &Key, time: i64) -> bool {
+    let Some(panel) = with(&WIRELESS, |m| m.get(&player).copied()) else { return true };
+    if panel != key.1 {
+        return true;
+    }
+    let Some(level) = host.level(&key.0) else { return false };
+    let Some(p) = host.player(player) else { return false };
+    let me = p.entity().position(&*host).unwrap_or([0.0; 3]);
+    let net = crate::rsnet::network(&*host, level, &key.0, key.1, time);
+    crate::rs2::nearest_transmitter_covering(&*host, level, &net, me).is_some()
+}
+
+pub(crate) fn out_of_reach(player: u128) -> bool {
+    with(&OUT_OF_REACH, |s| s.contains(&player))
+}
+
 /// The autocrafting line shown under the grid, per panel.
 static STATUS: Mutex<Option<HashMap<Key, String>>> = Mutex::new(None);
 
@@ -3110,19 +3200,17 @@ pub fn screen_for(block: &str) -> Screen {
     let kind = kind_of_block(block);
     let size = with_client(|s| s.size);
     let l = layout(kind, size);
-    // In container slot order.
-    let mut slots = vec![Some(l.input), Some(l.ups[0]), Some(l.ups[1])];
+    // In container slot order. 2.1.4: slot 0 (the input) is hidden, as RS 2's grids have no
+    // input slot; the Rejilla portátil shows its disc in the side panel.
+    let mut slots = vec![None];
     match kind {
         Kind::Storage => {
-            slots.push(Some(l.ups[2]));
-            slots.push(Some(l.ups[3]));
+            slots.push(crate::rs2::is_portable(block).then_some(l.input));
         }
         Kind::Crafting => {
             for i in 0..9 {
                 slots.push(Some([l.matrix[0] + (i % 3) as f32 * CELL, l.matrix[1] + (i / 3) as f32 * CELL]));
             }
-            slots.push(Some(l.ups[2]));
-            slots.push(Some(l.ups[3]));
             if plain_craft() {
                 slots.push(None);
                 slots.push(None);
@@ -3229,7 +3317,7 @@ pub struct Layout {
 pub fn layout(kind: Kind, size: u8) -> Layout {
     // 1.19.0: Refined Storage's own Grid / Pattern Grid geometry (textures/gui/rs/*.png, MIT):
     // a 19 px top, 18 px rows, the item cells at (8, 20), the scrollbar at (174, 20), the search
-    // field at (80, 6), and RS's bottom part with the 3×3 matrix, the output, the pattern slots
+    // field at (93, 5) as the texture draws it (2.1.5: was 80, the text sat left of the box), and RS's bottom part with the 3×3 matrix, the output, the pattern slots
     // and the player inventory. The four upgrades sit in RS's side panel (197, 0) and the input
     // slot in a one-slot panel under it.
     let rows = rows_for(kind, size);
@@ -3240,7 +3328,7 @@ pub fn layout(kind: Kind, size: u8) -> Layout {
         h: 0.0,
         grid: [MX + 8.0, RS_TOP + 1.0],
         scroll: [MX + 174.0, RS_TOP + 1.0, 12.0, rows as f32 * CELL - 2.0],
-        search: [MX + 80.0, 6.0, 88.0, 10.0],
+        search: [MX + 93.0, 5.0, 76.0, 12.0],
         input: [MX + 204.0, 92.0],
         ups: [[MX + 204.0, 6.0], [MX + 204.0, 24.0], [MX + 204.0, 42.0], [MX + 204.0, 60.0]],
         filter: [0.0; 2],
@@ -3957,17 +4045,19 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
                     draw.sprite(RS_PATTERN_CRAFTING, [0.0, 0.0, 130.0, 54.0], [o[0] + MX + 12.0, o[1] + by + 12.0, 130.0, 54.0], None);
                 }
             }
-            // RS's side panel with the four upgrade slots (RS 2's filter screen has it), and a
-            // one-slot panel for the input.
-            draw.sprite(RS_SIDE_TEX, [180.0, 0.0, 30.0, 82.0], [o[0] + MX + 197.0, o[1], 30.0, 82.0], None);
-            draw.sprite(RS_SIDE_TEX, [180.0, 0.0, 30.0, 5.0], [o[0] + MX + 197.0, o[1] + 86.0, 30.0, 5.0], None);
-            draw.sprite(RS_SIDE_TEX, [180.0, 5.0, 30.0, 18.0], [o[0] + MX + 197.0, o[1] + 91.0, 30.0, 18.0], None);
-            draw.sprite(RS_SIDE_TEX, [180.0, 77.0, 30.0, 5.0], [o[0] + MX + 197.0, o[1] + 109.0, 30.0, 5.0], None);
+            // 2.1.4: RS 2's grids have no side panel; the Rejilla portátil's one-slot panel
+            // holds its disc.
+            if crate::rs2::is_portable(block) {
+                draw.sprite(RS_SIDE_TEX, [180.0, 0.0, 30.0, 5.0], [o[0] + MX + 197.0, o[1] + 86.0, 30.0, 5.0], None);
+                draw.sprite(RS_SIDE_TEX, [180.0, 5.0, 30.0, 18.0], [o[0] + MX + 197.0, o[1] + 91.0, 30.0, 18.0], None);
+                draw.sprite(RS_SIDE_TEX, [180.0, 77.0, 30.0, 5.0], [o[0] + MX + 197.0, o[1] + 109.0, 30.0, 5.0], None);
+            }
         } else {
             // Without the textures (a resource pack removed them): the old flat look.
             panel_bg(draw, o[0] + MX, o[1], MW, l.h);
-            panel_bg(draw, o[0] + MX + 197.0, o[1], 30.0, 82.0);
-            panel_bg(draw, o[0] + MX + 197.0, o[1] + 86.0, 30.0, 28.0);
+            if crate::rs2::is_portable(block) {
+                panel_bg(draw, o[0] + MX + 197.0, o[1] + 86.0, 30.0, 28.0);
+            }
             let gr = grid_rect(&l);
             for r in 0..l.rows {
                 for c in 0..COLS {
@@ -3976,8 +4066,8 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
             inset(draw, [o[0] + l.scroll[0], o[1] + l.scroll[1], l.scroll[2], l.scroll[3]], 0xFF8B_8B8B);
             draw.fill([o[0] + l.search[0], o[1] + l.search[1], l.search[2], l.search[3]], 0xFF8B_8B8B);
-            for p in l.ups.iter().chain(std::iter::once(&l.input)) {
-                slot_frame(draw, o[0] + p[0], o[1] + p[1]);
+            if crate::rs2::is_portable(block) {
+                slot_frame(draw, o[0] + l.input[0], o[1] + l.input[1]);
             }
             for r in 0..3 {
                 for c in 0..9 {
@@ -4028,7 +4118,7 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
             if s.focused && (s.tick / 6) % 2 == 0 { format!("{t}_") } else { t }
         };
-        draw.text(&shown, at(sr[0] + 2.0, sr[1] + 1.0), if placeholder { 0xFFC0_C0C0 } else { 0xFFFF_FFFF }, true);
+        draw.text(&shown, at(sr[0] + 2.0, sr[1] + 2.0), if placeholder { 0xFFC0_C0C0 } else { 0xFFFF_FFFF }, true);
 
         // The items.
         let gr = grid_rect(&l);
@@ -4347,13 +4437,6 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
         if inside(l.status, at) && !s.status.is_empty() {
             return vec![tr!("rsh.autocrafting").into(), format!("§7{}", s.status)];
         }
-        if l.ups.iter().any(|p| inside(slot_rect(*p), at)) {
-            return vec![
-                tr!("rsh.range_upgrades_4_slots").into(),
-                if ups.range == 255 { tr!("rsh.wireless_grid_unlimited_range").into() } else { tr!("rsh.wireless_grid_blocks", 16 * ups.range as u32) },
-                tr!("rsh.disk_drives_types_k_items_patterns", get(data, D_SOURCES), get(data, D_TYPES), get(data, D_ITEMS_K), get(data, D_PATTERNS)),
-            ];
-        }
         let plain = plain_craft();
         let proc = !plain && get(data, D_FLAGS) & F_PROC != 0;
         if kind == Kind::Crafting && !plain && inside(l.mode, at) {
@@ -4401,8 +4484,9 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
                 return v;
             }
         }
-        if inside(slot_rect(l.input), at) {
-            return vec![tr!("rsh.input").into(), tr!("rsh.whatever_you_put_here_goes_into_storage").into()];
+        // 2.1.4: only the Rejilla portátil has a slot there (its disc).
+        if crate::rs2::is_portable(block) && inside(slot_rect(l.input), at) {
+            return vec![tr!("rsh.portable_grid").into(), tr!("rsh.portable_disk_slot").into()];
         }
         if inside(l.search, at) {
             return vec![tr!("rsh.search_by_name_mod_by_mod").into(), tr!("rsh.right_click_clear").into()];
@@ -4765,8 +4849,8 @@ pub fn tooltip(id: &str) -> Vec<String> {
     let mut v = vec![
         tr!("rsh.shows_and_manages_the_disks_of_its_netwo").into(),
         tr!("rsh.joined_by_cable_to_a_controller").into(),
-        tr!("rsh.range_upgrades_in_its_4_slots").into(),
-        tr!("rsh.16_blocks_for_the_wireless_grid").into(),
+        tr!("rsh.range_upgrades_are_in_the_wireless").into(),
+        tr!("rsh.within_blocks_of_a_wireless_transmitter", crate::rsnet::TRANSMITTER_RANGE as i64).into(),
         tr!("rsh.energy_from_the_controller").into(),
     ];
     if t > 1 {
@@ -4855,15 +4939,13 @@ mod tests {
         assert!(is_network_block(DRIVE_BLOCK) && is_network_block(crate::autocraft::CONTROLLER));
         let none = PanelUps::default();
         assert_eq!(none.max_types(), 100_000, "RS 2 lists everything");
-        let up = PanelUps::from_items([(crate::rs2::RANGE_UPGRADE, 6), ("refined_storage_horizon:mejora_capacidad", 4)]);
-        assert_eq!(up.range, 4, "capped at 4; the old upgrades count for nothing");
-        let creative = PanelUps::from_items([(crate::rs2::RANGE_UPGRADE, 1), (crate::rs2::CREATIVE_RANGE_UPGRADE, 1)]);
-        assert_eq!(creative.range, 255);
-        let [a, b] = up.pack();
-        assert_eq!(PanelUps::unpack(a, b), up);
-        assert_eq!(upgrade_slots(false), [1, 2, 3, 4]);
-        assert!(upgrade_slots(true).iter().all(|s| !MATRIX.contains(s) && *s < SLOT_BLANK));
-        assert_eq!((SLOT_BLANK, SLOT_ENCODED, CRAFT_SLOTS), (14, 15, 16));
+        // RS 2 panels have no upgrade slots: a hidden input, the portable grid's disc, the
+        // crafting matrix and the patterns.
+        assert_eq!(SLOTS, 2);
+        assert_eq!(crate::rs2::PORTABLE_DISK, 1);
+        assert_eq!(MATRIX, 1..10);
+        assert_eq!((SLOT_BLANK, SLOT_ENCODED, CRAFT_SLOTS), (10, 11, 12));
+        assert!(container().inputs.is_empty() && container_craft().inputs.is_empty(), "no hoppers into a grid");
     }
 
     #[test]

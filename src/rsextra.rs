@@ -748,7 +748,15 @@ impl BlockEntityPart for RelayEntity {
         }
         let cfg = read_relay(&event.entity.nbt);
         publish_relay(&dim, pos, cfg);
-        let powered = level.block_property(&*host, pos, "powered").is_some_and(|v| v == "true");
+        let mut powered = level.block_property(&*host, pos, "powered").is_some_and(|v| v == "true");
+        // 2.1.6: also read redstone here, so a signal that changed while no neighbour update
+        // reached the relay (chunk load, signal set before placement) still switches it.
+        let signal = level.has_neighbor_signal(&*host, pos);
+        if signal != powered {
+            host.set_block_property(pos, "powered", if signal { "true" } else { "false" });
+            powered = signal;
+            crate::energia::bump();
+        }
         let data = vec![cfg.0, cfg.1, relay_active(cfg.0, powered) as i32];
         if event.entity.data != data {
             event.entity.data = data;

@@ -30,8 +30,9 @@ pub const TRANSMITTER: &str = "refined_storage_horizon:transmisor_red";
 pub const MAX_NET: usize = 2048;
 /// How long a cached network is trusted without a block change (pistons, other mods).
 pub const NET_TTL: i64 = 100;
-/// Range of the wireless terminal around each Transmisor inalámbrico.
-pub const TRANSMITTER_RANGE: f64 = 64.0;
+/// Base range of the wireless grid around each Transmisor inalámbrico (RS 2: 16 blocks, plus
+/// 8 for each Range Upgrade in the transmitter itself).
+pub const TRANSMITTER_RANGE: f64 = 16.0;
 /// Extra electricity a controller takes every second for each block on its network.
 pub const COST_PER_DEVICE: u32 = 1;
 
@@ -539,6 +540,7 @@ pub fn show_active(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], on
 }
 
 /// The nearest transmitter of the network to `at`, with its distance.
+#[allow(dead_code)]
 pub fn nearest_transmitter(net: &Net, at: [f64; 3]) -> Option<([i32; 3], f64)> {
     net.shape
         .transmitters
@@ -584,9 +586,44 @@ pub fn orient(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Opti
     let s = level.state_string(event.state)?;
     let start = s.find("facing=")? + "facing=".len();
     let end = s[start..].find([',', ']']).map(|e| start + e)?;
-    let want = looking_direction(event.context.yaw, event.context.pitch);
+    let want = if crafter { crafter_facing(level, event.context) } else { looking_direction(event.context.yaw, event.context.pitch) };
     let new = format!("{}{}{}", &s[..start], want, &s[end..]);
     level.block_state_id(&new)
+}
+
+/// 2.1.5: the Autocrafter faces the machine it is placed against (a furnace, a chest, a
+/// barrel, another mod's block with an inventory...), on any side, so on top of a furnace it
+/// looks down at it. Placed against anything else (the floor, a wall) it faces where the player
+/// looks, level with the ground, instead of always looking down.
+fn crafter_facing(level: &dyn LevelHost, ctx: &mod_api::PlacementContext) -> &'static str {
+    let toward = match ctx.face {
+        Direction::Up => "down",
+        Direction::Down => "up",
+        Direction::North => "south",
+        Direction::South => "north",
+        Direction::West => "east",
+        _ => "west",
+    };
+    let hit = [ctx.hit_pos.x, ctx.hit_pos.y, ctx.hit_pos.z];
+    let machine = level.block_state(hit).and_then(|st| level.state_block(st)).is_some_and(is_machine_block);
+    if machine {
+        return toward;
+    }
+    looking_direction(ctx.yaw, 0.0)
+}
+
+/// 2.1.5: blocks an Autocrafter would serve: vanilla blocks with an inventory, and any other
+/// mod's block (Refined Storage's own blocks and plain building blocks excluded).
+fn is_machine_block(id: &str) -> bool {
+    const VANILLA: [&str; 14] = [
+        "furnace", "blast_furnace", "smoker", "chest", "trapped_chest", "barrel", "hopper", "dispenser",
+        "dropper", "brewing_stand", "crafter", "shulker_box", "smithing_table", "stonecutter",
+    ];
+    match id.split_once(':') {
+        Some(("minecraft", name)) => VANILLA.contains(&name) || name.ends_with("_shulker_box"),
+        Some((ns, _)) => ns != "refined_storage_horizon",
+        None => false,
+    }
 }
 
 /// 1.38.4: the side the player looks toward (`Entity.getNearestViewDirection` for placement):
@@ -671,7 +708,7 @@ pub fn flood_with(
     flood_gated(start, lookup, links, |_| PASS_ALL, limit)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 /// 1.38.3: the cable arms (`north`..`down`) a cable part wants, toward each network block
 /// beside it, never on its head's side.
 pub fn arm_sides(mut node_at: impl FnMut([i32; 3]) -> bool, pos: [i32; 3], head: &str) -> [(&'static str, bool); 6] {

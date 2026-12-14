@@ -1287,6 +1287,13 @@
   "rsh.the_machine_furnace_etc_that_the": "§7The machine (furnace, etc.) that the",
   "rsh.the_network_has_no_grid": "The network has no Grid",
   "rsh.the_network_has_no_wireless_transmitter": "The network has no Wireless Transmitter",
+  "rsh.wireless_transmitter": "Wireless Transmitter",
+  "rsh.active": "Active",
+  "rsh.range_blocks": "Range: %s blocks",
+  "rsh.range_upgrades_4_slots_each": "§74 upgrade slots: +8 blocks each (Creative: unlimited)",
+  "rsh.range_upgrade_tip": "§7In a Wireless Transmitter: +8 blocks of range",
+  "rsh.range_upgrade_tip_creative": "§7In a Wireless Transmitter: unlimited range",
+  "rsh.range_upgrades_are_in_the_wireless": "§7The Range Upgrades go in the Wireless Transmitter.",
   "rsh.the_network_inserts_into_and_extracts_fr": "§7The network inserts into and extracts from",
   "rsh.the_network_is_in_another_dimension": "The network is in another dimension",
   "rsh.the_network_is_not_working": "The network is not working",
@@ -1386,5 +1393,7 @@
   "rsh.unlimited": "unlimited",
   "rsh.fluid_disk_buckets": "§7Buckets: %s/%s",
   "rsh.fluid_disk_liquids": "§7Liquids: %s/%s",
-  "rsh.wrench_tip": "§7Right click a block of the mod: turns it"
+  "rsh.wrench_tip": "§7Right click a block of the mod: turns it",
+  "rsh.portable_disk_slot": "§7The grid's storage disk",
+  "rsh.no_transmitter_in_range": "No Wireless Transmitter of the network reaches you"
 }

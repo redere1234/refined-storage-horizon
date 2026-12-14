@@ -1,6 +1,6 @@
 id = "refined_storage_horizon"
 name = "Refined Storage Horizon"
-version = "2.1.3"
+version = "2.1.6"
 description = "Port of Refined Storage 2 (Refined Mods, MIT) for Horizon. Follows the game language (English by default, Spanish included). A Controller with its own energy (any energy mod charges it; it can be turned off in Options > Mods), Cable in 16 colors, Disk Drive and item and fluid Storage Blocks, Grids (storage, crafting, pattern and fluid), Portable Grid, Wireless Grid and Wireless Transmitter, Importer, Exporter, Interface, Constructor, Destructor, Detector and External Storage, Autocrafter with Autocrafter Manager and Autocrafting Monitor, Relay, Network Transmitter and Receiver, Security Manager with cards and permissions, Disk Interface, Storage Monitor, upgrades and advancements."
 authors = ["Dinorap", "redere1234"]
 license = "MIT"
@@ -9,4 +9,3 @@ issues = "https://github.com/redere1234/refined-storage-horizon/issues"
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
-
