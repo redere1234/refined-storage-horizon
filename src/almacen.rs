@@ -6,7 +6,8 @@
 //!   items of all of them added up, as a 9 × 5 grid with search, sort and scroll.
 //! - Clicks on the grid act on the server: left takes a stack, right half a stack, shift sends
 //!   a stack to the inventory; clicking while carrying something puts it in storage (left all,
-//!   right one). Slot 0 is a real input slot (shift-click, hoppers) emptied into storage.
+//!   right one); shift-click on the inventory stores the stack (2.1.7). Slot 0 is a hidden
+//!   input slot emptied into storage.
 //! - It runs only on electricity (cables, batteries, generators of the mod's network): without
 //!   it the grid says «Sin energía».
 //! - Interface mode: «Importar» pulls into storage what the six adjacent inventories hold,
@@ -190,9 +191,10 @@ pub const COST_AUTO: u32 = 6;
 pub const MAX_SOURCES: usize = 256;
 
 /// 2.1.4: the panels' input slot is hidden, as RS 2's grids have none on screen: a click with
-/// an item on the grid, or a shift-click from the inventory (the menu sends it to the first
-/// slot with room), drops it here and the next tick stores it in the network. No hopper
-/// reaches it (RS 2's grids take nothing from hoppers).
+/// an item on the grid drops it here and the next tick stores it in the network. No hopper
+/// reaches it (RS 2's grids take nothing from hoppers). 2.1.7: a shift-click from the
+/// inventory never reaches it (the server's menu has no hidden slot): `menu_quick_move` stores
+/// the stack in the network itself.
 pub const SLOT_INPUT: usize = 0;
 /// The storage panel: the hidden input and, on the Rejilla portátil only, its disc (RS 2's
 /// grids have no upgrade slots). On the other panels slot 1 is hidden and stored like slot 0.
@@ -797,6 +799,9 @@ pub(crate) static OPEN: Mutex<Option<HashMap<u128, Key>>> = Mutex::new(None);
 pub(crate) static VIEWERS: Mutex<Option<HashMap<Key, i64>>> = Mutex::new(None);
 pub(crate) static LISTINGS: Mutex<Option<HashMap<Key, Listing>>> = Mutex::new(None);
 static PENDING: Mutex<Option<HashMap<Key, Vec<Action>>>> = Mutex::new(None);
+/// 2.1.7: stacks a shift-click took from a player's inventory while the level was not in place:
+/// the panel's next tick stores them (what the network can't take goes back to the player).
+static QUICK_INSERTS: Mutex<Option<HashMap<Key, Vec<ItemStack>>>> = Mutex::new(None);
 
 /// 1.43.0: preview requests waiting for their panel's tick: (player, item key, qty, mode).
 static ASKS: Mutex<Option<HashMap<Key, (u128, String, u64, i32)>>> = Mutex::new(None);
@@ -1557,6 +1562,38 @@ pub(crate) fn keep_count(stack: ItemStack, keep: u32) -> Option<ItemStack> {
     let mut s = stack;
     s.set_count(keep).ok()?;
     Some(s)
+}
+
+/// 2.1.7: the player's inventory index (`Inventory`'s numbers: 0..9 the hotbar, 9..36 the main
+/// inventory) of menu slot `slot` of a block menu with `container_slots` slots of its own, which
+/// lists the 27 main slots and then the hotbar. None for the block's own slots and past the menu.
+pub fn quick_move_inventory_index(container_slots: usize, slot: usize) -> Option<usize> {
+    let n = slot.checked_sub(container_slots)?;
+    match n {
+        0..27 => Some(9 + n),
+        27..36 => Some(n - 27),
+        _ => None,
+    }
+}
+
+/// 2.1.7: what a shift-click into the network did to a stack of `count`, with `left` of it
+/// not taken by the network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickMove {
+    /// All of it stored: the slot ends empty.
+    All,
+    /// This many stay in the slot.
+    Rest(u32),
+    /// The network took nothing: the slot keeps the whole stack.
+    Nothing,
+}
+
+pub fn quick_move_outcome(count: u32, left: u32) -> QuickMove {
+    match left {
+        0 => QuickMove::All,
+        n if n >= count => QuickMove::Nothing,
+        n => QuickMove::Rest(n),
+    }
 }
 
 /// How many a grid click takes.
@@ -2517,6 +2554,27 @@ impl BlockEntityPart for Panel {
             });
         }
 
+        // 2.1.7: what a shift-click from the inventory left for this tick.
+        let quick = with(&QUICK_INSERTS, |m| m.remove(&key)).unwrap_or_default();
+        for stack in quick {
+            if !power {
+                give_back(host, level, &key, pos, stack);
+                changed = true;
+                continue;
+            }
+            let before = stack.count();
+            let left = insert(host, level, &sources, stack);
+            if left.as_ref().map_or(0, ItemStack::count) != before {
+                if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
+                    power = false;
+                }
+                changed = true;
+            }
+            if let Some(left) = left {
+                give_back(host, level, &key, pos, left);
+                changed = true;
+            }
+        }
         // The hidden input into storage (slot 1 too on the panels that have no disc there).
         let hidden: &[usize] = if portable || crafting { &[SLOT_INPUT] } else { &[SLOT_INPUT, 1] };
         for &slot in hidden {
@@ -2697,6 +2755,82 @@ impl BlockEntityPart for Panel {
         event.lines.extend(client_tooltip(host, crate::rsnet::canon(event.block), event.data, event.at));
     })();
         crate::almacen::compact_tip(host, &mut event.lines, start);
+    }
+
+    /// 2.1.7: Shift + click on a stack of the player's inventory with a grid open stores the
+    /// whole stack in the network, as RS 2's quick move does; what the network can't take stays
+    /// in the slot. Since 2.1.4 the grids' input slot is hidden, so the server's menu has no slot
+    /// for the game's own routing to move it to, and the shift-click did nothing.
+    ///
+    /// The SDK's `stack` can't be emptied (an `ItemStack` is never empty), so the stack is taken
+    /// out of the player's slot first: all of it stored, the click is left to the game, which
+    /// finds the slot empty; some left, the click is handled and the slot keeps the rest.
+    /// The grid's own visible slots (crafting matrix, patterns, the portable grid's disc) keep
+    /// the game's routing, and so does a disc into the portable grid's empty disc slot.
+    fn menu_quick_move(&self, host: &mut dyn ServerHost, event: &mut MenuQuickMoveEvent<'_>) -> Flow {
+        let Some(inv) = quick_move_inventory_index(event.container_slots, event.slot) else { return Flow::Continue };
+        let pos = event.pos;
+        let Some(player) = host.players().acting_player() else { return Flow::Cancel };
+        let who = player.uuid();
+        let Some(level) = player.level(&*host) else { return Flow::Cancel };
+        let block = block_id(&*host, level, pos).unwrap_or_default();
+        if crate::rs2::is_portable(&block)
+            && event.entity.items.get(crate::rs2::PORTABLE_DISK).is_some_and(Option::is_none)
+            && is_storage_disk_id(&event.stack.item().id(&*host))
+        {
+            return Flow::Continue;
+        }
+        let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let key: Key = with(&OPEN, |m| match m.get(&who) {
+            Some(k) if k.1 == pos => k.clone(),
+            _ => (dim, pos),
+        });
+        // An inactive grid (no power, a wireless grid out of reach) or no «Insertar»
+        // permission: nothing moves, as in RS 2.
+        if out_of_reach(who) || !powered(&event.entity.nbt) || !crate::rs2::check_at(host, who, &key.0, pos, crate::rs2::PERM_INSERT) {
+            return Flow::Cancel;
+        }
+        let stack = event.stack.clone();
+        let count = stack.count();
+        let place = ItemPlace::PlayerSlot { player: who, slot: inv as i32 };
+        let res = ItemResource::of(&stack);
+        let took = host
+            .transaction(|h, tx| {
+                let n = place.extract(h, tx, &res, count);
+                if n == count { Ok(n) } else { Err(()) }
+            })
+            .unwrap_or(0);
+        if took != count {
+            return Flow::Cancel;
+        }
+        if !level.in_place(&*host) {
+            // The panel's next tick stores it.
+            with(&QUICK_INSERTS, |m| {
+                m.entry(key).or_default().push(stack);
+            });
+            return Flow::Continue;
+        }
+        let crafting = is_crafting(&block);
+        let sources = read_sources(&event.entity.nbt);
+        let left = insert(host, level, &sources, stack);
+        let left_n = left.as_ref().map_or(0, ItemStack::count);
+        if left_n != count && !crate::rs2::is_portable(&block) {
+            let time = level.game_time(&*host).unwrap_or(0);
+            let ups = panel_ups(&*host, &event.entity.items, crafting);
+            if !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
+                event.entity.nbt.insert("con_energia".into(), Tag::Int(0));
+            }
+        }
+        match quick_move_outcome(count, left_n) {
+            QuickMove::All => Flow::Continue,
+            QuickMove::Rest(_) | QuickMove::Nothing => {
+                // The slot is empty now; handled, it holds what is left of `stack`.
+                if let Some(left) = left {
+                    *event.stack = left;
+                }
+                Flow::Cancel
+            }
+        }
     }
 
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
@@ -5094,6 +5228,37 @@ mod tests {
         assert_eq!(host.level.block_entity_at([2, 64, 0]).unwrap().items.as_ref().unwrap().count("minecraft:cobblestone"), 50, "untouched");
         let (list, truncated) = build_list(BTreeMap::new(), 64);
         assert!(list.is_empty() && !truncated);
+    }
+
+    /// 2.1.7: a shift-click on the player's inventory with a grid open goes to the network:
+    /// the menu slot names the right inventory slot (27 main slots, then the hotbar), the
+    /// grid's own slots keep the game's routing, and the slot keeps only what the network
+    /// could not take.
+    #[test]
+    fn quick_move_from_inventory_into_network() {
+        // Storage grid (2 slots), crafting grid (12 slots).
+        for size in [SLOTS, CRAFT_SLOTS] {
+            for own in 0..size {
+                assert_eq!(quick_move_inventory_index(size, own), None, "grid slot {own} of {size}");
+            }
+            assert_eq!(quick_move_inventory_index(size, size), Some(9), "first main slot");
+            assert_eq!(quick_move_inventory_index(size, size + 26), Some(35), "last main slot");
+            assert_eq!(quick_move_inventory_index(size, size + 27), Some(0), "first hotbar slot");
+            assert_eq!(quick_move_inventory_index(size, size + 35), Some(8), "last hotbar slot");
+            assert_eq!(quick_move_inventory_index(size, size + 36), None, "past the menu");
+        }
+        // The whole stack stored: the slot ends empty.
+        assert_eq!(quick_move_outcome(64, 0), QuickMove::All);
+        // The network full halfway: the rest stays in the slot.
+        assert_eq!(quick_move_outcome(64, 20), QuickMove::Rest(20));
+        // The network took nothing: the stack stays.
+        assert_eq!(quick_move_outcome(64, 64), QuickMove::Nothing);
+        assert_eq!(quick_move_outcome(1, 0), QuickMove::All);
+        // Shift held while clicking the grid with a carried stack: the whole stack, as a left
+        // click; the grid's shift-click to the inventory is still a full stack.
+        let id = grid_button(5, MODE_SHIFT, 42);
+        assert_eq!(parse_grid(id), Some((5, MODE_SHIFT, 42)));
+        assert_eq!(take_amount(MODE_SHIFT, 64, 100), 64);
     }
 
     #[test]

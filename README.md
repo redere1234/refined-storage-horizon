@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.6-3b82f6?style=for-the-badge" alt="version 2.1.6">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.7-3b82f6?style=for-the-badge" alt="version 2.1.7">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--13-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-13">
   <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -60,6 +60,10 @@ cargo horizon-mod build --wasm
 SDK fijado en `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.1.7**
+- **Rejillas**: Mayús + clic en un objeto del inventario del jugador vuelve a meter el montón entero en la red (Rejilla, Rejilla de fabricación, Rejilla de patrones, Rejilla portátil e inalámbrica), como en RS 2; lo que no cabe se queda en la ranura. Desde la 2.1.4 no hacía nada porque la ranura de entrada está oculta.
+- **Rejilla de fluidos**: Mayús + clic en un cubo de agua o lava del inventario guarda el fluido en la red y deja el cubo vacío.
 
 **2.1.6**
 - Para **Horizon Nightly 2026-12-13** (`7ec3f5b`).
@@ -149,6 +153,10 @@ cargo horizon-mod build --wasm
 SDK pinned to `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.1.7**
+- **Grids**: Shift + click on an item in the player inventory inserts the whole stack into the network again (Grid, Crafting Grid, Pattern Grid, Portable and Wireless Grid), as in RS 2; what doesn't fit stays in the slot. Since 2.1.4 it did nothing because the input slot is hidden.
+- **Fluid Grid**: Shift + click on a water or lava bucket in the inventory stores the fluid in the network and leaves the empty bucket.
 
 **2.1.6**
 - Built for **Horizon Nightly 2026-12-13** (`7ec3f5b`).

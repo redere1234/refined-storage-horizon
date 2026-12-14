@@ -339,6 +339,15 @@ pub fn buffer_tanks() -> ModFluidTanks {
 }
 
 /// Whether the item looks like a fluid container (the client goes by its id).
+/// 2.1.7: the liquid a full vanilla bucket holds, by its item id.
+pub fn bucket_fluid(id: &str) -> Option<&'static str> {
+    match id {
+        "minecraft:water_bucket" => Some(tank::WATER),
+        "minecraft:lava_bucket" => Some(tank::LAVA),
+        _ => None,
+    }
+}
+
 pub fn is_container_id(id: &str) -> bool {
     let path = id.rsplit(':').next().unwrap_or("");
     path.contains("bucket") || path.contains("cubo")
@@ -581,6 +590,42 @@ impl BlockEntityPart for FluidGrid {
         } else {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
+    }
+
+    /// 2.1.7: Shift + click on a full water or lava bucket in the player's inventory stores
+    /// it in the network and leaves the empty bucket, as a full bucket on the block does. The
+    /// screen hides its only slot, so before the shift-click did nothing; anything else still
+    /// stays where it is.
+    fn menu_quick_move(&self, host: &mut dyn ServerHost, event: &mut MenuQuickMoveEvent<'_>) -> Flow {
+        if almacen::quick_move_inventory_index(event.container_slots, event.slot).is_none() {
+            return Flow::Continue;
+        }
+        let Some(fluid) = bucket_fluid(&event.stack.item().id(&*host)) else { return Flow::Cancel };
+        if event.stack.count() != 1 {
+            return Flow::Cancel;
+        }
+        let Some(player) = host.players().acting_player() else { return Flow::Cancel };
+        let pos = event.pos;
+        let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        if !crate::rs2::check_at(host, player.uuid(), &dim, pos, crate::rs2::PERM_INSERT) {
+            return Flow::Cancel;
+        }
+        let Some((level, net, time, ok)) = Self::network(host, &dim, pos) else { return Flow::Cancel };
+        if !ok || network_room(host, level, Store::Net(&net), fluid) < tank::BUCKET as u64 {
+            return Flow::Cancel;
+        }
+        let Some(empty) = Identifier::parse("minecraft:bucket").ok().and_then(|i| host.item_key(&i)).and_then(|k| ItemStack::new(k, 1)) else {
+            return Flow::Cancel;
+        };
+        let put = insert(host, level, Store::Net(&net), fluid, tank::BUCKET as u64);
+        if put < tank::BUCKET as u64 {
+            // Not a whole bucket: give back what went in, the bucket stays full.
+            let _ = extract(host, level, Store::Net(&net), fluid, put);
+            return Flow::Cancel;
+        }
+        let _ = rsnet::draw(host, level, &net, time, COST_PER_BUCKET);
+        *event.stack = empty;
+        Flow::Cancel
     }
 
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
@@ -878,6 +923,15 @@ impl BlockEntityPart for FluidInterface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.1.7: a shift-clicked full bucket names its liquid; anything else moves nothing.
+    #[test]
+    fn quick_move_buckets() {
+        assert_eq!(bucket_fluid("minecraft:water_bucket"), Some(tank::WATER));
+        assert_eq!(bucket_fluid("minecraft:lava_bucket"), Some(tank::LAVA));
+        assert_eq!(bucket_fluid("minecraft:bucket"), None);
+        assert_eq!(bucket_fluid("minecraft:cobblestone"), None);
+    }
 
     #[test]
     fn capacity_and_room() {

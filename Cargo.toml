@@ -1,6 +1,6 @@
 [package]
 name = "mod-refined_storage_horizon"
-version = "2.1.6"
+version = "2.1.7"
 edition = "2024"
 
 [dependencies]
