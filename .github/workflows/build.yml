@@ -98,9 +98,9 @@ jobs:
           fi
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
-      - name: Preparar SDK para las pruebas Rust
+      - name: Compilar el mod
         working-directory: ${{ steps.prep.outputs.dir }}
-        run: cargo horizon-mod update
+        run: cargo horizon-mod build --wasm
 
       - name: Pruebas Rust
         working-directory: ${{ steps.prep.outputs.dir }}
@@ -121,10 +121,6 @@ jobs:
             done
           fi
           exit "$status"
-
-      - name: Compilar el mod
-        working-directory: ${{ steps.prep.outputs.dir }}
-        run: cargo horizon-mod build --wasm
 
       - name: Verificar el .hmod
         working-directory: ${{ steps.prep.outputs.dir }}
