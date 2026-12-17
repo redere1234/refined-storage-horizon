@@ -98,6 +98,10 @@ jobs:
           fi
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
+      - name: Pruebas Rust
+        working-directory: ${{ steps.prep.outputs.dir }}
+        run: cargo test --all-targets
+
       - name: Compilar el mod
         working-directory: ${{ steps.prep.outputs.dir }}
         run: cargo horizon-mod build --wasm
