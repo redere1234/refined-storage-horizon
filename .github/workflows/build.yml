@@ -100,7 +100,18 @@ jobs:
 
       - name: Pruebas Rust
         working-directory: ${{ steps.prep.outputs.dir }}
-        run: cargo test --all-targets
+        run: |
+          set +e
+          cargo test --all-targets > /tmp/cargo-test.log 2>&1
+          status=$?
+          cat /tmp/cargo-test.log
+          {
+            echo '### Salida de `cargo test --all-targets`'
+            echo '```text'
+            tail -n 250 /tmp/cargo-test.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Compilar el mod
         working-directory: ${{ steps.prep.outputs.dir }}
