@@ -165,6 +165,59 @@ fn without_an_inventory_it_holds_nothing() {
 }
 
 #[test]
+fn mixed_processing_patterns_plan_items_and_fluids() {
+    use crate::autocraft::{self, fluid_resource_key};
+
+    let (mut host, _phase) = world();
+    let ids = [
+        "minecraft:iron_ore",
+        "minecraft:iron_ingot",
+        "minecraft:water_bucket",
+        "minecraft:lava_bucket",
+        autocraft::PATTERN_PROCESSING,
+    ].map(|id| Identifier::parse(id).unwrap());
+    let _ = host.registries.resolve_items(ids);
+    let _ = host.registries.resolve_fluids(["minecraft:empty", "minecraft:water", "minecraft:lava"]);
+
+    let ore = stack(&host, "minecraft:iron_ore", 1);
+    let ingots = stack(&host, "minecraft:iron_ingot", 2);
+    let mixed = autocraft::encode_processing_pattern_mixed(
+        &host,
+        &[Some(ore.clone())],
+        &[ingots],
+        &[("minecraft:water".into(), 1_000)],
+        &[("minecraft:lava".into(), 250)],
+    ).expect("mixed processing pattern encodes");
+    let parsed = autocraft::read_pattern(&host, &mixed).expect("mixed pattern parses");
+    assert!(parsed.is_processing);
+    assert_eq!(parsed.fluid_inputs, vec![("minecraft:water".into(), 1_000)]);
+    assert_eq!(parsed.fluid_output_targets(), vec![("minecraft:lava".into(), 250)]);
+    assert_eq!(parsed.output_amounts().iter().find(|(key, _)| key == &fluid_resource_key("minecraft:lava")).map(|(_, n)| *n), Some(250));
+
+    let ore_key = almacen::stack_key(&host, &ore).unwrap();
+    let recipes = autocraft::recipes_of(&[(("overworld".into(), [0, 64, 0]), parsed.clone())]);
+    let stock = std::collections::HashMap::from([
+        (ore_key, 2),
+        (fluid_resource_key("minecraft:water"), 2_000),
+    ]);
+    assert_eq!(autocraft::plan(&parsed.out_key, 3, &stock, &recipes, 0, 100), Ok(vec![(0, 2)]));
+    assert_eq!(autocraft::plan(&fluid_resource_key("minecraft:lava"), 500, &stock, &recipes, 0, 100), Ok(vec![(0, 2)]));
+
+    let fluid_only = autocraft::encode_processing_pattern_mixed(
+        &host,
+        &[],
+        &[],
+        &[("minecraft:water".into(), 1_000)],
+        &[("minecraft:lava".into(), 250)],
+    ).expect("fluid-only pattern encodes");
+    let parsed_fluid = autocraft::read_pattern(&host, &fluid_only).expect("fluid-only pattern parses");
+    let recipes = autocraft::recipes_of(&[(("overworld".into(), [1, 64, 0]), parsed_fluid.clone())]);
+    let stock = std::collections::HashMap::from([(fluid_resource_key("minecraft:water"), 2_000)]);
+    assert_eq!(parsed_fluid.out_key, fluid_resource_key("minecraft:lava"));
+    assert_eq!(autocraft::plan(&parsed_fluid.out_key, 500, &stock, &recipes, 0, 100), Ok(vec![(0, 2)]));
+}
+
+#[test]
 fn storage_settings_as_rs2() {
     use crate::rscfg::StoreCfg;
     let on = StoreCfg { on: true, ..Default::default() };

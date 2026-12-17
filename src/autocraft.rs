@@ -4,7 +4,9 @@
 //!   slot, a recipe in the 3×3 matrix, and press «Codificar»: the recipe (each cell's item and
 //!   the result) is written in a **Patrón codificado** (`patron_codificado`, in its
 //!   `minecraft:custom_data`). A crafting table turns an encoded pattern back into a blank one.
-//! - **Patrón de Procesado**: for external machines (fundidor, triturador, criador…).
+//! - **Patrón de Procesado**: for external machines (fundidor, triturador, criador…). It can
+//!   mix item inputs/outputs with fluids; filled buckets in its input/output cells are 1000 mB
+//!   fluid markers, while the machine exchange uses its fluid capability.
 //! - **Disco de Patrones**: holds up to 64 encoded patterns.
 //! - **Almacén de Patrones**: exposes disks to nearby autocrafters.
 //! - **Monitor de autofabricación**: view and cancel jobs from nearby storage panels.
@@ -72,35 +74,54 @@ pub fn container() -> ModContainer {
 /// An encoded pattern, read on the server.
 #[derive(Clone)]
 pub struct Pattern {
-    /// The 9 cells (one item each, or none).
+    /// The 9 item inputs (one item each, or none). Processing patterns may also use fluids.
     pub inputs: Vec<Option<ItemStack>>,
     pub in_keys: Vec<Option<String>>,
-    /// The primary result, with its count (also used as the Grid icon and planner target).
+    /// Fluid inputs as (fluid id, millibuckets per craft).
+    pub fluid_inputs: Vec<(String, u32)>,
+    /// The primary result, with its count. For a fluid-only recipe this is a bucket icon.
     pub output: ItemStack,
+    /// The primary planner key: an item-stack SNBT key or `fluid:<id>`.
     pub out_key: String,
-    /// All outputs declared by the pattern. Processing patterns may return coproducts.
+    /// All item outputs declared by the pattern. Processing patterns may return coproducts.
     pub outputs: Vec<ItemStack>,
     pub output_keys: Vec<String>,
+    /// Fluid outputs as (fluid id, millibuckets per craft).
+    pub fluid_outputs: Vec<(String, u32)>,
+    /// Primary result quantity: item count, or millibuckets for a fluid-only pattern.
+    pub primary_amount: u64,
     /// 1.15.0: processing pattern (external machine: fundidor, triturador…).
     pub is_processing: bool,
 }
 
+/// A fluid's planner identity is kept separate from item-stack SNBT keys.
+pub fn fluid_resource_key(id: &str) -> String {
+    format!("fluid:{id}")
+}
+
+fn fluid_id_from_key(key: &str) -> Option<&str> {
+    key.strip_prefix("fluid:").filter(|id| !id.is_empty())
+}
+
 impl Pattern {
-    /// The result as a stack of one.
+    /// The result as a stack of one (a bucket icon for a fluid-only pattern).
     pub fn proto_out(&self) -> ItemStack {
         almacen::keep_count(self.output.clone(), 1).unwrap_or_else(|| self.output.clone())
     }
 
-    /// What one craft takes, added up by item.
+    /// What one craft takes, added up by item identity and fluid id.
     pub fn needs(&self) -> Vec<(String, u64)> {
         let mut m: BTreeMap<String, u64> = BTreeMap::new();
         for k in self.in_keys.iter().flatten() {
             *m.entry(k.clone()).or_default() += 1;
         }
+        for (id, amount) in &self.fluid_inputs {
+            *m.entry(fluid_resource_key(id)).or_default() += u64::from(*amount);
+        }
         m.into_iter().collect()
     }
 
-    /// The complete output set, coalescing repeated item keys while preserving the first stack.
+    /// The complete item output set, coalescing repeated keys while preserving the first stack.
     pub fn output_targets(&self) -> Vec<(String, ItemStack, u32)> {
         let mut targets: Vec<(String, ItemStack, u32)> = Vec::new();
         for (key, stack) in self.output_keys.iter().zip(&self.outputs) {
@@ -117,9 +138,28 @@ impl Pattern {
         targets
     }
 
-    /// All output amounts keyed by their full item-stack identity (including the primary result).
+    /// Fluid outputs, coalesced by fluid id.
+    pub fn fluid_output_targets(&self) -> Vec<(String, u32)> {
+        let mut targets = BTreeMap::<String, u32>::new();
+        for (id, amount) in &self.fluid_outputs {
+            if *amount > 0 {
+                let total = targets.entry(id.clone()).or_default();
+                *total = total.saturating_add(*amount);
+            }
+        }
+        targets.into_iter().collect()
+    }
+
+    /// All output amounts keyed by item identity or `fluid:<id>`.
     pub fn output_amounts(&self) -> Vec<(String, u64)> {
-        self.output_targets().into_iter().map(|(key, _, count)| (key, u64::from(count))).collect()
+        let mut outputs: BTreeMap<String, u64> = self.output_targets()
+            .into_iter()
+            .map(|(key, _, count)| (key, u64::from(count)))
+            .collect();
+        for (id, amount) in self.fluid_output_targets() {
+            *outputs.entry(fluid_resource_key(&id)).or_default() += u64::from(amount);
+        }
+        outputs.into_iter().collect()
     }
 
     /// Item prototypes exposed as craftable entries in a Grid or an autocrafting port.
@@ -128,6 +168,35 @@ impl Pattern {
             .into_iter()
             .map(|(key, stack, _)| (key, almacen::keep_count(stack.clone(), 1).unwrap_or(stack)))
             .collect()
+    }
+
+    /// Fluid ids exposed as craftable resources in the storage Grid.
+    pub fn craftable_fluids(&self) -> Vec<(String, u64)> {
+        self.fluid_output_targets().into_iter().map(|(id, amount)| (id, u64::from(amount))).collect()
+    }
+
+    fn signature(&self) -> String {
+        let mut out = String::new();
+        let mut part = |value: &str| {
+            out.push_str(&value.len().to_string());
+            out.push(':');
+            out.push_str(value);
+            out.push(';');
+        };
+        part(if self.is_processing { "processing" } else { "crafting" });
+        part(&self.out_key);
+        for key in &self.in_keys {
+            part(key.as_deref().unwrap_or(""));
+        }
+        for (id, amount) in &self.fluid_inputs {
+            part(id);
+            part(&amount.to_string());
+        }
+        for (key, amount) in self.output_amounts() {
+            part(&key);
+            part(&amount.to_string());
+        }
+        out
     }
 }
 
@@ -158,13 +227,64 @@ pub fn encode_processing_pattern_many(host: &dyn Host, inputs: &[Option<ItemStac
     encode_pattern_ex_many(host, inputs, outputs, true)
 }
 
+/// Encode a processing pattern that consumes or produces fluids as well as items.
+pub fn encode_processing_pattern_mixed(
+    host: &dyn Host,
+    inputs: &[Option<ItemStack>],
+    outputs: &[ItemStack],
+    fluid_inputs: &[(String, u32)],
+    fluid_outputs: &[(String, u32)],
+) -> Option<ItemStack> {
+    encode_pattern_ex_mixed(host, inputs, outputs, fluid_inputs, fluid_outputs, true)
+}
+
 fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack, processing: bool) -> Option<ItemStack> {
     encode_pattern_ex_many(host, inputs, std::slice::from_ref(output), processing)
 }
 
 fn encode_pattern_ex_many(host: &dyn Host, inputs: &[Option<ItemStack>], outputs: &[ItemStack], processing: bool) -> Option<ItemStack> {
+    encode_pattern_ex_mixed(host, inputs, outputs, &[], &[], processing)
+}
+
+pub(crate) fn fluid_icon_stack(host: &dyn Host, fluid: &str) -> Option<ItemStack> {
+    let bucket = crate::almacen::bucket_of(fluid);
+    if let Some(key) = Identifier::parse(&bucket).ok().and_then(|id| host.item_key(&id))
+        && let Some(stack) = ItemStack::new(key, 1)
+        && stack.item().id(host) == bucket
+    {
+        return Some(stack);
+    }
+    let key = host.item_key(&Identifier::parse("minecraft:bucket").ok()?)?;
+    ItemStack::new(key, 1)
+}
+
+fn encode_pattern_ex_mixed(
+    host: &dyn Host,
+    inputs: &[Option<ItemStack>],
+    outputs: &[ItemStack],
+    fluid_inputs: &[(String, u32)],
+    fluid_outputs: &[(String, u32)],
+    processing: bool,
+) -> Option<ItemStack> {
+    if !processing && (!fluid_inputs.is_empty() || !fluid_outputs.is_empty()) {
+        return None;
+    }
     let outputs: Vec<&ItemStack> = outputs.iter().take(9).filter(|s| s.count() > 0).collect();
-    let output = *outputs.first()?;
+    let fluid_inputs: Vec<(&str, u32)> = fluid_inputs.iter().map(|(id, amount)| (id.as_str(), *amount)).filter(|(_, amount)| *amount > 0).collect();
+    let fluid_outputs: Vec<(&str, u32)> = fluid_outputs.iter().map(|(id, amount)| (id.as_str(), *amount)).filter(|(_, amount)| *amount > 0).collect();
+    for (id, amount) in fluid_inputs.iter().chain(fluid_outputs.iter()) {
+        if *amount > MAX_PATTERN_FLUID {
+            return None;
+        }
+        host.fluid_key(id)?;
+    }
+    if outputs.is_empty() && fluid_outputs.is_empty() {
+        return None;
+    }
+    let output_icon = match outputs.first() {
+        Some(stack) => (*stack).clone(),
+        None => fluid_icon_stack(host, fluid_outputs.first()?.0)?,
+    };
     let mut list = Vec::new();
     for cell in inputs.iter().take(9) {
         let c = match cell {
@@ -178,9 +298,23 @@ fn encode_pattern_ex_many(host: &dyn Host, inputs: &[Option<ItemStack>], outputs
     }
     let mut pat = Compound::new();
     pat.insert("in".into(), Tag::List(list));
-    pat.insert("out".into(), Tag::Compound(output.to_nbt(host)?));
+    pat.insert("out".into(), Tag::Compound(output_icon.to_nbt(host)?));
     let serialized_outputs = outputs.iter().map(|stack| stack.to_nbt(host).map(Tag::Compound)).collect::<Option<Vec<_>>>()?;
     pat.insert("outs".into(), Tag::List(serialized_outputs));
+    let encode_fluids = |values: &[(&str, u32)]| -> Vec<Tag> {
+        values.iter().map(|(id, amount)| {
+            let mut e = Compound::new();
+            e.insert("k".into(), Tag::String((*id).into()));
+            e.insert("n".into(), Tag::Long(i64::from(*amount)));
+            Tag::Compound(e)
+        }).collect()
+    };
+    if !fluid_inputs.is_empty() {
+        pat.insert("fin".into(), Tag::List(encode_fluids(&fluid_inputs)));
+    }
+    if !fluid_outputs.is_empty() {
+        pat.insert("fout".into(), Tag::List(encode_fluids(&fluid_outputs)));
+    }
     if processing {
         pat.insert("proc".into(), Tag::Byte(1));
     }
@@ -196,14 +330,16 @@ fn encode_pattern_ex_many(host: &dyn Host, inputs: &[Option<ItemStack>], outputs
 }
 
 fn pattern_output_compounds(pat: &Compound) -> Option<Vec<Compound>> {
-    if let Some(Tag::List(outputs)) = pat.get(&"outs".into()) {
-        let values: Vec<Compound> = outputs.iter().filter_map(|tag| match tag {
+    let values: Vec<Compound> = match pat.get(&"outs".into()) {
+        Some(Tag::List(outputs)) => outputs.iter().filter_map(|tag| match tag {
             Tag::Compound(c) if !c.is_empty() => Some(c.clone()),
             _ => None,
-        }).take(9).collect();
-        if !values.is_empty() {
-            return Some(values);
-        }
+        }).take(9).collect(),
+        _ => Vec::new(),
+    };
+    let has_fluid_output = matches!(pat.get(&"fout".into()), Some(Tag::List(list)) if !list.is_empty());
+    if !values.is_empty() || has_fluid_output {
+        return Some(values);
     }
     match pat.get(&"out".into())? {
         Tag::Compound(out) => Some(vec![out.clone()]),
@@ -219,13 +355,13 @@ fn stack_pattern_body(stack: &ItemStack) -> Option<Compound> {
     }
 }
 
-/// The pattern's compounds: (9 cells, primary result).
+/// The pattern's compounds: (input cells, primary result icon).
 fn pattern_nbt(stack: &ItemStack) -> Option<(Vec<Compound>, Compound)> {
     let pat = stack_pattern_body(stack)?;
     let Tag::List(cells) = pat.get(&"in".into())? else { return None };
-    let outputs = pattern_output_compounds(&pat)?;
+    let Tag::Compound(output) = pat.get(&"out".into())? else { return None };
     let cells = cells.iter().map(|t| if let Tag::Compound(c) = t { c.clone() } else { Compound::new() }).collect();
-    Some((cells, outputs.into_iter().next()?))
+    Some((cells, output.clone()))
 }
 
 /// 1.38.5: as in RS 2, holding Shift a pattern is drawn as the item it makes.
@@ -248,6 +384,91 @@ impl ItemPart for PatternIcon {
     }
 }
 
+const MAX_PATTERN_FLUID: u32 = 1_000_000;
+
+fn read_fluid_amounts(host: &dyn Host, pat: &Compound, field: &str) -> Option<Vec<(String, u32)>> {
+    let Some(value) = pat.get(&field.into()) else { return Some(Vec::new()) };
+    let Tag::List(list) = value else { return None };
+    let mut amounts = BTreeMap::<String, u32>::new();
+    for tag in list {
+        let Tag::Compound(entry) = tag else { return None };
+        let id = match entry.get(&"k".into()) {
+            Some(Tag::String(id)) => id.to_string().ok()?,
+            _ => return None,
+        };
+        let amount = match entry.get(&"n".into()) {
+            Some(Tag::Long(amount)) => u32::try_from(*amount).ok()?,
+            Some(Tag::Int(amount)) => u32::try_from(*amount).ok()?,
+            _ => return None,
+        };
+        if amount == 0 || amount > MAX_PATTERN_FLUID || host.fluid_key(&id).is_none() {
+            return None;
+        }
+        let total = amounts.entry(id).or_default();
+        *total = total.checked_add(amount)?;
+        if *total > MAX_PATTERN_FLUID {
+            return None;
+        }
+    }
+    Some(amounts.into_iter().collect())
+}
+
+fn pattern_from_body(host: &dyn Host, pat: &Compound) -> Option<Pattern> {
+    let Tag::List(cells) = pat.get(&"in".into())? else { return None };
+    let fluid_inputs = read_fluid_amounts(host, pat, "fin")?;
+    let fluid_outputs = read_fluid_amounts(host, pat, "fout")?;
+    let output_compounds = pattern_output_compounds(pat)?;
+    let outputs = output_compounds
+        .iter()
+        .map(|out| ItemStack::from_nbt(host, out))
+        .collect::<Option<Vec<_>>>()?;
+    let output_keys = outputs.iter().map(|out| almacen::stack_key(host, out)).collect::<Option<Vec<_>>>()?;
+    let is_processing = pat.get(&"proc".into()).is_some();
+    if !is_processing && (!fluid_inputs.is_empty() || !fluid_outputs.is_empty()) {
+        return None;
+    }
+    let (output, out_key, primary_amount) = if let (Some(output), Some(out_key)) = (outputs.first(), output_keys.first()) {
+        (output.clone(), out_key.clone(), u64::from(output.count().max(1)))
+    } else {
+        let (id, amount) = fluid_outputs.first()?;
+        (fluid_icon_stack(host, id)?, fluid_resource_key(id), u64::from(*amount))
+    };
+    let mut inputs = Vec::with_capacity(9);
+    let mut in_keys = Vec::with_capacity(9);
+    for cell in cells.iter().take(9) {
+        match cell {
+            Tag::Compound(c) if !c.is_empty() => {
+                let st = ItemStack::from_nbt(host, c)?;
+                in_keys.push(Some(almacen::stack_key(host, &st)?));
+                inputs.push(almacen::keep_count(st, 1));
+            }
+            _ => {
+                inputs.push(None);
+                in_keys.push(None);
+            }
+        }
+    }
+    while inputs.len() < 9 {
+        inputs.push(None);
+        in_keys.push(None);
+    }
+    if in_keys.iter().all(Option::is_none) && fluid_inputs.is_empty() {
+        return None;
+    }
+    Some(Pattern {
+        inputs,
+        in_keys,
+        fluid_inputs,
+        output,
+        out_key,
+        outputs,
+        output_keys,
+        fluid_outputs,
+        primary_amount,
+        is_processing,
+    })
+}
+
 pub fn read_pattern(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
     // 1.15.4: processing patterns (their own item) are patterns too (before, the autocrafter
     // and the pattern disks ignored them).
@@ -255,43 +476,8 @@ pub fn read_pattern(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
     if id != PATTERN_ENCODED && id != PATTERN_PROCESSING {
         return None;
     }
-    let (cells, _) = pattern_nbt(stack)?;
     let pat = stack_pattern_body(stack)?;
-    let output_compounds = pattern_output_compounds(&pat)?;
-    let outputs = output_compounds
-        .iter()
-        .map(|out| ItemStack::from_nbt(host, out))
-        .collect::<Option<Vec<_>>>()?;
-    let output = outputs.first()?.clone();
-    let output_keys = outputs.iter().map(|out| almacen::stack_key(host, out)).collect::<Option<Vec<_>>>()?;
-    let out_key = output_keys.first()?.clone();
-    let mut inputs = Vec::with_capacity(9);
-    let mut in_keys = Vec::with_capacity(9);
-    for c in cells.iter().take(9) {
-        if c.is_empty() {
-            inputs.push(None);
-            in_keys.push(None);
-            continue;
-        }
-        let st = ItemStack::from_nbt(host, c)?;
-        in_keys.push(Some(almacen::stack_key(host, &st)?));
-        inputs.push(almacen::keep_count(st, 1));
-    }
-    while inputs.len() < 9 {
-        inputs.push(None);
-        in_keys.push(None);
-    }
-    if in_keys.iter().all(Option::is_none) {
-        return None;
-    }
-    let is_processing = custom_data(stack)
-        .and_then(|d| d.get(&PAT_KEY.into()).cloned())
-        .and_then(|t| match t {
-            Tag::Compound(c) => c.get(&"proc".into()).map(|_| true),
-            _ => None,
-        })
-        .unwrap_or(false);
-    Some(Pattern { inputs, in_keys, output, out_key, outputs, output_keys, is_processing })
+    pattern_from_body(host, &pat)
 }
 
 fn compound_snbt(c: &Compound) -> String {
@@ -319,11 +505,20 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
                 Some(st) => v.push(tr!("rsh.makes_x", host.hover_name(&st), st.count())),
                 None => v.push(tr!("rsh.unknown_result").into()),
             }
+            let parsed = stack_pattern_body(stack).and_then(|pat| pattern_from_body(host, &pat));
             if let Some(outputs) = stack_pattern_body(stack).and_then(|pat| pattern_output_compounds(&pat)) {
                 for extra in outputs.iter().skip(1) {
                     if let Some(st) = host.item_from_snbt(&compound_snbt(extra)) {
                         v.push(tr!("rsh.x_2", st.count(), host.hover_name(&st)));
                     }
+                }
+            }
+            if let Some(pattern) = parsed {
+                for (fluid, amount) in &pattern.fluid_inputs {
+                    v.push(format!("−{amount} mB {}", almacen::fluid_name(fluid)));
+                }
+                for (fluid, amount) in pattern.fluid_output_targets() {
+                    v.push(format!("+{amount} mB {}", almacen::fluid_name(&fluid)));
                 }
             }
             let mut need: BTreeMap<String, u32> = BTreeMap::new();
@@ -341,6 +536,7 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
             tr!("rsh.blank_processing_pattern_machines").into(),
             tr!("rsh.in_the_crafting_grid_put_it_in_the_patte").into(),
             tr!("rsh.slot_the_ore_in_the_grid_and_encode").into(),
+            tr!("rsh.processing_bucket_fluid_marker").into(),
             tr!("rsh.the_machine_furnace_etc_that_the").into(),
             tr!("rsh.autocrafter_holding_it_faces_does_the_wo").into(),
         ],
@@ -659,7 +855,7 @@ pub fn net_patterns(net: &crate::rsnet::Net, now: i64) -> Vec<(Key, Pattern)> {
             // skipped; another recipe for the same item stays, so the planner can try it
             // (oak or birch planks), as RS 2 does. Before, only the first pattern per item
             // ever reached the planner.
-            if !out.iter().any(|(_, q)| q.output_amounts() == p.output_amounts() && q.in_keys == p.in_keys && q.is_processing == p.is_processing) {
+            if !out.iter().any(|(_, q)| q.signature() == p.signature()) {
                 out.push((k.clone(), p));
             }
         }
@@ -682,7 +878,7 @@ fn known_patterns(dim: &str, pos: [i32; 3], now: i64) -> Vec<(Key, Pattern)> {
 
 // ------------------------------------------------------------------------ planning
 
-/// A pattern as the planner sees it: item keys only.
+/// A pattern as the planner sees it: item-stack keys and `fluid:<id>` resource keys.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recipe {
     /// Primary output, retained for display and compatibility with existing planner callers.
@@ -918,7 +1114,7 @@ pub fn max_craftable(target: &str, stock: &HashMap<String, u64>, recipes: &[Reci
 pub fn recipes_of(pats: &[(Key, Pattern)]) -> Vec<Recipe> {
     pats.iter().map(|(_, p)| Recipe {
         output: p.out_key.clone(),
-        out_count: u64::from(p.output.count().max(1)),
+        out_count: p.primary_amount.max(1),
         outputs: p.output_amounts(),
         inputs: p.needs(),
     }).collect()
@@ -937,9 +1133,15 @@ struct Step {
     wait_since: i64,
     /// 1.15.4: how much of each declared output the machine already gave back for this batch.
     got: Vec<u32>,
-    /// 1.32.0: how many of each output storage held when inputs went in (an Importador may
+    /// 1.32.0: how many of each item output storage held when inputs went in (an Importador may
     /// bring results back instead of the Autofabricador, as in RS 2).
     base: Vec<u64>,
+    /// Fluid inputs extracted but not yet accepted by the machine for this batch.
+    fluid_feed_remaining: Vec<(String, u64)>,
+    /// Fluid outputs already recovered from the machine for this batch.
+    fluid_got: Vec<u32>,
+    /// Fluid quantities held when inputs went in, for Importer/External Storage recovery.
+    fluid_base: Vec<u64>,
     /// 1.42.2: how many crafts went into the machine at once (RS 2 puts the whole order in).
     batch: u32,
 }
@@ -1054,9 +1256,18 @@ fn job_to_nbt(j: &Job) -> Option<Tag> {
         sc.insert("cd".into(), Tag::String(s.crafter.0.as_str().into()));
         sc.insert("out".into(), Tag::String(s.pattern.out_key.as_str().into()));
         sc.insert("outs".into(), Tag::List(s.pattern.output_keys.iter().map(|key| Tag::String(key.as_str().into())).collect()));
+        sc.insert("sig".into(), Tag::String(s.pattern.signature().as_str().into()));
         sc.insert("proc".into(), Tag::Byte(if s.pattern.is_processing { 1 } else { 0 }));
         sc.insert("gots".into(), Tag::IntArray(s.got.iter().map(|value| *value as i32).collect()));
         sc.insert("bases".into(), Tag::LongArray(s.base.iter().map(|value| (*value).min(i64::MAX as u64) as i64).collect()));
+        sc.insert("ffeed".into(), Tag::List(s.fluid_feed_remaining.iter().map(|(id, amount)| {
+            let mut entry = Compound::new();
+            entry.insert("k".into(), Tag::String(id.as_str().into()));
+            entry.insert("n".into(), Tag::Long((*amount).min(i64::MAX as u64) as i64));
+            Tag::Compound(entry)
+        }).collect()));
+        sc.insert("fgot".into(), Tag::IntArray(s.fluid_got.iter().map(|value| *value as i32).collect()));
+        sc.insert("fbase".into(), Tag::LongArray(s.fluid_base.iter().map(|value| (*value).min(i64::MAX as u64) as i64).collect()));
         if let Some(w) = s.waiting_at {
             sc.insert("wx".into(), Tag::Int(w[0]));
             sc.insert("wy".into(), Tag::Int(w[1]));
@@ -1122,6 +1333,10 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
                 }).collect(),
                 _ => Vec::new(),
             };
+            let signature = match sc.get(&"sig".into()) {
+                Some(Tag::String(value)) => value.to_string().ok(),
+                _ => None,
+            };
             let waiting_at = match (sc.get(&"wx".into()), sc.get(&"wy".into()), sc.get(&"wz".into())) {
                 (Some(Tag::Int(x)), Some(Tag::Int(y)), Some(Tag::Int(z))) => Some([*x, *y, *z]),
                 _ => None,
@@ -1134,8 +1349,8 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
                 Some(Tag::Int(v)) if *v > 0 => *v as u32,
                 _ => 1,
             };
-            // Try to restore a live pattern from nearby autocrafters/storages by out_key.
-            let Some((crafter, pattern)) = restore_pattern(host, &cd, [cx, cy, cz], &out_key, &output_keys, is_processing, now) else {
+            // Try to restore a live pattern from nearby autocrafters/storages by its saved signature.
+            let Some((crafter, pattern)) = restore_pattern(host, &cd, [cx, cy, cz], &out_key, &output_keys, is_processing, signature.as_deref(), now) else {
                 all = false;
                 continue;
             };
@@ -1147,7 +1362,30 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
                 Some(Tag::LongArray(values)) => values.iter().map(|value| (*value).max(0) as u64).collect(),
                 _ => Vec::new(),
             };
-            steps.push_back(Step { crafter, pattern, left, waiting_at, wait_since: if waiting_at.is_some() { now } else { wait_since }, got, base, batch });
+            let fluid_feed_remaining = match sc.get(&"ffeed".into()) {
+                Some(Tag::List(values)) => values.iter().filter_map(|value| {
+                    let Tag::Compound(entry) = value else { return None };
+                    let id = match entry.get(&"k".into()) {
+                        Some(Tag::String(id)) => id.to_string().ok()?,
+                        _ => return None,
+                    };
+                    let amount = match entry.get(&"n".into()) {
+                        Some(Tag::Long(amount)) if *amount > 0 => *amount as u64,
+                        _ => return None,
+                    };
+                    Some((id, amount))
+                }).collect(),
+                _ => Vec::new(),
+            };
+            let fluid_got = match sc.get(&"fgot".into()) {
+                Some(Tag::IntArray(values)) => values.iter().map(|value| (*value).max(0) as u32).collect(),
+                _ => Vec::new(),
+            };
+            let fluid_base = match sc.get(&"fbase".into()) {
+                Some(Tag::LongArray(values)) => values.iter().map(|value| (*value).max(0) as u64).collect(),
+                _ => Vec::new(),
+            };
+            steps.push_back(Step { crafter, pattern, left, waiting_at, wait_since: if waiting_at.is_some() { now } else { wait_since }, got, base, fluid_feed_remaining, fluid_got, fluid_base, batch });
         }
     }
     let notify = matches!(c.get(&"avisar".into()), Some(Tag::Byte(1)));
@@ -1167,14 +1405,22 @@ fn restore_pattern(
     out_key: &str,
     output_keys: &[String],
     is_processing: bool,
+    signature: Option<&str>,
     now: i64,
 ) -> Option<(Key, Pattern)> {
     let _ = host;
     let pats = known_patterns(dim, pos, now);
     pats.iter()
-        .find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing && (output_keys.is_empty() || p.output_keys.as_slice() == output_keys))
+        .find(|(_, p)| {
+            p.out_key == out_key
+                && p.is_processing == is_processing
+                && signature.map_or_else(
+                    || output_keys.is_empty() || p.output_keys.as_slice() == output_keys,
+                    |sig| p.signature() == sig,
+                )
+        })
         .or_else(|| {
-            if output_keys.is_empty() {
+            if signature.is_none() && output_keys.is_empty() {
                 pats.iter().find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing)
             } else {
                 None
@@ -1206,6 +1452,9 @@ pub fn progress(panel: &Key) -> Option<String> {
 }
 
 fn name_of(host: &dyn Host, pats: &[(Key, Pattern)], key: &str) -> String {
+    if let Some(id) = fluid_id_from_key(key) {
+        return almacen::fluid_name(id);
+    }
     for (_, p) in pats {
         if let Some(index) = p.output_keys.iter().position(|output| output.as_str() == key)
             && let Some(stack) = p.outputs.get(index)
@@ -1264,6 +1513,9 @@ pub fn start_job(
                     wait_since: 0,
                     got: Vec::new(),
                     base: Vec::new(),
+                    fluid_feed_remaining: Vec::new(),
+                    fluid_got: Vec::new(),
+                    fluid_base: Vec::new(),
                     batch: 1,
                 })
                 .collect();
@@ -1302,11 +1554,52 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
     // storage (before, the result was created from nothing and the machine kept its own).
     if let Some(mpos) = step.waiting_at {
         let outputs = step.pattern.output_targets();
+        let fluid_outputs = step.pattern.fluid_output_targets();
         if step.got.len() != outputs.len() {
             step.got.resize(outputs.len(), 0);
         }
         if step.base.len() != outputs.len() {
             step.base = outputs.iter().map(|(key, _, _)| stored_count(host, level, sources, key)).collect();
+        }
+        if step.fluid_got.len() != fluid_outputs.len() {
+            step.fluid_got.resize(fluid_outputs.len(), 0);
+        }
+        let fluid_net = crate::rsnet::network(&*host, level, &step.crafter.0, step.crafter.1, time);
+        let fluid_store = crate::fluidos::Store::Net(&fluid_net);
+        if step.fluid_base.len() != fluid_outputs.len() {
+            let totals = crate::fluidos::totals(host, level, fluid_store);
+            step.fluid_base = fluid_outputs.iter().map(|(id, _)| totals.get(id).copied().unwrap_or(0)).collect();
+        }
+        if !step.fluid_feed_remaining.is_empty() {
+            let head = chain_head(&*host, level, step.crafter.1);
+            let side = generic_input_side(&*host, level, mpos, head);
+            let mut fed_any = false;
+            for (id, remaining) in &mut step.fluid_feed_remaining {
+                if *remaining == 0 {
+                    continue;
+                }
+                let accepted = insert_generic_fluid(host, level, mpos, side, id, *remaining);
+                *remaining = remaining.saturating_sub(accepted);
+                fed_any |= accepted > 0;
+            }
+            step.fluid_feed_remaining.retain(|(_, remaining)| *remaining > 0);
+            if fed_any {
+                step.wait_since = time;
+            }
+            if !step.fluid_feed_remaining.is_empty() {
+                if time - step.wait_since >= PROCESS_TIMEOUT {
+                    for (id, amount) in step.fluid_feed_remaining.drain(..) {
+                        let _ = crate::fluidos::insert(host, level, fluid_store, &id, amount);
+                    }
+                    clear_chain_outputs_lock(&*host, level, &step.crafter);
+                    step.waiting_at = None;
+                    let result = fluid_id_from_key(&step.pattern.out_key)
+                        .map(almacen::fluid_name)
+                        .unwrap_or_else(|| short_id(&step.pattern.output.item().id(&*host)));
+                    return Err(trs!("rsh.the_machine_did_not_return", result));
+                }
+                return Err(trs!("rsh.waiting_for_machine").into());
+            }
         }
         let mut complete = true;
         for (index, (key, proto, per_craft)) in outputs.iter().enumerate() {
@@ -1335,6 +1628,32 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
                 complete = false;
             }
         }
+        for (index, (id, per_craft)) in fluid_outputs.iter().enumerate() {
+            let want = per_craft.saturating_mul(step.batch.max(1));
+            if step.fluid_got[index] < want {
+                let need = want - step.fluid_got[index];
+                let room = crate::fluidos::network_room(host, level, fluid_store, id).min(u64::from(need)).min(u64::from(u32::MAX)) as u32;
+                let received = if room > 0 { take_machine_fluid_output(host, level, mpos, id, room) } else { 0 };
+                if received > 0 {
+                    let inserted = crate::fluidos::insert(host, level, fluid_store, id, u64::from(received)).min(u64::from(received)) as u32;
+                    if inserted < received {
+                        let _ = insert_generic_fluid(host, level, mpos, None, id, u64::from(received - inserted));
+                    }
+                    step.fluid_got[index] = step.fluid_got[index].saturating_add(inserted).min(want);
+                    step.fluid_base[index] = step.fluid_base[index].saturating_add(u64::from(inserted));
+                    step.wait_since = time;
+                } else if (time - step.wait_since).rem_euclid(10) == 0 {
+                    // A fluid may also return through a Fluid Interface or External Storage.
+                    let now = crate::fluidos::totals(host, level, fluid_store).get(id).copied().unwrap_or(0);
+                    if now >= step.fluid_base[index].saturating_add(u64::from(need)) {
+                        step.fluid_got[index] = want;
+                    }
+                }
+            }
+            if step.fluid_got[index] < want {
+                complete = false;
+            }
+        }
         if complete {
             let n = u64::from(step.batch.max(1));
             clear_chain_outputs_lock(&*host, level, &step.crafter);
@@ -1342,13 +1661,18 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
             step.wait_since = 0;
             step.got.clear();
             step.base.clear();
+            step.fluid_got.clear();
+            step.fluid_base.clear();
             step.batch = 1;
             return Ok(n);
         }
         if time - step.wait_since >= PROCESS_TIMEOUT {
             clear_chain_outputs_lock(&*host, level, &step.crafter);
             step.waiting_at = None;
-            return Err(trs!("rsh.the_machine_did_not_return", short_id(&step.pattern.output.item().id(&*host))));
+            let result = fluid_id_from_key(&step.pattern.out_key)
+                .map(almacen::fluid_name)
+                .unwrap_or_else(|| short_id(&step.pattern.output.item().id(&*host)));
+            return Err(trs!("rsh.the_machine_did_not_return", result));
         }
         return Err(trs!("rsh.waiting_for_machine").into());
     }
@@ -1364,6 +1688,7 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
     }
     // 1.42.2: a processing pattern puts the whole order (up to a stack) into the machine at
     // once, as RS 2 does; a crafting pattern still makes one at a time.
+    let fluid_net = step.pattern.is_processing.then(|| crate::rsnet::network(&*host, level, &step.crafter.0, step.crafter.1, time));
     let mut n: u64 = 1;
     if step.pattern.is_processing {
         n = step.left.clamp(1, MAX_BATCH);
@@ -1377,6 +1702,13 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
         for (k, need) in per {
             let have = stock.get(&k).map_or(0, |e| e.1);
             n = n.min(have / need.max(1));
+        }
+        if let Some(net) = fluid_net.as_ref() {
+            let fluids = crate::fluidos::extractable_totals(host, level, crate::fluidos::Store::Net(net));
+            for (id, need) in &step.pattern.fluid_inputs {
+                let have = fluids.get(id).copied().unwrap_or(0);
+                n = n.min(have / u64::from((*need).max(1)));
+            }
         }
         n = n.max(1);
     }
@@ -1396,6 +1728,29 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
             return Err(trs!("rsh.missing_from_storage", short_id(&p.item().id(&*host))));
         }
     }
+    let mut fluid_taken: Vec<(String, u64)> = Vec::new();
+    if step.pattern.is_processing
+        && let Some(net) = fluid_net.as_ref()
+    {
+        let fluid_store = crate::fluidos::Store::Net(net);
+        for (id, amount) in &step.pattern.fluid_inputs {
+            let wanted = u64::from(*amount).saturating_mul(n);
+            let got = crate::fluidos::extract(host, level, fluid_store, id, wanted);
+            if got != wanted {
+                if got > 0 {
+                    let _ = crate::fluidos::insert(host, level, fluid_store, id, got);
+                }
+                for (previous, previous_amount) in fluid_taken {
+                    let _ = crate::fluidos::insert(host, level, fluid_store, &previous, previous_amount);
+                }
+                for st in taken.into_iter().flatten() {
+                    store(host, level, sources, st, player);
+                }
+                return Err(trs!("rsh.missing_from_storage", almacen::fluid_name(id)));
+            }
+            fluid_taken.push((id.clone(), got));
+        }
+    }
 
     // --- Processing pattern: feed machine, then wait before crediting output ---
     if step.pattern.is_processing {
@@ -1407,11 +1762,24 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
             for st in taken.into_iter().flatten() {
                 store(host, level, sources, st, player);
             }
+            if let Some(net) = fluid_net.as_ref() {
+                for (id, amount) in fluid_taken {
+                    let _ = crate::fluidos::insert(host, level, crate::fluidos::Store::Net(net), &id, amount);
+                }
+            }
             return Err(trs!("rsh.no_furnace_or_machine_next_to_the_autocr").into());
         };
         let outputs = step.pattern.output_targets();
         step.got = vec![0; outputs.len()];
         step.base = outputs.iter().map(|(key, _, _)| stored_count(host, level, sources, key)).collect();
+        let fluid_outputs = step.pattern.fluid_output_targets();
+        step.fluid_got = vec![0; fluid_outputs.len()];
+        if let Some(net) = fluid_net.as_ref() {
+            let totals = crate::fluidos::totals(host, level, crate::fluidos::Store::Net(net));
+            step.fluid_base = fluid_outputs.iter().map(|(id, _)| totals.get(id).copied().unwrap_or(0)).collect();
+        } else {
+            step.fluid_base = vec![0; fluid_outputs.len()];
+        }
         // 1.42.2: how many of the `n` crafts the machine took (what it refused goes back).
         let fed_of = |cells: usize, refused: u32| -> u32 {
             if cells == 0 {
@@ -1421,7 +1789,8 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
         };
         let mut fed = n as u32;
         if kind == GENERIC {
-            // 1.32.0: RS 2: any block with an inventory (furnace, smoker, another mod's machine).
+            // 1.32.0: RS 2: any block with an inventory or fluid capability (furnace,
+            // processor, another mod's machine).
             let side = generic_input_side(&*host, level, mpos, head);
             // 1.35.0: a furnace's fuel (a second item that burns, such as coal) goes in by
             // the side to its fuel slot; the ingredient by the top.
@@ -1442,6 +1811,11 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
             if fed == 0 || (leftovers.len() == taken.iter().flatten().count() && !leftovers.is_empty()) {
                 for st in leftovers {
                     store(host, level, sources, st, player);
+                }
+                if let Some(net) = fluid_net.as_ref() {
+                    for (id, amount) in fluid_taken {
+                        let _ = crate::fluidos::insert(host, level, crate::fluidos::Store::Net(net), &id, amount);
+                    }
                 }
                 return Err(trs!("rsh.waiting_for_machine_it_is_full").into());
             }
@@ -1468,9 +1842,35 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
                 store(host, level, sources, st, player);
             }
             if fed == 0 {
+                if let Some(net) = fluid_net.as_ref() {
+                    for (id, amount) in fluid_taken {
+                        let _ = crate::fluidos::insert(host, level, crate::fluidos::Store::Net(net), &id, amount);
+                    }
+                }
                 return Err(trs!("rsh.waiting_for_machine_it_is_full").into());
             }
         }
+        let side = generic_input_side(&*host, level, mpos, head);
+        let mut fluid_feed_remaining = Vec::new();
+        for (id, amount) in fluid_taken {
+            let per_craft = step.pattern.fluid_inputs.iter()
+                .find(|(input, _)| input == &id)
+                .map_or(0u64, |(_, amount)| u64::from(*amount));
+            let wanted = per_craft.saturating_mul(u64::from(fed));
+            let unused = amount.saturating_sub(wanted);
+            if unused > 0
+                && let Some(net) = fluid_net.as_ref()
+            {
+                let _ = crate::fluidos::insert(host, level, crate::fluidos::Store::Net(net), &id, unused);
+            }
+            if wanted > 0 {
+                let accepted = insert_generic_fluid(host, level, mpos, side, &id, wanted);
+                if accepted < wanted {
+                    fluid_feed_remaining.push((id, wanted - accepted));
+                }
+            }
+        }
+        step.fluid_feed_remaining = fluid_feed_remaining;
         step.batch = fed.max(1);
         step.waiting_at = Some(mpos);
         step.wait_since = time;
@@ -1550,7 +1950,15 @@ fn find_processing_machine(
     for p in order {
         let Some(state) = level.block_state(&*host, p) else { continue };
         let id = state.block().id(&*host);
-        if generic_machine(&id) && level.capability(host, &ITEMS, p, None).is_some() {
+        if !generic_machine(&id) {
+            continue;
+        }
+        let side = generic_input_side(&*host, level, p, pos);
+        let has_items = level.capability(host, &ITEMS, p, side.clone()).is_some()
+            || level.capability(host, &ITEMS, p, None).is_some();
+        let has_fluids = level.capability(host, &FLUIDS, p, side).is_some()
+            || level.capability(host, &FLUIDS, p, None).is_some();
+        if has_items || has_fluids {
             return Some((p, GENERIC));
         }
     }
@@ -1618,6 +2026,63 @@ fn insert_generic(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], sid
         }
     }
     rest
+}
+
+/// Inserts `amount` millibuckets into a processing machine, using the face toward the crafter
+/// first and then its unsided capability. Returns the amount accepted.
+fn insert_generic_fluid(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], side: Option<Direction>, fluid: &str, amount: u64) -> u64 {
+    if amount == 0 {
+        return 0;
+    }
+    let Some(resource) = crate::fluidos::fluid_resource(&*host, fluid) else { return 0 };
+    let cap = level.capability(host, &FLUIDS, pos, side).or_else(|| level.capability(host, &FLUIDS, pos, None));
+    let Some(cap) = cap else { return 0 };
+    let mut left = amount;
+    for index in 0..cap.size(host) {
+        while left > 0 {
+            let offered = left.min(u64::from(u32::MAX)) as u32;
+            let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, index, &resource, offered)))
+                .unwrap_or(0)
+                .min(offered);
+            left -= u64::from(put);
+            if put == 0 {
+                break;
+            }
+        }
+        if left == 0 {
+            break;
+        }
+    }
+    amount - left
+}
+
+/// Takes up to `want` millibuckets of `fluid` from a processing machine's tanks.
+fn take_machine_fluid_output(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], fluid: &str, want: u32) -> u32 {
+    if want == 0 {
+        return 0;
+    }
+    let Some(resource) = crate::fluidos::fluid_resource(&*host, fluid) else { return 0 };
+    let mut got = 0u32;
+    for side in [None, Some(Direction::North), Some(Direction::South), Some(Direction::East), Some(Direction::West), Some(Direction::Up), Some(Direction::Down)] {
+        let Some(cap) = level.capability(host, &FLUIDS, pos, side) else { continue };
+        for index in 0..cap.size(host) {
+            if got >= want {
+                return got;
+            }
+            let Some(held) = cap.resource(host, index)
+                .and_then(|r| r.fluid().clone().key().map(|key| key.id(&*host)))
+            else { continue };
+            if held != fluid {
+                continue;
+            }
+            let take = (want - got).min(cap.amount(host, index));
+            if take > 0 {
+                got = got.saturating_add(host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, index, &resource, take)))
+                    .unwrap_or(0).min(take));
+            }
+        }
+    }
+    got
 }
 
 /// How many of `key` storage holds.
@@ -2125,35 +2590,7 @@ pub fn read_disk_patterns(host: &dyn Host, stack: &ItemStack) -> Vec<Pattern> {
 }
 
 fn pattern_from_compound(host: &dyn Host, c: &Compound) -> Option<Pattern> {
-    let Tag::List(ins) = c.get(&"in".into())? else { return None };
-    let output_compounds = pattern_output_compounds(c)?;
-    let outputs = output_compounds
-        .iter()
-        .map(|out| ItemStack::from_nbt(host, out))
-        .collect::<Option<Vec<_>>>()?;
-    let output = outputs.first()?.clone();
-    let output_keys = outputs.iter().map(|out| almacen::stack_key(host, out)).collect::<Option<Vec<_>>>()?;
-    let out_key = output_keys.first()?.clone();
-    let mut inputs = Vec::new();
-    let mut in_keys = Vec::new();
-    for tag in ins.iter().take(9) {
-        match tag {
-            Tag::Compound(cell) if !cell.is_empty() => {
-                let st = ItemStack::from_nbt(host, cell)?;
-                in_keys.push(Some(almacen::stack_key(host, &st)?));
-                inputs.push(almacen::keep_count(st, 1));
-            }
-            _ => {
-                inputs.push(None);
-                in_keys.push(None);
-            }
-        }
-    }
-    while inputs.len() < 9 {
-        inputs.push(None);
-        in_keys.push(None);
-    }
-    Some(Pattern { inputs, in_keys, output, out_key, outputs, output_keys, is_processing: c.get(&"proc".into()).is_some() })
+    pattern_from_body(host, c)
 }
 
 /// Write a list of patterns into a blank (or existing) disk. Returns the new stack.
@@ -2175,6 +2612,17 @@ pub fn write_disk_patterns(host: &dyn Host, mut disk: ItemStack, patterns: &[Pat
         pat.insert("out".into(), Tag::Compound(p.output.to_nbt(host)?));
         let outputs = p.outputs.iter().map(|stack| stack.to_nbt(host).map(Tag::Compound)).collect::<Option<Vec<_>>>()?;
         pat.insert("outs".into(), Tag::List(outputs));
+        for (field, values) in [("fin", &p.fluid_inputs), ("fout", &p.fluid_outputs)] {
+            if !values.is_empty() {
+                let list = values.iter().map(|(id, amount)| {
+                    let mut entry = Compound::new();
+                    entry.insert("k".into(), Tag::String(id.as_str().into()));
+                    entry.insert("n".into(), Tag::Long(i64::from(*amount)));
+                    Tag::Compound(entry)
+                }).collect();
+                pat.insert(field.into(), Tag::List(list));
+            }
+        }
         if p.is_processing {
             pat.insert("proc".into(), Tag::Byte(1));
         }

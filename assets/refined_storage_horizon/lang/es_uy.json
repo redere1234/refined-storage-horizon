@@ -1399,5 +1399,7 @@
   "rsh.fluid_disk_liquids": "§7Líquidos: %s/%s",
   "rsh.wrench_tip": "§7Clic derecho en un bloque del mod: lo gira",
   "rsh.portable_disk_slot": "§7El disco de almacenamiento de la rejilla",
-  "rsh.no_transmitter_in_range": "Ningún Transmisor inalámbrico de la red te alcanza"
+  "rsh.no_transmitter_in_range": "Ningún Transmisor inalámbrico de la red te alcanza",
+  "rsh.processing_bucket_fluid_marker": "§7En un patrón de procesamiento, cada cubo lleno en una entrada o salida representa 1000 mB.",
+  "rsh.ctrl_click_autocraft_preview": "§8Ctrl + clic: vista previa de autocrafteo"
 }

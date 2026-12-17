@@ -518,7 +518,7 @@ pub fn stack_key(host: &dyn Host, stack: &ItemStack) -> Option<String> {
 #[derive(Clone, Debug, PartialEq, PayloadCodec)]
 pub struct PanelRequest {
     pub version: VarInt,
-    /// 1.43.0: RS 2's autocrafting preview: the item asked for ("" for none), how many, and
+    /// 1.43.0: RS 2's autocrafting preview: the item or `fluid:<id>` asked for ("" for none), how many, and
     /// what to do (0 preview, 1 start, 2 the most it can make, 3 start and notify).
     pub ask: String,
     pub qty: VarLong,
@@ -556,6 +556,8 @@ pub struct PanelEntry {
 pub struct FluidEntry {
     pub id: String,
     pub mb: VarLong,
+    /// An autocrafting pattern in this network can make the fluid.
+    pub craft: bool,
 }
 
 /// Server → client: the list.
@@ -957,13 +959,20 @@ fn serve_request(req: PanelRequest, cx: &mut dyn IPayloadContext) -> Result<(), 
         }
         let prev = with(&PREVIEWS, |m| m.remove(&player.uuid())).unwrap_or_default();
         // 1.46.0: the network's fluids too (only for the Panels).
-        let fluids: Vec<(String, u64)> = match (player.container_menu(&*host).and_then(|m| m.kind(&*host)).flatten(), host.level(&key.0)) {
+        let fluids: Vec<(String, u64, bool)> = match (player.container_menu(&*host).and_then(|m| m.kind(&*host)).flatten(), host.level(&key.0)) {
             (Some(k), Some(level)) if reach && (k == MENU || k == MENU_CRAFT) => {
                 let net = crate::rsnet::network(&*host, level, &key.0, key.1, time);
                 if net.shape.members.is_empty() {
                     Vec::new()
                 } else {
-                    crate::fluidos::totals(host, level, crate::fluidos::Store::Net(&net)).into_iter().filter(|(_, n)| *n > 0).take(256).collect()
+                    let mut all: BTreeMap<String, (u64, bool)> = crate::fluidos::totals(host, level, crate::fluidos::Store::Net(&net))
+                        .into_iter().map(|(id, amount)| (id, (amount, false))).collect();
+                    for (_, pattern) in crate::autocraft::net_patterns(&net, time) {
+                        for (id, _) in pattern.craftable_fluids() {
+                            all.entry(id).and_modify(|entry| entry.1 = true).or_insert((0, true));
+                        }
+                    }
+                    all.into_iter().take(256).map(|(id, (amount, craft))| (id, amount, craft)).collect()
                 }
             }
             _ => Vec::new(),
@@ -972,7 +981,7 @@ fn serve_request(req: PanelRequest, cx: &mut dyn IPayloadContext) -> Result<(), 
             m.insert(player.uuid(), (key.clone(), fluids.iter().map(|f| f.0.clone()).collect()));
         });
         PanelReply {
-            fluids: fluids.iter().map(|(id, n)| FluidEntry { id: id.clone(), mb: VarLong((*n).min(i64::MAX as u64) as i64) }).collect(),
+            fluids: fluids.iter().map(|(id, n, craft)| FluidEntry { id: id.clone(), mb: VarLong((*n).min(i64::MAX as u64) as i64), craft: *craft }).collect(),
             prev_tag: prev.tag,
             prev_state: VarInt(prev.state),
             prev_qty: VarLong(prev.qty as i64),
@@ -1486,6 +1495,15 @@ pub(crate) fn aggregate(host: &mut dyn ServerHost, level: LevelRef, sources: &[S
     map
 }
 
+/// Quantities available to the autocrafting planner: item storage plus network fluids.
+fn planner_stock(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], net: &crate::rsnet::Net) -> HashMap<String, u64> {
+    let mut stock: HashMap<String, u64> = aggregate(host, level, sources).into_iter().map(|(key, (_, amount))| (key, amount)).collect();
+    for (id, amount) in crate::fluidos::extractable_totals(host, level, crate::fluidos::Store::Net(net)) {
+        stock.insert(crate::autocraft::fluid_resource_key(&id), amount);
+    }
+    stock
+}
+
 /// The list shown: the most plentiful `max` items, in key order.
 pub fn build_list(map: BTreeMap<String, (ItemStack, u64)>, max: usize) -> (Vec<Listed>, bool) {
     let mut all: Vec<Listed> = map.into_iter().map(|(key, (proto, count))| Listed { key, proto, count, craft: false }).collect();
@@ -1794,8 +1812,16 @@ fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemSt
     if !blank_ok || blank.count() == 0 {
         return false;
     }
-    let inputs: Vec<Option<ItemStack>> = MATRIX.map(|i| items[i].clone().and_then(|st| keep_count(st, 1))).collect();
+    let inputs: Vec<Option<ItemStack>> = MATRIX.map(|i| items[i].clone().and_then(|st| keep_count(st, 1)));
     let recipe = if force_processing { None } else { craft_match(&*host, level, items) };
+    // Processing patterns can declare fluids by placing a filled bucket in an input cell or
+    // output ghost cell. It is a design-time marker; the machine receives actual mB through
+    // its fluid capability, not the bucket item.
+    let (item_inputs, fluid_inputs) = if force_processing {
+        split_bucket_fluids(&*host, &inputs)
+    } else {
+        (inputs.clone(), Vec::new())
+    };
     // 1.39.0: in processing mode the nine ghost cells are the complete output set.
     let chosen: Vec<ItemStack> = proc_out
         .as_ref()
@@ -1804,15 +1830,21 @@ fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemSt
         .filter(|stack| stack.count() > 0)
         .cloned()
         .collect();
-    if proc_out.is_some() && chosen.is_empty() {
+    let (item_outputs, fluid_outputs) = split_bucket_fluids(&*host, &chosen.iter().cloned().map(Some).collect::<Vec<_>>());
+    let item_outputs: Vec<ItemStack> = item_outputs.into_iter().flatten().collect();
+    if proc_out.is_some() && item_outputs.is_empty() && fluid_outputs.is_empty() {
         return false;
     }
     let encoded = match recipe {
-        _ if !chosen.is_empty() => crate::autocraft::encode_processing_pattern_many(&*host, &inputs, &chosen),
+        _ if force_processing && (!item_outputs.is_empty() || !fluid_outputs.is_empty()) => {
+            crate::autocraft::encode_processing_pattern_mixed(&*host, &item_inputs, &item_outputs, &fluid_inputs, &fluid_outputs)
+        }
         Some(m) => crate::autocraft::encode_pattern(&*host, &inputs, &m.output),
         // 1.15.3: no crafting recipe: a processing pattern when the matrix is one item the
         // fundidor or triturador can process (before, processing patterns could not be made).
-        None => processing_output(&*host, &inputs).and_then(|out| crate::autocraft::encode_processing_pattern(&*host, &inputs, &out)),
+        None => processing_output(&*host, &item_inputs).and_then(|out| {
+            crate::autocraft::encode_processing_pattern_mixed(&*host, &item_inputs, std::slice::from_ref(&out), &fluid_inputs, &[])
+        }),
     };
     let Some(encoded) = encoded else { return false };
     if to_disk {
@@ -1823,6 +1855,29 @@ fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemSt
         items[SLOT_BLANK] = blank.shrink(1);
     }
     true
+}
+
+/// Interprets filled buckets in processing-pattern cells as fluid markers (1000 mB each).
+/// Buckets whose matching fluid is not registered remain ordinary item inputs/outputs.
+fn split_bucket_fluids(host: &dyn Host, stacks: &[Option<ItemStack>]) -> (Vec<Option<ItemStack>>, Vec<(String, u32)>) {
+    let mut items = Vec::with_capacity(stacks.len());
+    let mut fluids = BTreeMap::<String, u32>::new();
+    for stack in stacks {
+        let Some(stack) = stack else {
+            items.push(None);
+            continue;
+        };
+        let fluid = fluid_of_bucket(&stack.item().id(host)).filter(|id| host.fluid_key(id).is_some());
+        if let Some(fluid) = fluid {
+            let amount = (crate::tank::BUCKET as u64).saturating_mul(u64::from(stack.count())).min(u64::from(u32::MAX)) as u32;
+            let total = fluids.entry(fluid).or_default();
+            *total = total.saturating_add(amount);
+            items.push(None);
+        } else {
+            items.push(Some(stack.clone()));
+        }
+    }
+    (items, fluids.into_iter().filter(|(_, amount)| *amount > 0).collect())
 }
 
 /// 1.15.3: what the fundidor (or else the triturador) makes from the matrix, when every
@@ -3188,7 +3243,7 @@ fn request_craft(
     };
     let net = crate::rsnet::network_of(&*host, level, key, time);
     let pats = crate::autocraft::net_patterns(&net, time);
-    let stock: HashMap<String, u64> = aggregate(host, level, sources).into_iter().map(|(k, (_, n))| (k, n)).collect();
+    let stock = planner_stock(host, level, sources, &net);
     let qty = qty.saturating_mul(ups.batch_mult()).max(1);
     crate::autocraft::start_job(
         &*host,
@@ -3211,7 +3266,7 @@ fn request_craft(
 fn preview_craft(host: &mut dyn ServerHost, level: LevelRef, key: &Key, sources: &[Source], ups: PanelUps, time: i64, player: u128, ask: &str, qty: u64, mode: i32) -> PreviewOut {
     let net = crate::rsnet::network_of(&*host, level, key, time);
     let pats = crate::autocraft::net_patterns(&net, time);
-    let stock: HashMap<String, u64> = aggregate(host, level, sources).into_iter().map(|(k, (_, n))| (k, n)).collect();
+    let stock = planner_stock(host, level, sources, &net);
     let recipes = crate::autocraft::recipes_of(&pats);
     let depth = ups.craft_depth();
     let max = crate::autocraft::MAX_CRAFTS;
@@ -3887,6 +3942,21 @@ fn cached(host: &dyn ClientHost, cache: &mut HashMap<String, (ItemStack, String,
     Some(c)
 }
 
+/// Cached item or fluid resource (fluid keys have the separate `fluid:<id>` namespace).
+fn cached_resource(host: &dyn ClientHost, cache: &mut HashMap<String, (ItemStack, String, String)>, key: &str) -> Option<(ItemStack, String, String)> {
+    if !key.starts_with("fluid:") {
+        return cached(host, cache, key);
+    }
+    if let Some(cached) = cache.get(key) {
+        return Some(cached.clone());
+    }
+    let fluid = key.strip_prefix("fluid:")?;
+    let stack = crate::autocraft::fluid_icon_stack(host, fluid)?;
+    let value = (stack.clone(), fluid_name(fluid), stack.item().id(host));
+    cache.insert(key.to_string(), value.clone());
+    Some(value)
+}
+
 /// Client tick: apply the latest reply, ask again every 10 ticks while the screen is drawn.
 pub fn client_tick(host: &mut dyn ClientHost) {
     let reply = INBOX.lock().ok().and_then(|mut g| g.take());
@@ -3918,7 +3988,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                 if let Some((stack, _, _)) = icon {
                     let key = format!("fluid:{}", f.id);
                     let count = f.mb.0.max(0) as u64;
-                    entries.push(CEntry { changed: stamp(&key, count), name: fluid_name(&f.id), id: f.id.clone(), fluid: Some(f.id), key, stack, count, index: i as u32, craft: false });
+                    entries.push(CEntry { changed: stamp(&key, count), name: fluid_name(&f.id), id: f.id.clone(), fluid: Some(f.id), key, stack, count, index: i as u32, craft: f.craft });
                 }
             }
             if let Some(rest) = r.output.strip_prefix(PROC_MARK) {
@@ -3944,13 +4014,13 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                 } else {
                     let mut rows = Vec::new();
                     for row in &r.prev_rows {
-                        if let Some((st, name, _)) = cached(&*host, &mut s.cache, &row.snbt) {
+                        if let Some((st, name, _)) = cached_resource(&*host, &mut s.cache, &row.snbt) {
                             rows.push((st, name, row.available.0.max(0) as u64, row.craft.0.max(0) as u64, row.missing.0.max(0) as u64));
                         }
                     }
                     let mut tree = Vec::new();
                     for t in &r.prev_tree {
-                        if let Some((st, name, _)) = cached(&*host, &mut s.cache, &t.snbt) {
+                        if let Some((st, name, _)) = cached_resource(&*host, &mut s.cache, &t.snbt) {
                             tree.push((t.depth.0.max(0) as u32, st, name, t.qty.0.max(0) as u64, t.kind.0.clamp(0, 2) as u8));
                         }
                     }
@@ -4286,6 +4356,9 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
                     draw.gui_draw_item_with(&e.stack, [x, y], Some(""));
                 }
                 small_count(draw, &label, x, y);
+                if e.fluid.is_some() && e.craft {
+                    draw.text("+", [x + 11.0, y + 1.0], 0xFF20_8020, false);
+                }
             }
         }
         // Scrollbar: RS's knob (icons.png 232,0, greyed at 244,0 when there is nothing to scroll).
@@ -4469,22 +4542,22 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
         let vis = visible(s);
         let entry = vis.get(s.scroll * COLS + cell).map(|&i| &s.entries[i]);
         let index = entry.map_or(EMPTY_CELL, |e| e.index);
-        // 1.46.0: a fluid: the click goes with the bucket on the cursor.
-        if let Some(e) = entry
-            && e.fluid.is_some()
-        {
-            return Some(FLUID_FLAG | (e.index as i32 & 0xFFFF));
-        }
-        // 1.14.0: a crafting request: what only a pattern makes (count 0), or Ctrl + click on
-        // anything a pattern makes. Left 1, right 16, shift 64. Carrying an item still stores it.
-        // 1.46.0: Alt + click asks for crafting too (RS 2's alternative to Ctrl on some keyboards).
+        // 1.14.0: Ctrl/Alt opens the crafting preview for a fluid resource too; ordinary fluid
+        // clicks keep the bucket transfer behavior, including when a craftable fluid has zero stock.
         let ctrl = host.is_key_down("key.keyboard.left.control")
             || host.is_key_down("key.keyboard.right.control")
             || host.is_key_down("key.keyboard.left.alt")
             || host.is_key_down("key.keyboard.right.alt");
+        if let Some(e) = entry {
+            if e.fluid.is_some() && !(e.craft && ctrl) {
+                return Some(FLUID_FLAG | (e.index as i32 & 0xFFFF));
+            }
+        }
+        // 1.14.0: a crafting request: what only a pattern makes (count 0), or Ctrl + click on
+        // anything a pattern makes. Left 1, right 16, shift 64. Carrying an item still stores it.
         if let Some(e) = entry
             && e.craft
-            && (e.count == 0 || ctrl)
+            && (if e.fluid.is_some() { ctrl } else { e.count == 0 || ctrl })
         {
             // 1.43.0: RS 2 opens its autocrafting preview: amount, resources, Start.
             s.focused = false;
@@ -4492,7 +4565,13 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
                 key: e.key.clone(),
                 stack: e.stack.clone(),
                 name: e.name.clone(),
-                amount: if shift { "64".into() } else { "1".into() },
+                amount: if e.fluid.is_some() {
+                    if shift { "64000".into() } else { "1000".into() }
+                } else if shift {
+                    "64".into()
+                } else {
+                    "1".into()
+                },
                 notify: false,
                 asked: String::new(),
                 edited_at: 0,
@@ -4635,11 +4714,16 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
         let Some(&i) = vis.get(s.scroll * COLS + cell) else { return Vec::new() };
         let e = &s.entries[i];
         if e.fluid.is_some() {
-            return vec![
+            let mut lines = vec![
                 e.name.clone(),
                 tr!("rsh.mb_in_storage", crate::extras::thousands(e.count.min(u32::MAX as u64) as u32)),
                 tr!("rsh.empty_bucket_takes_1000_mb_full_bucket_p").into(),
             ];
+            if e.craft {
+                lines.push(tr!("rsh.can_be_crafted_pattern").into());
+                lines.push(tr!("rsh.ctrl_click_autocraft_preview").into());
+            }
+            return lines;
         }
         let mut v = vec![e.name.clone(), tr!("rsh.in_storage", crate::extras::thousands(e.count.min(u32::MAX as u64) as u32))];
         if e.count > 0 {

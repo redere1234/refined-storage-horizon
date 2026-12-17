@@ -137,6 +137,20 @@ fn discs(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, insertion
 
 /// What liquids the store holds, in millibuckets.
 pub fn totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> BTreeMap<String, u64> {
+    totals_matching(host, level, store, |cfg| cfg.visible())
+}
+
+/// Amounts that the network is allowed to extract, for autocrafting plans and batches.
+pub fn extractable_totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> BTreeMap<String, u64> {
+    totals_matching(host, level, store, |cfg| cfg.can_extract())
+}
+
+fn totals_matching(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    store: Store<'_>,
+    allows_tanks: impl Fn(&crate::rscfg::StoreCfg) -> bool,
+) -> BTreeMap<String, u64> {
     let mut map = BTreeMap::new();
     for (_, _, d, _, _) in discs(host, level, store, false) {
         for (k, n) in entries(&d) {
@@ -144,7 +158,7 @@ pub fn totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> B
         }
     }
     // 2.1.2: and the tanks of the network's External Storages.
-    for cap in ext_tanks(host, level, store, false, |c| c.visible()) {
+    for cap in ext_tanks(host, level, store, true, allows_tanks) {
         for i in 0..cap.size(host) {
             let n = cap.amount(host, i);
             if n == 0 {
@@ -394,7 +408,7 @@ pub fn bucket_use(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, leve
     moved
 }
 
-fn fluid_resource(host: &dyn Host, id: &str) -> Option<FluidResource> {
+pub(crate) fn fluid_resource(host: &dyn Host, id: &str) -> Option<FluidResource> {
     let key = host.fluid_key(id)?;
     Some(FluidResource::of(&FluidStack::new(key, 1)))
 }

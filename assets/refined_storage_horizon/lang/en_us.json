@@ -1399,5 +1399,7 @@
   "rsh.fluid_disk_liquids": "§7Liquids: %s/%s",
   "rsh.wrench_tip": "§7Right click a block of the mod: turns it",
   "rsh.portable_disk_slot": "§7The grid's storage disk",
-  "rsh.no_transmitter_in_range": "No Wireless Transmitter of the network reaches you"
+  "rsh.no_transmitter_in_range": "No Wireless Transmitter of the network reaches you",
+  "rsh.processing_bucket_fluid_marker": "§7In a processing pattern, each filled bucket in an input or output cell represents 1000 mB.",
+  "rsh.ctrl_click_autocraft_preview": "§8Ctrl + click: autocrafting preview"
 }
