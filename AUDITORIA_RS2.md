@@ -2,7 +2,7 @@
 
 **Fecha:** 17 de diciembre de 2026<br>
 **Rama de trabajo:** `arena/a6190e70-refined-storage-horizon`<br>
-**Commit de implementación compilado:** `3a86b03`<br>
+**Commit de implementación validado en CI:** `b4cd503`<br>
 **Horizon (base comparada):** 2.1.7, commit `e0aebbda`<br>
 **Referencia:** `refinedmods/refinedstorage2`, `develop` en `d33a173017a1b518afa67524ba920d5833bdbabf` (14 de octubre de 2026). El sitio oficial consultado muestra Refined Storage 3.2.1, publicada el 7 de junio de 2026.
 
@@ -12,35 +12,37 @@
 
 Horizon ya incluye una implementación amplia del núcleo: redes y cables de colores, discos y almacenamiento de ítems y fluidos, rejillas, puertos, autocrafteo, Relay, seguridad, dispositivos inalámbricos, mejoras y varias interfaces de gestión. También están implementados varios detalles recientes de RS 2, como prioridades de autocrafters, cadenas, filtros de vista/búsqueda del Gestor y la previsualización de autocrafteo con vista de árbol, cantidad máxima y notificación.
 
-Las brechas más importantes no son “faltan todos estos bloques”, sino **diferencias de semántica o funciones concretas**. En esta rama ya se implementaron cambios para las brechas iniciales de seguridad, prioridades de almacenamiento y coproductos de autocrafteo; aún falta validarlos con Rust/juego. Después, las brechas pendientes de mayor alcance son recetas fluidas y conectividad inalámbrica entre dimensiones. Mejoras de almacenamiento y de la Rejilla ampliarían la paridad, pero son menos urgentes.
+Las brechas más importantes no son “faltan todos estos bloques”, sino **diferencias de semántica o funciones concretas**. En esta rama están implementadas la seguridad fail-closed, las prioridades de almacenamiento, los coproductos de autocrafteo y los patrones de procesamiento mixtos de ítems/fluidos. GitHub Actions compiló el mod, ejecutó las pruebas Rust y verificó el `.hmod` en `b4cd503`; lo que falta de esta etapa es probar el ciclo de transferencia con máquinas dentro del juego. Después, las brechas de mayor alcance son alternativas de ingredientes/tipos de receta y conectividad inalámbrica entre dimensiones. Mejoras de almacenamiento y de la Rejilla ampliarían la paridad, pero son menos urgentes.
 
 ### Estado de trabajo en esta rama
 
-- **Implementado en la rama:** seguridad fail-closed y combinación de gestores; prioridades separadas con compatibilidad de guardados/tarjetas antiguas; coproductos en patrones de procesamiento y planificador; modo de bloqueo «esperar todos los resultados». GitHub Actions ya compiló el mod y validó el `.hmod`; quedan pruebas Rust/runtime.
-- **Aún pendiente:** patrones de fluidos/recetas mixtas, alternativas por tags/fuzzy en patrones, stonecutter y mesa de herrería, enlace de redes entre dimensiones, Monitor de fluidos/autocrafteo, upgrades de discos, fuzzy mode de filtros y las brechas de Grid/herramientas restantes.
+- **Implementado y validado en CI:** seguridad fail-closed y combinación de gestores; prioridades separadas con compatibilidad de guardados/tarjetas antiguas; coproductos en patrones de procesamiento y planificador; modo de bloqueo «esperar todos los resultados»; patrones mixtos y fluid-only para autocrafting de procesamiento, con stock de fluidos extraíbles en el planificador/preview.
+- **Cobertura aún pendiente:** la prueba nueva verifica codificación/lectura de patrones y planificación de ítems/fluidos, no el ciclo completo de alimentar y vaciar una máquina real. La ejecución dentro del juego sigue pendiente.
+- **Otras brechas pendientes:** alternativas por tags/fuzzy en patrones, stonecutter y mesa de herrería, enlace de redes entre dimensiones, Monitor de fluidos/autocrafteo, upgrades de discos, fuzzy mode de filtros y las brechas de Grid/herramientas restantes.
 - Las integraciones opcionales (JEI/REI/EMI, Mekanism, Quartz Arsenal, Curios/Trinkets) siguen **fuera del núcleo requerido**.
 
 ## Hallazgos priorizados
 
-### P0 — Seguridad: corregida en la rama; compilación CI aprobada, faltan pruebas/runtime
+### P0 — Seguridad: corregida y validada en CI; falta prueba en juego
 
 1. Una red con Gestor(es) de seguridad y sin tarjeta aplicable ahora **deniega**; redes sin gestores siguen abiertas.
 2. `decide_managers()` evalúa primero las reglas personales de todos los gestores: cualquier denegación prevalece y una concesión basta solo si no hay denegación. Si ningún gestor tiene regla personal aplicable, se evalúan los fallbacks con la misma precedencia. El orden de recorrido ya no decide el resultado.
 3. `permitted()` consulta `ServerHost::operator_level(uuid)` y da bypass a niveles mayores que cero, según la API de Horizon.
 
-**Estado:** implementado en `src/rs2.rs`; se actualizaron las aserciones de `src/fase3_tests.rs` para falta de tarjetas, varios gestores/fallbacks y niveles de operador. GitHub Actions compiló el mod y pasó `cargo horizon-mod check` en el commit `3a86b03`; las pruebas unitarias Rust no forman parte de ese workflow y siguen sin ejecutarse localmente porque no hay `cargo`/`rustc`.<br>
-**Pendiente:** ejecutar esas pruebas y confirmar en juego la política de denegación prioritaria y el bypass de operadores.
+**Estado:** implementado en `src/rs2.rs`; se actualizaron las aserciones de `src/fase3_tests.rs` para falta de tarjetas, varios gestores/fallbacks y niveles de operador. En el workflow [49989214516](https://github.com/redere1234/refined-storage-horizon/actions/runs/49989214516), el build, `cargo test --all-targets` y `cargo horizon-mod check` pasaron en `b4cd503`.<br>
+**Pendiente:** confirmar en juego la política de denegación prioritaria y el bypass de operadores.
 
-### P1 — Autocrafteo: el modelo actual sigue siendo esencialmente de ítems
+### P1 — Autocrafteo: patrones mixtos de procesamiento implementados; quedan alternativas y tipos de receta
 
-- **No hay patrones de fluidos ni recetas mixtas.** `Pattern` y el planificador siguen operando con `ItemStack`; Horizon almacena fluidos, pero no los fabrica.
-- **Coproductos de patrones de procesamiento:** implementados en el árbol de trabajo. El codificador conserva las nueve salidas, el disco de patrones las persiste, la Rejilla las marca como fabricables y el planificador consume coproductos al construir recetas. El autocrafter espera a que vuelva el conjunto declarado. Falta ejecutar pruebas Rust y probar máquinas reales.
+- **Ítems + fluidos:** los patrones de procesamiento serializan entradas/salidas de ítems y cantidades de fluidos; también admiten recetas fluid-only con icono de cubo. El planificador usa claves `fluid:<id>` y stock extraíble, y la previsualización/solicitud de autocrafteo incluye los resultados fluidos.
+- **Transferencia a máquinas:** `craft_one` extrae los fluidos requeridos, alimenta la capacidad de la máquina y conserva solo el remanente que la capacidad rechazó para reintentar; al vencer el timeout, devuelve ese remanente al almacenamiento. También recoge salidas fluidas. La revisión del flujo no encontró una segunda inserción de la misma cantidad aceptada. Sin embargo, la prueba actual cubre codificación/lectura y planificación, no una máquina con capacidad fluida de extremo a extremo.
+- **Coproductos de patrones de procesamiento:** el codificador conserva las salidas declaradas, el disco de patrones las persiste, la Rejilla las marca como fabricables y el planificador consume coproductos al construir recetas. El autocrafter espera el conjunto declarado; compilación y pruebas Rust pasaron en CI.
+- **Bloqueo «hasta recibir todos los resultados»:** implementado; la cabeza de la cadena bloquea nuevas inserciones de procesamiento hasta recibir cada salida declarada. La compilación y pruebas Rust pasaron en CI.
 - **No se encontraron alternativas de ingredientes por tag.** El patrón local guarda un ítem concreto por entrada; RS 2 permite alternativas, incluidos tags de Minecraft, y fuzzy mode en patrones.
-- **Bloqueo «hasta recibir todos los resultados»:** implementado en el árbol de trabajo. La cabeza de la cadena bloquea nuevas inserciones de procesamiento hasta recibir cada salida declarada; la prueba unitaria está añadida, pero no ejecutada.
 - **La Rejilla de patrones no codifica piedra/cortador ni mesa de herrería.** La codificación local resuelve recetas de crafteo y patrones de procesamiento; RS 2 documenta ambos tipos adicionales.
 
-**Evidencia local:** `src/autocraft.rs` (serialización de patrones, coproductos, planificación y bloqueo); `src/almacen.rs` (salidas de la Rejilla de patrones).<br>
-**Pendiente:** modelar fluidos y alternativas de ingredientes, añadir tipos de receta y validar en Rust/juego los cambios implementados.
+**Evidencia local:** `src/autocraft.rs` (serialización, planificación, transferencia y bloqueo), `src/fluidos.rs` (stock y operaciones de fluidos), `src/almacen.rs` (preview/solicitud) y `src/ext_tests.rs` (codificación/lectura/planificación mixta).<br>
+**Pendiente:** prueba de juego de una máquina fluida real; añadir alternativas de ingredientes y tipos de receta adicionales.
 
 ### P1 — Emisor/Receptor: no enlazan redes entre dimensiones
 
@@ -58,7 +60,8 @@ El monitor local configura un `ItemStack`, enseña la cantidad de ítems y permi
 
 ### P2 — Almacenamiento, filtros y Relay
 
-- **Prioridades separadas de almacenamiento:** implementadas en el árbol de trabajo para inserción y extracción, con fallback/migración de `K_PRIO` y compatibilidad al copiar tarjetas antiguas. La ordenación de ítems, External Storage y discos de fluido consulta la prioridad de la operación; los tanques externos también se ordenan por ella. En fluidos todavía se procesan primero los discos y después los tanques externos, así que no hay un orden único entre ambos tipos de destino.
+- **Prioridades separadas de almacenamiento:** implementadas y cubiertas por la validación CI para inserción y extracción, con fallback/migración de `K_PRIO` y compatibilidad al copiar tarjetas antiguas. La ordenación de ítems, External Storage y discos de fluido consulta la prioridad de la operación; los tanques externos también se ordenan por ella. En fluidos todavía se procesan primero los discos y después los tanques externos, así que no hay un orden único entre ambos tipos de destino.
+- **Revisión de los totales de fluidos:** `totals_matching()` llama a `ext_tanks()` con prioridad de extracción incluso para `totals()`. Ese argumento solo cambia el orden; los permisos los determina aparte `allows_tanks`, y el agregado deduplica tanques físicos antes de sumarlos. Por tanto, el orden no cambia el total ni encontré un fallo funcional ahí.
 - **No hay mejora de discos/bloques de almacenamiento existentes.** Las recetas locales inspeccionadas fabrican discos nuevos a partir de carcasa + pieza de capacidad; no encontré una receta que acepte el disco existente y una pieza superior, devuelva la pieza vieja y conserve los datos, como permite RS 2.
 - **Los filtros no exponen fuzzy mode.** `Filter` conserva IDs y modo de lista blanca/negra; no hay ajuste para comparar atributos/componentes de un recurso. RS 2 ofrece fuzzy mode en las configuraciones aplicables.
 - **Relay con menos configuración de subred.** Horizon implementa redstone y el paso de energía, seguridad, almacenamiento y autocrafteo. No encontré controles del Relay para filtrar los recursos/patrones expuestos ni para definir acceso, fuzzy mode y prioridades de su almacenamiento de salida, que RS 2 documenta.
@@ -83,14 +86,14 @@ El monitor local configura un `ItemStack`, enseña la cantidad de ítems y permi
 
 ## Diferencias que no son “faltantes” absolutos
 
-- **Fluidos:** Horizon ya tiene discos, bloques, rejilla e interfaz de fluidos. RS 2 moderno unificó recursos líquidos (y los químicos con integraciones) en la Grid/Interface principal; Horizon conserva dispositivos separados. Eso es una divergencia de organización/UI, no ausencia de almacenamiento de fluidos.
+- **Fluidos:** Horizon ya tiene discos, bloques, rejilla e interfaz de fluidos y, en esta rama, patrones de procesamiento mixtos de ítems/fluidos. RS 2 moderno unificó recursos líquidos (y los químicos con integraciones) en la Grid/Interface principal; Horizon conserva dispositivos separados. Es una divergencia de organización/UI, no ausencia de almacenamiento de fluidos.
 - **Integraciones:** JEI/REI/EMI, Mekanism (químicos y QIO), Quartz Arsenal (incluida la Wireless Crafting Grid) y Curios/Trinkets se documentan como addons o integraciones de RS 2. No las clasifico como faltantes del núcleo Horizon; conviene tratarlas como objetivos opcionales y dependientes del ecosistema Horizon.
 - **La implementación ya cubre mucho del núcleo.** Están presentes, entre otros, el Relay por categorías, tarjetas normales y fallback, permisos básicos, filtro/lista blanca o negra, almacenamiento externo, interfaz de discos, red inalámbrica dentro de una dimensión, cadenas/prioridad/visibilidad del autocrafter, y filtros de vista/búsqueda del Gestor.
 
 ## Orden sugerido de trabajo restante
 
-1. **Validar lo implementado en esta rama:** ejecutar pruebas/compilación Rust y revisar seguridad, coproductos, bloqueo y prioridades en juego; resolver fallos antes de ampliar alcance.
-2. **Autocrafteo:** diseñar el modelo tipado de fluidos + ítems y después añadir alternativas por tags/fuzzy y stonecutter/mesa de herrería.
+1. **Validación en juego:** probar el ciclo completo de un patrón mixto (entrada fluida, proceso, salida fluida/coproducto) y confirmar seguridad, bloqueo y prioridades; CI ya pasó compilación, tests y verificación `.hmod`.
+2. **Paridad de autocrafteo:** añadir alternativas por tags/fuzzy y stonecutter/mesa de herrería.
 3. **Conectividad:** enlazar redes entre dimensiones si Horizon lo permite.
 4. **Paridad de almacenamiento:** upgrades de discos con conservación de datos, fuzzy mode de filtros y controles avanzados del Relay.
 5. **Experiencia:** Monitor de fluidos/autocrafteo, DSL y pins de la Rejilla, patrones del inventario y mejoras de herramienta/tarjeta de configuración.
@@ -98,11 +101,11 @@ El monitor local configura un `ItemStack`, enseña la cantidad de ítems y permi
 
 ## Verificación y límites de esta auditoría
 
-- `git diff --check` **pasó**. `python3 .github/scripts/verify.py` **pasó**: versión, metadatos, JSON y changelog coherentes. También se parsearon 27 JSON bajo los directorios de menús e idiomas (incluidos los 12 archivos tocados).
-- Tree-sitter encontró cero errores sintácticos en siete archivos Rust modificados; esto no comprueba tipos ni sustituye una compilación.
-- GitHub Actions [compiló y verificó el `.hmod`](https://github.com/redere1234/refined-storage-horizon/actions/runs/49981452234) en `3a86b03`: los trabajos de verificación, compilación y `cargo horizon-mod check` terminaron con éxito.
-- Hay **71 tests Rust** anotados en `src/`, pero no se ejecutaron: el workflow no los invoca y `cargo`/`rustc` no están instalados localmente. No se afirma que los tests unitarios hayan pasado.
-- La comparación fue estática: fuentes locales, recetas/recursos, changelog y documentación/código de la referencia. Las brechas de UX deben confirmarse en juego antes de priorizar su implementación.
+- `python3 .github/scripts/verify.py` y `git diff --check` **pasaron** después de los cambios de código y fixtures.
+- GitHub Actions [49989214516](https://github.com/redere1234/refined-storage-horizon/actions/runs/49989214516), sobre `b4cd503`, pasó verificación inicial, compilación, `cargo test --all-targets` y `cargo horizon-mod check` del `.hmod`.
+- La prueba `mixed_processing_patterns_plan_items_and_fluids` cubre codificación/lectura y planificación de patrones mixtos y fluid-only; no simula una máquina real con capacidades de fluidos. No se afirma validación en juego.
+- `cargo` y `rustc` no están instalados localmente; la validación Rust de esta rama se hizo en CI.
+- La comparación RS 2 fue estática: fuentes locales, recetas/recursos, changelog y documentación/código de la referencia. Las brechas de UX y el ciclo de máquina deben confirmarse en juego.
 
 ## Referencias principales
 
