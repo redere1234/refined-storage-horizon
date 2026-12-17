@@ -1527,8 +1527,7 @@ pub(crate) fn insert(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sour
     // 1.43.0: as in RS 2, by priority (equal: discs first, then external storages), only
     // where the access mode, the filter and the redstone mode let it; a storage that voids
     // its excess destroys what of its items it can't take.
-    let mut order = crate::rscfg::ordered(&*host, level, sources);
-    order.sort_by_key(|(s, c)| (std::cmp::Reverse(c.prio), crate::rsextra::is_external(s)));
+    let order = crate::rscfg::ordered_for_insert(&*host, level, sources);
     for (s, cfg) in order {
         if left == 0 {
             break;
@@ -1643,7 +1642,7 @@ pub(crate) fn full_listing(host: &mut dyn ServerHost, level: LevelRef, key: &Key
     let net = crate::rsnet::network_of(&*host, level, key, time);
     let pats = crate::autocraft::net_patterns(&net, time);
     let n = pats.len();
-    add_craftables(&mut items, pats.into_iter().map(|(_, p)| (p.out_key.clone(), p.proto_out())).collect());
+    add_craftables(&mut items, pats.into_iter().flat_map(|(_, p)| p.craftable_outputs()).collect());
     (items, truncated, n)
 }
 
@@ -1797,13 +1796,19 @@ fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemSt
     }
     let inputs: Vec<Option<ItemStack>> = MATRIX.map(|i| items[i].clone().and_then(|st| keep_count(st, 1))).collect();
     let recipe = if force_processing { None } else { craft_match(&*host, level, items) };
-    // 1.39.0: in processing mode the outputs are the ghost cells (the first one is the result).
-    let chosen = proc_out.as_ref().and_then(|v| v.iter().flatten().next().cloned());
-    if proc_out.is_some() && chosen.is_none() {
+    // 1.39.0: in processing mode the nine ghost cells are the complete output set.
+    let chosen: Vec<ItemStack> = proc_out
+        .as_ref()
+        .into_iter()
+        .flat_map(|outputs| outputs.iter().flatten())
+        .filter(|stack| stack.count() > 0)
+        .cloned()
+        .collect();
+    if proc_out.is_some() && chosen.is_empty() {
         return false;
     }
     let encoded = match recipe {
-        _ if chosen.is_some() => chosen.as_ref().and_then(|out| crate::autocraft::encode_processing_pattern(&*host, &inputs, out)),
+        _ if !chosen.is_empty() => crate::autocraft::encode_processing_pattern_many(&*host, &inputs, &chosen),
         Some(m) => crate::autocraft::encode_pattern(&*host, &inputs, &m.output),
         // 1.15.3: no crafting recipe: a processing pattern when the matrix is one item the
         // fundidor or triturador can process (before, processing patterns could not be made).

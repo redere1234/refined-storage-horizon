@@ -75,9 +75,12 @@ pub struct Pattern {
     /// The 9 cells (one item each, or none).
     pub inputs: Vec<Option<ItemStack>>,
     pub in_keys: Vec<Option<String>>,
-    /// The result, with its count.
+    /// The primary result, with its count (also used as the Grid icon and planner target).
     pub output: ItemStack,
     pub out_key: String,
+    /// All outputs declared by the pattern. Processing patterns may return coproducts.
+    pub outputs: Vec<ItemStack>,
+    pub output_keys: Vec<String>,
     /// 1.15.0: processing pattern (external machine: fundidor, triturador…).
     pub is_processing: bool,
 }
@@ -95,6 +98,36 @@ impl Pattern {
             *m.entry(k.clone()).or_default() += 1;
         }
         m.into_iter().collect()
+    }
+
+    /// The complete output set, coalescing repeated item keys while preserving the first stack.
+    pub fn output_targets(&self) -> Vec<(String, ItemStack, u32)> {
+        let mut targets: Vec<(String, ItemStack, u32)> = Vec::new();
+        for (key, stack) in self.output_keys.iter().zip(&self.outputs) {
+            let count = stack.count();
+            if count == 0 {
+                continue;
+            }
+            if let Some(index) = targets.iter().position(|(existing, _, _)| existing.as_str() == key.as_str()) {
+                targets[index].2 = targets[index].2.saturating_add(count);
+            } else {
+                targets.push((key.clone(), stack.clone(), count));
+            }
+        }
+        targets
+    }
+
+    /// All output amounts keyed by their full item-stack identity (including the primary result).
+    pub fn output_amounts(&self) -> Vec<(String, u64)> {
+        self.output_targets().into_iter().map(|(key, _, count)| (key, u64::from(count))).collect()
+    }
+
+    /// Item prototypes exposed as craftable entries in a Grid or an autocrafting port.
+    pub fn craftable_outputs(&self) -> Vec<(String, ItemStack)> {
+        self.output_targets()
+            .into_iter()
+            .map(|(key, stack, _)| (key, almacen::keep_count(stack.clone(), 1).unwrap_or(stack)))
+            .collect()
     }
 }
 
@@ -115,12 +148,23 @@ pub fn encode_pattern(host: &dyn Host, inputs: &[Option<ItemStack>], output: &It
     encode_pattern_ex(host, inputs, output, false)
 }
 
-/// Encode a processing pattern (external machine).
+/// Encode a processing pattern (external machine) with one result.
 pub fn encode_processing_pattern(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack) -> Option<ItemStack> {
-    encode_pattern_ex(host, inputs, output, true)
+    encode_processing_pattern_many(host, inputs, std::slice::from_ref(output))
+}
+
+/// Encode all primary and coproduct outputs declared by a processing pattern.
+pub fn encode_processing_pattern_many(host: &dyn Host, inputs: &[Option<ItemStack>], outputs: &[ItemStack]) -> Option<ItemStack> {
+    encode_pattern_ex_many(host, inputs, outputs, true)
 }
 
 fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack, processing: bool) -> Option<ItemStack> {
+    encode_pattern_ex_many(host, inputs, std::slice::from_ref(output), processing)
+}
+
+fn encode_pattern_ex_many(host: &dyn Host, inputs: &[Option<ItemStack>], outputs: &[ItemStack], processing: bool) -> Option<ItemStack> {
+    let outputs: Vec<&ItemStack> = outputs.iter().take(9).filter(|s| s.count() > 0).collect();
+    let output = *outputs.first()?;
     let mut list = Vec::new();
     for cell in inputs.iter().take(9) {
         let c = match cell {
@@ -135,6 +179,8 @@ fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &Ite
     let mut pat = Compound::new();
     pat.insert("in".into(), Tag::List(list));
     pat.insert("out".into(), Tag::Compound(output.to_nbt(host)?));
+    let serialized_outputs = outputs.iter().map(|stack| stack.to_nbt(host).map(Tag::Compound)).collect::<Option<Vec<_>>>()?;
+    pat.insert("outs".into(), Tag::List(serialized_outputs));
     if processing {
         pat.insert("proc".into(), Tag::Byte(1));
     }
@@ -149,14 +195,37 @@ fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &Ite
     Some(st)
 }
 
-/// The pattern's compounds: (9 cells, result).
-fn pattern_nbt(stack: &ItemStack) -> Option<(Vec<Compound>, Compound)> {
+fn pattern_output_compounds(pat: &Compound) -> Option<Vec<Compound>> {
+    if let Some(Tag::List(outputs)) = pat.get(&"outs".into()) {
+        let values: Vec<Compound> = outputs.iter().filter_map(|tag| match tag {
+            Tag::Compound(c) if !c.is_empty() => Some(c.clone()),
+            _ => None,
+        }).take(9).collect();
+        if !values.is_empty() {
+            return Some(values);
+        }
+    }
+    match pat.get(&"out".into())? {
+        Tag::Compound(out) => Some(vec![out.clone()]),
+        _ => None,
+    }
+}
+
+fn stack_pattern_body(stack: &ItemStack) -> Option<Compound> {
     let data = custom_data(stack)?;
-    let Some(Tag::Compound(pat)) = data.get(&PAT_KEY.into()) else { return None };
-    let Some(Tag::List(cells)) = pat.get(&"in".into()) else { return None };
-    let Some(Tag::Compound(out)) = pat.get(&"out".into()) else { return None };
+    match data.get(&PAT_KEY.into())? {
+        Tag::Compound(pat) => Some(pat.clone()),
+        _ => None,
+    }
+}
+
+/// The pattern's compounds: (9 cells, primary result).
+fn pattern_nbt(stack: &ItemStack) -> Option<(Vec<Compound>, Compound)> {
+    let pat = stack_pattern_body(stack)?;
+    let Tag::List(cells) = pat.get(&"in".into())? else { return None };
+    let outputs = pattern_output_compounds(&pat)?;
     let cells = cells.iter().map(|t| if let Tag::Compound(c) = t { c.clone() } else { Compound::new() }).collect();
-    Some((cells, out.clone()))
+    Some((cells, outputs.into_iter().next()?))
 }
 
 /// 1.38.5: as in RS 2, holding Shift a pattern is drawn as the item it makes.
@@ -186,9 +255,16 @@ pub fn read_pattern(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
     if id != PATTERN_ENCODED && id != PATTERN_PROCESSING {
         return None;
     }
-    let (cells, out) = pattern_nbt(stack)?;
-    let output = ItemStack::from_nbt(host, &out)?;
-    let out_key = almacen::stack_key(host, &output)?;
+    let (cells, _) = pattern_nbt(stack)?;
+    let pat = stack_pattern_body(stack)?;
+    let output_compounds = pattern_output_compounds(&pat)?;
+    let outputs = output_compounds
+        .iter()
+        .map(|out| ItemStack::from_nbt(host, out))
+        .collect::<Option<Vec<_>>>()?;
+    let output = outputs.first()?.clone();
+    let output_keys = outputs.iter().map(|out| almacen::stack_key(host, out)).collect::<Option<Vec<_>>>()?;
+    let out_key = output_keys.first()?.clone();
     let mut inputs = Vec::with_capacity(9);
     let mut in_keys = Vec::with_capacity(9);
     for c in cells.iter().take(9) {
@@ -215,7 +291,7 @@ pub fn read_pattern(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
             _ => None,
         })
         .unwrap_or(false);
-    Some(Pattern { inputs, in_keys, output, out_key, is_processing })
+    Some(Pattern { inputs, in_keys, output, out_key, outputs, output_keys, is_processing })
 }
 
 fn compound_snbt(c: &Compound) -> String {
@@ -242,6 +318,13 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
             match host.item_from_snbt(&compound_snbt(&out)) {
                 Some(st) => v.push(tr!("rsh.makes_x", host.hover_name(&st), st.count())),
                 None => v.push(tr!("rsh.unknown_result").into()),
+            }
+            if let Some(outputs) = stack_pattern_body(stack).and_then(|pat| pattern_output_compounds(&pat)) {
+                for extra in outputs.iter().skip(1) {
+                    if let Some(st) = host.item_from_snbt(&compound_snbt(extra)) {
+                        v.push(tr!("rsh.x_2", st.count(), host.hover_name(&st)));
+                    }
+                }
             }
             let mut need: BTreeMap<String, u32> = BTreeMap::new();
             for c in cells.iter().filter(|c| !c.is_empty()) {
@@ -337,6 +420,7 @@ pub const K_NAME: &str = "ac_nombre";
 pub const LOCK_NEVER: i32 = 0;
 pub const LOCK_PULSE: i32 = 1;
 pub const LOCK_EMPTY: i32 = 2;
+pub const LOCK_OUTPUTS: i32 = 3;
 pub const LOCK_HIGH: i32 = 4;
 pub const LOCK_LOW: i32 = 5;
 pub const B_LOCK: i32 = 920;
@@ -344,6 +428,8 @@ pub const B_VISIBLE: i32 = 921;
 const NAME_MAX: usize = 20;
 /// Autocrafters a redstone pulse unlocks (LOCK_PULSE), and the signal each saw last.
 static PULSE_LOCKED: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
+/// Heads locked until the currently accepted processing batch has returned every declared output.
+static OUTPUTS_LOCKED: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
 static LAST_SIGNAL: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
 /// Names typed in an autocrafter's screen, waiting for its tick: pos → (dimension, name).
 static NAMES: Mutex<Option<HashMap<[i32; 3], (String, String)>>> = Mutex::new(None);
@@ -385,13 +471,32 @@ fn crafter_info(key: &Key) -> Option<CrafterInfo> {
     with(&CRAFTERS, |m| m.get(key).cloned())
 }
 
+fn chain_key(host: &dyn Host, level: LevelRef, crafter: &Key) -> Key {
+    (crafter.0.clone(), chain_head(host, level, crafter.1))
+}
+
+fn outputs_lock_active(lock: i32, locked: bool) -> bool {
+    lock == LOCK_OUTPUTS && locked
+}
+
+fn clear_outputs_lock(key: &Key) {
+    with(&OUTPUTS_LOCKED, |m| {
+        m.remove(key);
+    });
+}
+
+fn clear_chain_outputs_lock(host: &dyn Host, level: LevelRef, crafter: &Key) {
+    clear_outputs_lock(&chain_key(host, level, crafter));
+}
+
 /// 1.43.0: why the head of `crafter`'s chain may not feed its machine now, by its lock mode.
 fn lock_reason(host: &mut dyn ServerHost, level: LevelRef, crafter: &Key) -> Option<&'static str> {
-    let head = chain_head(&*host, level, crafter.1);
-    let hkey: Key = (crafter.0.clone(), head);
+    let hkey = chain_key(&*host, level, crafter);
+    let head = hkey.1;
     let lock = crafter_info(&hkey).or_else(|| crafter_info(crafter)).map_or(LOCK_NEVER, |i| i.lock);
     match lock {
         LOCK_PULSE if with(&PULSE_LOCKED, |m| m.get(&hkey).copied().unwrap_or(false)) => Some(trs!("rsh.locked_until_a_redstone_pulse")),
+        LOCK_OUTPUTS if outputs_lock_active(lock, with(&OUTPUTS_LOCKED, |m| m.get(&hkey).copied().unwrap_or(false))) => Some(trs!("rsh.lock_until_all_results_are_received")),
         LOCK_EMPTY => {
             let (mpos, kind) = find_processing_machine(host, level, &crafter.0, head, 1)?;
             (!machine_empty(host, level, mpos, kind)).then_some(trs!("rsh.locked_until_the_machine_is_empty"))
@@ -554,7 +659,7 @@ pub fn net_patterns(net: &crate::rsnet::Net, now: i64) -> Vec<(Key, Pattern)> {
             // skipped; another recipe for the same item stays, so the planner can try it
             // (oak or birch planks), as RS 2 does. Before, only the first pattern per item
             // ever reached the planner.
-            if !out.iter().any(|(_, q)| q.out_key == p.out_key && q.in_keys == p.in_keys && q.is_processing == p.is_processing) {
+            if !out.iter().any(|(_, q)| q.output_amounts() == p.output_amounts() && q.in_keys == p.in_keys && q.is_processing == p.is_processing) {
                 out.push((k.clone(), p));
             }
         }
@@ -580,9 +685,32 @@ fn known_patterns(dim: &str, pos: [i32; 3], now: i64) -> Vec<(Key, Pattern)> {
 /// A pattern as the planner sees it: item keys only.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recipe {
+    /// Primary output, retained for display and compatibility with existing planner callers.
     pub output: String,
     pub out_count: u64,
+    /// All outputs, including the primary result and processing-pattern coproducts.
+    pub outputs: Vec<(String, u64)>,
     pub inputs: Vec<(String, u64)>,
+}
+
+impl Recipe {
+    fn output_amount(&self, key: &str) -> u64 {
+        let amount = self.outputs.iter().filter(|(output, _)| output.as_str() == key).map(|(_, n)| *n).sum::<u64>();
+        if amount == 0 && self.output.as_str() == key { self.out_count.max(1) } else { amount }
+    }
+
+    fn all_outputs(&self) -> Vec<(String, u64)> {
+        let mut outputs = BTreeMap::new();
+        for (key, amount) in &self.outputs {
+            if *amount > 0 {
+                *outputs.entry(key.clone()).or_insert(0u64) += *amount;
+            }
+        }
+        if !outputs.contains_key(&self.output) {
+            outputs.insert(self.output.clone(), self.out_count.max(1));
+        }
+        outputs.into_iter().collect()
+    }
 }
 
 struct Planner<'a> {
@@ -610,6 +738,11 @@ impl Planner<'_> {
             self.need(&k, c.saturating_mul(times), depth_left);
         }
         self.open.pop();
+        for (key, amount) in self.recipes[r].all_outputs() {
+            let made = amount.saturating_mul(times);
+            let available = self.stock.entry(key).or_default();
+            *available = (*available).saturating_add(made);
+        }
         self.steps.push((r, times));
     }
 
@@ -630,20 +763,23 @@ impl Planner<'_> {
             // 1.31.2: as in RS 2, every pattern that makes the item is tried in turn (oak or
             // birch planks…); the first one that completes with what storage holds wins, else
             // the first one is kept so the message lists what it lacks.
-            let candidates: Vec<usize> = (0..self.recipes.len()).filter(|&i| self.recipes[i].output == key && !self.open.contains(&i)).collect();
+            let candidates: Vec<usize> = (0..self.recipes.len())
+                .filter(|&i| self.recipes[i].output_amount(key) > 0 && !self.open.contains(&i))
+                .collect();
             let mut fallback = None;
             for &r in &candidates {
                 let saved = (self.stock.clone(), self.steps.len(), self.missing.clone(), self.crafts, self.used.clone(), self.tree.len());
-                let out = self.recipes[r].out_count.max(1);
+                let out = self.recipes[r].output_amount(key).max(1);
                 let times = rest.div_ceil(out);
-                self.tree.push((depth, key.to_string(), times * out, 1));
+                self.tree.push((depth, key.to_string(), times.saturating_mul(out), 1));
                 self.craft(r, times, depth_left - 1);
-                if self.missing == saved.2 && self.crafts <= self.max {
-                    *self.stock.entry(key.to_string()).or_default() += times * out - rest;
+                let available = self.stock.get(key).copied().unwrap_or(0);
+                if self.missing == saved.2 && self.crafts <= self.max && available >= rest {
+                    self.stock.insert(key.to_string(), available - rest);
                     return;
                 }
                 if fallback.is_none() {
-                    fallback = Some(r);
+                    fallback = Some((r, times));
                 }
                 self.stock = saved.0;
                 self.steps.truncate(saved.1);
@@ -652,12 +788,12 @@ impl Planner<'_> {
                 self.used = saved.4;
                 self.tree.truncate(saved.5);
             }
-            if let Some(r) = fallback {
-                let out = self.recipes[r].out_count.max(1);
-                let times = rest.div_ceil(out);
-                self.tree.push((depth, key.to_string(), times * out, 1));
+            if let Some((r, times)) = fallback {
+                let out = self.recipes[r].output_amount(key).max(1);
+                self.tree.push((depth, key.to_string(), times.saturating_mul(out), 1));
                 self.craft(r, times, depth_left - 1);
-                *self.stock.entry(key.to_string()).or_default() += times * out - rest;
+                let available = self.stock.get(key).copied().unwrap_or(0);
+                self.stock.insert(key.to_string(), available.saturating_sub(rest));
                 return;
             }
         }
@@ -694,11 +830,12 @@ pub fn plan(target: &str, qty: u64, stock: &HashMap<String, u64>, recipes: &[Rec
 /// lacks), as RS 2 does.
 fn best_top<'a>(target: &str, qty: u64, stock: &HashMap<String, u64>, recipes: &'a [Recipe], depth: u32, max_crafts: u64, tree: bool) -> Option<Planner<'a>> {
     let mut first: Option<Planner<'a>> = None;
-    for r in (0..recipes.len()).filter(|&i| recipes[i].output == target) {
+    for r in (0..recipes.len()).filter(|&i| recipes[i].output_amount(target) > 0) {
         let mut p = Planner { recipes, stock: stock.clone(), steps: Vec::new(), missing: BTreeMap::new(), crafts: 0, max: max_crafts, open: Vec::new(), used: BTreeMap::new(), tree: Vec::new() };
-        let times = qty.max(1).div_ceil(recipes[r].out_count.max(1));
+        let out = recipes[r].output_amount(target).max(1);
+        let times = qty.max(1).div_ceil(out);
         if tree {
-            p.tree.push((0, target.to_string(), times * recipes[r].out_count.max(1), 1));
+            p.tree.push((0, target.to_string(), times.saturating_mul(out), 1));
         }
         p.craft(r, times, depth);
         if p.missing.is_empty() && p.crafts <= max_crafts {
@@ -728,8 +865,11 @@ pub fn preview(target: &str, qty: u64, stock: &HashMap<String, u64>, recipes: &[
         return Preview { state: 3, rows: Vec::new(), tree: Vec::new() };
     }
     let mut made: BTreeMap<String, u64> = BTreeMap::new();
-    for &(ri, t) in &p.steps {
-        *made.entry(recipes[ri].output.clone()).or_default() += t * recipes[ri].out_count.max(1);
+    for &(ri, times) in &p.steps {
+        for (key, amount) in recipes[ri].all_outputs() {
+            let total = made.entry(key).or_default();
+            *total = total.saturating_add(amount.saturating_mul(times));
+        }
     }
     let mut keys: Vec<String> = p.used.keys().chain(made.keys()).chain(p.missing.keys()).cloned().collect();
     keys.sort();
@@ -776,7 +916,12 @@ pub fn max_craftable(target: &str, stock: &HashMap<String, u64>, recipes: &[Reci
 
 /// The recipes the planner reads from a network's patterns.
 pub fn recipes_of(pats: &[(Key, Pattern)]) -> Vec<Recipe> {
-    pats.iter().map(|(_, p)| Recipe { output: p.out_key.clone(), out_count: p.output.count().max(1) as u64, inputs: p.needs() }).collect()
+    pats.iter().map(|(_, p)| Recipe {
+        output: p.out_key.clone(),
+        out_count: u64::from(p.output.count().max(1)),
+        outputs: p.output_amounts(),
+        inputs: p.needs(),
+    }).collect()
 }
 
 // ------------------------------------------------------------------------ jobs
@@ -790,11 +935,11 @@ struct Step {
     /// Game time when waiting started (0 = not waiting), and since the machine last gave
     /// something back.
     wait_since: i64,
-    /// 1.15.4: how much of the result the machine already gave back for this craft.
-    got: u32,
-    /// 1.32.0: how many of the result storage held when the inputs went in (an Importador
-    /// may bring the result back instead of the Autofabricador, as in RS 2).
-    base: u64,
+    /// 1.15.4: how much of each declared output the machine already gave back for this batch.
+    got: Vec<u32>,
+    /// 1.32.0: how many of each output storage held when inputs went in (an Importador may
+    /// bring results back instead of the Autofabricador, as in RS 2).
+    base: Vec<u64>,
     /// 1.42.2: how many crafts went into the machine at once (RS 2 puts the whole order in).
     batch: u32,
 }
@@ -908,7 +1053,10 @@ fn job_to_nbt(j: &Job) -> Option<Tag> {
         sc.insert("cz".into(), Tag::Int(s.crafter.1[2]));
         sc.insert("cd".into(), Tag::String(s.crafter.0.as_str().into()));
         sc.insert("out".into(), Tag::String(s.pattern.out_key.as_str().into()));
+        sc.insert("outs".into(), Tag::List(s.pattern.output_keys.iter().map(|key| Tag::String(key.as_str().into())).collect()));
         sc.insert("proc".into(), Tag::Byte(if s.pattern.is_processing { 1 } else { 0 }));
+        sc.insert("gots".into(), Tag::IntArray(s.got.iter().map(|value| *value as i32).collect()));
+        sc.insert("bases".into(), Tag::LongArray(s.base.iter().map(|value| (*value).min(i64::MAX as u64) as i64).collect()));
         if let Some(w) = s.waiting_at {
             sc.insert("wx".into(), Tag::Int(w[0]));
             sc.insert("wy".into(), Tag::Int(w[1]));
@@ -967,6 +1115,13 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
                 _ => String::new(),
             };
             let is_processing = matches!(sc.get(&"proc".into()), Some(Tag::Byte(1)));
+            let output_keys: Vec<String> = match sc.get(&"outs".into()) {
+                Some(Tag::List(values)) => values.iter().filter_map(|value| match value {
+                    Tag::String(key) => key.to_string().ok(),
+                    _ => None,
+                }).collect(),
+                _ => Vec::new(),
+            };
             let waiting_at = match (sc.get(&"wx".into()), sc.get(&"wy".into()), sc.get(&"wz".into())) {
                 (Some(Tag::Int(x)), Some(Tag::Int(y)), Some(Tag::Int(z))) => Some([*x, *y, *z]),
                 _ => None,
@@ -980,11 +1135,19 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
                 _ => 1,
             };
             // Try to restore a live pattern from nearby autocrafters/storages by out_key.
-            let Some((crafter, pattern)) = restore_pattern(host, &cd, [cx, cy, cz], &out_key, is_processing, now) else {
+            let Some((crafter, pattern)) = restore_pattern(host, &cd, [cx, cy, cz], &out_key, &output_keys, is_processing, now) else {
                 all = false;
                 continue;
             };
-            steps.push_back(Step { crafter, pattern, left, waiting_at, wait_since: if waiting_at.is_some() { now } else { wait_since }, got: 0, base: u64::MAX, batch });
+            let got = match sc.get(&"gots".into()) {
+                Some(Tag::IntArray(values)) => values.iter().map(|value| (*value).max(0) as u32).collect(),
+                _ => Vec::new(),
+            };
+            let base = match sc.get(&"bases".into()) {
+                Some(Tag::LongArray(values)) => values.iter().map(|value| (*value).max(0) as u64).collect(),
+                _ => Vec::new(),
+            };
+            steps.push_back(Step { crafter, pattern, left, waiting_at, wait_since: if waiting_at.is_some() { now } else { wait_since }, got, base, batch });
         }
     }
     let notify = matches!(c.get(&"avisar".into()), Some(Tag::Byte(1)));
@@ -997,12 +1160,26 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
 
 /// Re-bind a saved step to a live pattern still present on an autocrafter / pattern storage
 /// (1.15.4: with the real game time, and the crafter it now comes from).
-fn restore_pattern(host: &dyn Host, dim: &str, pos: [i32; 3], out_key: &str, is_processing: bool, now: i64) -> Option<(Key, Pattern)> {
+fn restore_pattern(
+    host: &dyn Host,
+    dim: &str,
+    pos: [i32; 3],
+    out_key: &str,
+    output_keys: &[String],
+    is_processing: bool,
+    now: i64,
+) -> Option<(Key, Pattern)> {
     let _ = host;
     let pats = known_patterns(dim, pos, now);
     pats.iter()
-        .find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing)
-        .or_else(|| pats.iter().find(|(_, p)| p.out_key == out_key))
+        .find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing && (output_keys.is_empty() || p.output_keys.as_slice() == output_keys))
+        .or_else(|| {
+            if output_keys.is_empty() {
+                pats.iter().find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing)
+            } else {
+                None
+            }
+        })
         .cloned()
 }
 
@@ -1030,8 +1207,10 @@ pub fn progress(panel: &Key) -> Option<String> {
 
 fn name_of(host: &dyn Host, pats: &[(Key, Pattern)], key: &str) -> String {
     for (_, p) in pats {
-        if p.out_key == key {
-            return short_id(&p.output.item().id(host));
+        if let Some(index) = p.output_keys.iter().position(|output| output.as_str() == key)
+            && let Some(stack) = p.outputs.get(index)
+        {
+            return short_id(&stack.item().id(host));
         }
         for (k, st) in p.in_keys.iter().zip(&p.inputs) {
             if k.as_deref() == Some(key)
@@ -1063,7 +1242,7 @@ pub fn start_job(
     if with(&JOBS, |m| m.get(panel).map_or(0, VecDeque::len)) >= MAX_JOBS {
         return trs!("rsh.crafting_queue_full", MAX_JOBS);
     }
-    let recipes: Vec<Recipe> = pats.iter().map(|(_, p)| Recipe { output: p.out_key.clone(), out_count: p.output.count().max(1) as u64, inputs: p.needs() }).collect();
+    let recipes: Vec<Recipe> = recipes_of(&pats);
     let label = name_of(host, &pats, target);
     match plan(target, qty, stock, &recipes, depth, MAX_CRAFTS) {
         Err(PlanError::NoRecipe) => trs!("rsh.no_pattern_for_that_item").into(),
@@ -1074,7 +1253,7 @@ pub fn start_job(
         }
         Ok(steps) => {
             let total: u64 = steps.iter().map(|s| s.1).sum();
-            let made = steps.last().map_or(0, |&(r, t)| t * recipes[r].out_count);
+            let made = steps.last().map_or(0, |&(r, t)| t.saturating_mul(recipes[r].output_amount(target).max(1)));
             let steps: VecDeque<Step> = steps
                 .into_iter()
                 .map(|(r, t)| Step {
@@ -1083,8 +1262,8 @@ pub fn start_job(
                     left: t,
                     waiting_at: None,
                     wait_since: 0,
-                    got: 0,
-                    base: u64::MAX,
+                    got: Vec::new(),
+                    base: Vec::new(),
                     batch: 1,
                 })
                 .collect();
@@ -1103,12 +1282,16 @@ pub fn start_job(
 }
 
 /// Stores `stack` in the storage; what doesn't fit goes to the player who asked.
-fn store(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], stack: ItemStack, player: u128) {
-    if let Some(left) = almacen::insert(host, level, sources, stack)
+fn store(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], stack: ItemStack, player: u128) -> u32 {
+    let count = stack.count();
+    let left = almacen::insert(host, level, sources, stack);
+    let inserted = count.saturating_sub(left.as_ref().map_or(0, ItemStack::count));
+    if let Some(left) = left
         && let Some(p) = host.player(player)
     {
         let _ = p.give_stack(host, left);
     }
+    inserted
 }
 
 /// One craft of `step`: electricity from its autocrafter's network, the ingredients from
@@ -1118,36 +1301,52 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
     // 1.15.4: waiting on a processing machine: what it made is taken from its outputs into
     // storage (before, the result was created from nothing and the machine kept its own).
     if let Some(mpos) = step.waiting_at {
-        let want = step.pattern.output.count().max(1) * step.batch.max(1);
-        let proto = step.pattern.output.clone();
-        let mut got = take_machine_output(host, level, mpos, &proto, want.saturating_sub(step.got));
-        // 1.32.0: the result may come back by an Importador (RS 2): count what storage gained.
-        if got == 0 && step.base != u64::MAX && (time - step.wait_since) % 10 == 0 {
-            let now = stored_count(host, level, sources, &step.pattern.out_key);
-            let need = u64::from(want.saturating_sub(step.got));
-            if now >= step.base.saturating_add(need) {
-                step.got = want;
+        let outputs = step.pattern.output_targets();
+        if step.got.len() != outputs.len() {
+            step.got.resize(outputs.len(), 0);
+        }
+        if step.base.len() != outputs.len() {
+            step.base = outputs.iter().map(|(key, _, _)| stored_count(host, level, sources, key)).collect();
+        }
+        let mut complete = true;
+        for (index, (key, proto, per_craft)) in outputs.iter().enumerate() {
+            let want = per_craft.saturating_mul(step.batch.max(1));
+            if step.got[index] >= want {
+                continue;
+            }
+            let need = want.saturating_sub(step.got[index]);
+            let received = take_machine_output(host, level, mpos, proto, need);
+            if received > 0 {
+                step.got[index] = step.got[index].saturating_add(received).min(want);
+                step.wait_since = time;
+                if let Some(stack) = almacen::keep_count(proto.clone(), received) {
+                    let inserted = store(host, level, sources, stack, player);
+                    step.base[index] = step.base[index].saturating_add(u64::from(inserted));
+                }
+            } else if (time - step.wait_since).rem_euclid(10) == 0 {
+                // 1.32.0: the result may come back through an Importador; count what storage
+                // gained since this batch was fed, separately for every declared output.
+                let now = stored_count(host, level, sources, key);
+                if now >= step.base[index].saturating_add(u64::from(need)) {
+                    step.got[index] = want;
+                }
+            }
+            if step.got[index] < want {
+                complete = false;
             }
         }
-        if got > 0 && step.got >= want {
-            got = 0;
-        }
-        if got > 0 {
-            step.got += got;
-            step.wait_since = time;
-            if let Some(st) = almacen::keep_count(proto, got) {
-                store(host, level, sources, st, player);
-            }
-        }
-        if step.got >= want {
+        if complete {
             let n = u64::from(step.batch.max(1));
+            clear_chain_outputs_lock(&*host, level, &step.crafter);
             step.waiting_at = None;
             step.wait_since = 0;
-            step.got = 0;
+            step.got.clear();
+            step.base.clear();
             step.batch = 1;
             return Ok(n);
         }
         if time - step.wait_since >= PROCESS_TIMEOUT {
+            clear_chain_outputs_lock(&*host, level, &step.crafter);
             step.waiting_at = None;
             return Err(trs!("rsh.the_machine_did_not_return", short_id(&step.pattern.output.item().id(&*host))));
         }
@@ -1210,7 +1409,9 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
             }
             return Err(trs!("rsh.no_furnace_or_machine_next_to_the_autocr").into());
         };
-        step.base = stored_count(host, level, sources, &step.pattern.out_key);
+        let outputs = step.pattern.output_targets();
+        step.got = vec![0; outputs.len()];
+        step.base = outputs.iter().map(|(key, _, _)| stored_count(host, level, sources, key)).collect();
         // 1.42.2: how many of the `n` crafts the machine took (what it refused goes back).
         let fed_of = |cells: usize, refused: u32| -> u32 {
             if cells == 0 {
@@ -1273,11 +1474,19 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
         step.batch = fed.max(1);
         step.waiting_at = Some(mpos);
         step.wait_since = time;
-        let hkey: Key = (step.crafter.0.clone(), head);
-        if crafter_info(&hkey).or_else(|| crafter_info(&step.crafter)).is_some_and(|i| i.lock == LOCK_PULSE) {
-            with(&PULSE_LOCKED, |m| {
-                m.insert(hkey, true);
-            });
+        let hkey = (step.crafter.0.clone(), head);
+        match crafter_info(&hkey).or_else(|| crafter_info(&step.crafter)).map_or(LOCK_NEVER, |i| i.lock) {
+            LOCK_PULSE => {
+                with(&PULSE_LOCKED, |m| {
+                    m.insert(hkey.clone(), true);
+                });
+            }
+            LOCK_OUTPUTS => {
+                with(&OUTPUTS_LOCKED, |m| {
+                    m.insert(hkey, true);
+                });
+            }
+            _ => {}
         }
         return Err(trs!("rsh.waiting_for_machine").into());
     }
@@ -1764,10 +1973,29 @@ impl BlockEntityPart for Autocrafter {
                 with(&PULSE_LOCKED, |m| {
                     m.retain(|k, _| k.1 != event.context.pos);
                 });
+                with(&OUTPUTS_LOCKED, |m| {
+                    m.retain(|k, _| k.1 != event.context.pos);
+                });
             }
             B_VISIBLE => {
                 let now = almacen::read_int(nbt, K_HIDDEN);
                 nbt.insert(K_HIDDEN.into(), Tag::Int(if now != 0 { 0 } else { 1 }));
+            }
+            id if id == crate::rscfg::B_PRIO_MINUS
+                || id == crate::rscfg::B_PRIO_PLUS
+                || id == crate::rscfg::B_PRIO_MINUS + crate::rscfg::RIGHT
+                || id == crate::rscfg::B_PRIO_PLUS + crate::rscfg::RIGHT =>
+            {
+                // The autocrafter's priority still uses the legacy key; the new independent
+                // storage priorities must not change its pattern-selection order.
+                let right = id >= crate::rscfg::B_PRIO_MINUS + crate::rscfg::RIGHT;
+                let base = if right { id - crate::rscfg::RIGHT } else { id };
+                let step = if right { 10 } else { 1 };
+                let delta = if base == crate::rscfg::B_PRIO_PLUS { step } else { -step };
+                let value = almacen::read_int(nbt, crate::rscfg::K_PRIO)
+                    .saturating_add(delta)
+                    .clamp(-crate::rscfg::PRIO_MAX, crate::rscfg::PRIO_MAX);
+                nbt.insert(crate::rscfg::K_PRIO.into(), Tag::Int(value));
             }
             _ => {
                 let _ = crate::rscfg::handle(id, nbt);
@@ -1898,9 +2126,14 @@ pub fn read_disk_patterns(host: &dyn Host, stack: &ItemStack) -> Vec<Pattern> {
 
 fn pattern_from_compound(host: &dyn Host, c: &Compound) -> Option<Pattern> {
     let Tag::List(ins) = c.get(&"in".into())? else { return None };
-    let Tag::Compound(out_c) = c.get(&"out".into())? else { return None };
-    let output = ItemStack::from_nbt(host, out_c)?;
-    let out_key = almacen::stack_key(host, &output)?;
+    let output_compounds = pattern_output_compounds(c)?;
+    let outputs = output_compounds
+        .iter()
+        .map(|out| ItemStack::from_nbt(host, out))
+        .collect::<Option<Vec<_>>>()?;
+    let output = outputs.first()?.clone();
+    let output_keys = outputs.iter().map(|out| almacen::stack_key(host, out)).collect::<Option<Vec<_>>>()?;
+    let out_key = output_keys.first()?.clone();
     let mut inputs = Vec::new();
     let mut in_keys = Vec::new();
     for tag in ins.iter().take(9) {
@@ -1920,7 +2153,7 @@ fn pattern_from_compound(host: &dyn Host, c: &Compound) -> Option<Pattern> {
         inputs.push(None);
         in_keys.push(None);
     }
-    Some(Pattern { inputs, in_keys, output, out_key, is_processing: c.get(&"proc".into()).is_some() })
+    Some(Pattern { inputs, in_keys, output, out_key, outputs, output_keys, is_processing: c.get(&"proc".into()).is_some() })
 }
 
 /// Write a list of patterns into a blank (or existing) disk. Returns the new stack.
@@ -1940,6 +2173,8 @@ pub fn write_disk_patterns(host: &dyn Host, mut disk: ItemStack, patterns: &[Pat
         }
         pat.insert("in".into(), Tag::List(cells));
         pat.insert("out".into(), Tag::Compound(p.output.to_nbt(host)?));
+        let outputs = p.outputs.iter().map(|stack| stack.to_nbt(host).map(Tag::Compound)).collect::<Option<Vec<_>>>()?;
+        pat.insert("outs".into(), Tag::List(outputs));
         if p.is_processing {
             pat.insert("proc".into(), Tag::Byte(1));
         }
@@ -2944,7 +3179,12 @@ mod tests {
     use super::*;
 
     fn r(out: &str, n: u64, ins: &[(&str, u64)]) -> Recipe {
-        Recipe { output: out.into(), out_count: n, inputs: ins.iter().map(|(k, c)| (k.to_string(), *c)).collect() }
+        Recipe {
+            output: out.into(),
+            out_count: n,
+            outputs: vec![(out.into(), n)],
+            inputs: ins.iter().map(|(k, c)| (k.to_string(), *c)).collect(),
+        }
     }
 
     fn stock(v: &[(&str, u64)]) -> HashMap<String, u64> {
@@ -2990,6 +3230,27 @@ mod tests {
         assert_eq!(plan("torch", 8, &s2, &rs, 8, 100), Ok(vec![(2, 1), (1, 1), (0, 2)]));
         let s3 = stock(&[("coal", 10), ("stick", 2)]);
         assert_eq!(plan("torch", 8, &s3, &rs, 8, 100), Ok(vec![(0, 2)]));
+    }
+
+    #[test]
+    fn all_outputs_lock_blocks_only_until_the_batch_is_received() {
+        assert!(!outputs_lock_active(LOCK_NEVER, true));
+        assert!(!outputs_lock_active(LOCK_OUTPUTS, false));
+        assert!(outputs_lock_active(LOCK_OUTPUTS, true));
+    }
+
+    #[test]
+    fn processing_coproducts_are_plannable_and_feed_later_steps() {
+        let mut smelt = r("metal", 1, &[("ore", 1)]);
+        smelt.outputs.push(("slag".into(), 1));
+        let recipes = vec![smelt, r("assembly", 1, &[("metal", 1), ("slag", 1)])];
+        let available = stock(&[("ore", 1)]);
+
+        assert_eq!(plan("assembly", 1, &available, &recipes, 4, 100), Ok(vec![(0, 1), (1, 1)]));
+        let preview = preview("assembly", 1, &available, &recipes, 4, 100);
+        assert_eq!(preview.state, 0);
+        assert!(preview.rows.iter().any(|(key, _, crafted, missing)| key == "slag" && *crafted == 1 && *missing == 0));
+        assert_eq!(plan("slag", 2, &stock(&[("ore", 2)]), &recipes, 0, 100), Ok(vec![(0, 2)]));
     }
 
     #[test]

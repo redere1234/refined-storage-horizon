@@ -30,7 +30,10 @@ pub const IC_DET: [u8; 3] = [18, 19, 20];
 pub const IC_TRANSFER: [u8; 2] = [21, 22];
 
 pub const K_RS: &str = "rs_redstone";
+/// Legacy shared priority, kept for old worlds and old configuration cards.
 pub const K_PRIO: &str = "rs_prioridad";
+pub const K_PRIO_INSERT: &str = "rs_prioridad_insercion";
+pub const K_PRIO_EXTRACT: &str = "rs_prioridad_extraccion";
 pub const K_ACCESS: &str = "rs_acceso";
 pub const K_VOID: &str = "rs_vaciar";
 pub const K_SCHED: &str = "rs_reparto";
@@ -42,7 +45,7 @@ pub const K_DET_N: &str = "det_cantidad";
 pub const K_TRANSFER: &str = "rs_transferencia";
 
 /// The settings the Tarjeta de configuración copies.
-pub const CONFIG_FIELDS: [&str; 11] = [K_RS, K_PRIO, K_ACCESS, K_VOID, K_SCHED, K_DROP, K_PICKUP, K_DET_MODE, K_DET_N, K_TRANSFER, "filtro_gen_modo"];
+pub const CONFIG_FIELDS: [&str; 13] = [K_RS, K_PRIO, K_PRIO_INSERT, K_PRIO_EXTRACT, K_ACCESS, K_VOID, K_SCHED, K_DROP, K_PICKUP, K_DET_MODE, K_DET_N, K_TRANSFER, "filtro_gen_modo"];
 
 // Buttons. A right click sends the id + RIGHT (backwards, or the big step).
 pub const B_RS: i32 = 900;
@@ -57,6 +60,10 @@ pub const B_DET_MODE: i32 = 908;
 pub const B_TRANSFER: i32 = 909;
 pub const B_DET_MINUS: i32 = 910;
 pub const B_DET_PLUS: i32 = 911;
+pub const B_PRIO_INSERT_MINUS: i32 = 912;
+pub const B_PRIO_INSERT_PLUS: i32 = 913;
+pub const B_PRIO_EXTRACT_MINUS: i32 = 914;
+pub const B_PRIO_EXTRACT_PLUS: i32 = 915;
 pub const RIGHT: i32 = 50;
 
 pub const PRIO_MAX: i32 = 9999;
@@ -70,6 +77,50 @@ fn cycle(nbt: &mut Compound, key: &str, n: i32, back: bool) {
     let now = read_int(nbt, key).rem_euclid(n);
     let next = if back { (now + n - 1) % n } else { (now + 1) % n };
     nbt.insert(key.into(), Tag::Int(next));
+}
+
+pub fn insert_priority(nbt: &Compound) -> i32 {
+    match nbt.get(&K_PRIO_INSERT.into()) {
+        Some(_) => read_int(nbt, K_PRIO_INSERT),
+        None => read_int(nbt, K_PRIO),
+    }
+}
+
+pub fn extract_priority(nbt: &Compound) -> i32 {
+    match nbt.get(&K_PRIO_EXTRACT.into()) {
+        Some(_) => read_int(nbt, K_PRIO_EXTRACT),
+        None => read_int(nbt, K_PRIO),
+    }
+}
+
+/// Makes a captured pre-split configuration card explicit when it is pasted into a world that
+/// already has independent priority fields.
+pub fn migrate_priority_fields(nbt: &mut Compound) {
+    if nbt.get(&K_PRIO.into()).is_none() {
+        return;
+    }
+    let legacy = read_int(nbt, K_PRIO);
+    if nbt.get(&K_PRIO_INSERT.into()).is_none() {
+        nbt.insert(K_PRIO_INSERT.into(), Tag::Int(legacy));
+    }
+    if nbt.get(&K_PRIO_EXTRACT.into()).is_none() {
+        nbt.insert(K_PRIO_EXTRACT.into(), Tag::Int(legacy));
+    }
+}
+
+fn change_priority(nbt: &mut Compound, key: &str, delta: i32) {
+    // Freeze the shared legacy value into both independent fields before the first edit.
+    let old_insert = insert_priority(nbt);
+    let old_extract = extract_priority(nbt);
+    nbt.insert(K_PRIO_INSERT.into(), Tag::Int(old_insert));
+    nbt.insert(K_PRIO_EXTRACT.into(), Tag::Int(old_extract));
+    let current = if key == K_PRIO_INSERT { old_insert } else { old_extract };
+    let value = current.saturating_add(delta).clamp(-PRIO_MAX, PRIO_MAX);
+    nbt.insert(key.into(), Tag::Int(value));
+    // Old Horizon versions and external integrations still read this key as a shared priority.
+    if key == K_PRIO_INSERT {
+        nbt.insert(K_PRIO.into(), Tag::Int(value));
+    }
 }
 
 /// The Detector's amount (1.43.0: exact; before, a step of a fixed list).
@@ -107,7 +158,7 @@ pub fn det_on(count: u64, amount: i64, mode: i32) -> bool {
 
 /// Handles the buttons of this module. Whether it was one of them.
 pub fn handle(id: i32, nbt: &mut Compound) -> bool {
-    let (base, right) = if (B_RS + RIGHT..=B_DET_PLUS + RIGHT).contains(&id) { (id - RIGHT, true) } else { (id, false) };
+    let (base, right) = if (B_RS + RIGHT..=B_PRIO_EXTRACT_PLUS + RIGHT).contains(&id) { (id - RIGHT, true) } else { (id, false) };
     match base {
         B_RS => cycle(nbt, K_RS, 3, right),
         B_ACCESS => cycle(nbt, K_ACCESS, 3, right),
@@ -124,8 +175,16 @@ pub fn handle(id: i32, nbt: &mut Compound) -> bool {
         B_PRIO_MINUS | B_PRIO_PLUS => {
             let step = if right { 10 } else { 1 };
             let d = if base == B_PRIO_PLUS { step } else { -step };
-            let v = (read_int(nbt, K_PRIO) + d).clamp(-PRIO_MAX, PRIO_MAX);
-            nbt.insert(K_PRIO.into(), Tag::Int(v));
+            change_priority(nbt, K_PRIO_INSERT, d);
+            change_priority(nbt, K_PRIO_EXTRACT, d);
+        }
+        B_PRIO_INSERT_MINUS | B_PRIO_INSERT_PLUS => {
+            let step = if right { 10 } else { 1 };
+            change_priority(nbt, K_PRIO_INSERT, if base == B_PRIO_INSERT_PLUS { step } else { -step });
+        }
+        B_PRIO_EXTRACT_MINUS | B_PRIO_EXTRACT_PLUS => {
+            let step = if right { 10 } else { 1 };
+            change_priority(nbt, K_PRIO_EXTRACT, if base == B_PRIO_EXTRACT_PLUS { step } else { -step });
         }
         B_DET_MINUS | B_DET_PLUS => {
             let step = if right { 64 } else { 1 };
@@ -179,7 +238,10 @@ pub fn redstone_ok(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compou
 /// A storage's settings, as the network reads them.
 #[derive(Clone, Default)]
 pub struct StoreCfg {
+    /// Legacy alias for insert priority, retained for existing call sites and saves.
     pub prio: i32,
+    pub insert_prio: i32,
+    pub extract_prio: i32,
     pub access: i32,
     pub void: bool,
     pub filter: Filter,
@@ -189,8 +251,12 @@ pub struct StoreCfg {
 impl StoreCfg {
     pub fn read(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Self {
         let nbt = host.block_entity(level, pos).and_then(|e| e.data(host)).unwrap_or_default();
+        let insert_prio = insert_priority(&nbt);
+        let extract_prio = extract_priority(&nbt);
         StoreCfg {
-            prio: read_int(&nbt, K_PRIO),
+            prio: insert_prio,
+            insert_prio,
+            extract_prio,
             access: read_int(&nbt, K_ACCESS).clamp(0, 2),
             void: read_int(&nbt, K_VOID) != 0,
             filter: Filter::read(&nbt),
@@ -215,10 +281,18 @@ impl StoreCfg {
     }
 }
 
-/// The sources with their settings, highest priority first (equal: the network's order).
+/// The sources with their extraction priority, highest first (equal: network order).
 pub fn ordered(host: &dyn Host, level: LevelRef, sources: &[Source]) -> Vec<(Source, StoreCfg)> {
     let mut v: Vec<(Source, StoreCfg)> = sources.iter().map(|s| (s.clone(), StoreCfg::read(host, level, s.pos))).collect();
-    v.sort_by_key(|(_, c)| std::cmp::Reverse(c.prio));
+    v.sort_by_key(|(_, c)| std::cmp::Reverse(c.extract_prio));
+    v
+}
+
+/// The sources with their insertion priority, highest first. On a tie, disks precede external
+/// inventories, matching the existing Horizon ordering.
+pub fn ordered_for_insert(host: &dyn Host, level: LevelRef, sources: &[Source]) -> Vec<(Source, StoreCfg)> {
+    let mut v: Vec<(Source, StoreCfg)> = sources.iter().map(|s| (s.clone(), StoreCfg::read(host, level, s.pos))).collect();
+    v.sort_by_key(|(s, c)| (std::cmp::Reverse(c.insert_prio), crate::rsextra::is_external(s)));
     v
 }
 
@@ -336,9 +410,13 @@ pub fn filter_mode_tip(black: bool) -> Vec<String> {
 }
 
 pub fn prio_tip(p: i32) -> Vec<String> {
+    store_prio_tip(p, true)
+}
+
+pub fn store_prio_tip(p: i32, insertion: bool) -> Vec<String> {
     vec![
         tr!("rsh.priority", p),
-        tr!("rsh.the_network_inserts_into_and_extracts_fr").into(),
+        if insertion { tr!("rsh.network_inserts_by_this_priority").into() } else { tr!("rsh.network_extracts_by_this_priority").into() },
         tr!("rsh.the_highest_priority_first").into(),
         tr!("rsh.1_right_click_10").into(),
     ]
@@ -346,15 +424,17 @@ pub fn prio_tip(p: i32) -> Vec<String> {
 
 // ------------------------------------------------------- storage screens (Drive, blocks)
 
-/// The storage settings as menu data: redstone, access, void, priority, black list, off.
-pub fn store_data(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compound) -> [i32; 6] {
+/// Storage settings as menu data: redstone, access, void, insert priority, blacklist, off,
+/// extract priority. The legacy shared priority remains the fallback for existing worlds.
+pub fn store_data(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compound) -> [i32; 7] {
     [
         read_int(nbt, K_RS).clamp(0, 2),
         read_int(nbt, K_ACCESS).clamp(0, 2),
         read_int(nbt, K_VOID).clamp(0, 1),
-        read_int(nbt, K_PRIO),
+        insert_priority(nbt),
         (read_int(nbt, "filtro_gen_modo") != 0) as i32,
         (!redstone_ok(host, level, pos, nbt)) as i32,
+        extract_priority(nbt),
     ]
 }
 
@@ -363,13 +443,14 @@ const ST_RS: [f32; 4] = [8.0, 53.0, 18.0, 18.0];
 const ST_ACCESS: [f32; 4] = [30.0, 53.0, 18.0, 18.0];
 const ST_MODE: [f32; 4] = [8.0, 75.0, 18.0, 18.0];
 const ST_VOID: [f32; 4] = [30.0, 75.0, 18.0, 18.0];
-const ST_PRIO: [f32; 4] = [6.0, 97.0, 50.0, 13.0];
+const ST_PRIO_INSERT: [f32; 4] = [6.0, 97.0, 80.0, 13.0];
+const ST_PRIO_EXTRACT: [f32; 4] = [90.0, 97.0, 80.0, 13.0];
 
 fn g(data: &[i32], i: usize) -> i32 {
     data.get(i).copied().unwrap_or(0)
 }
 
-/// The filter row's items, the four buttons and the priority (RS 2's Drive and storage block).
+/// The filter row's items, storage controls, and separate insertion/extraction priorities.
 pub fn store_draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2], data: &[i32], b: usize) {
     let filter = almacen::client_touch();
     for (k, id) in filter.iter().take(9).enumerate() {
@@ -381,7 +462,8 @@ pub fn store_draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2]
     button(draw, o, ST_ACCESS, IC_ACCESS[g(data, b + 1).clamp(0, 2) as usize]);
     button(draw, o, ST_MODE, IC_FILTER[g(data, b + 4).clamp(0, 1) as usize]);
     button(draw, o, ST_VOID, IC_VOID[g(data, b + 2).clamp(0, 1) as usize]);
-    stepper(draw, o, ST_PRIO, &g(data, b + 3).to_string());
+    stepper(draw, o, ST_PRIO_INSERT, &tr!("rsh.insert_priority_short", g(data, b + 3)));
+    stepper(draw, o, ST_PRIO_EXTRACT, &tr!("rsh.extract_priority_short", g(data, b + 6)));
     if g(data, b + 5) != 0 {
         draw.text(tr!("rsh.off_2"), [o[0] + 8.0, o[1] + 114.0], 0xFFC0_3030, false);
     }
@@ -400,10 +482,14 @@ pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool) -> Option<
     if almacen::inside_rect(ST_MODE, at) {
         return Some(almacen::B_FILTER_MODE);
     }
-    match step_hit(ST_PRIO, at) {
-        Some(-1) => Some(with_right(B_PRIO_MINUS, right)),
-        Some(1) => Some(with_right(B_PRIO_PLUS, right)),
-        _ => None,
+    match step_hit(ST_PRIO_INSERT, at) {
+        Some(-1) => Some(with_right(B_PRIO_INSERT_MINUS, right)),
+        Some(1) => Some(with_right(B_PRIO_INSERT_PLUS, right)),
+        _ => match step_hit(ST_PRIO_EXTRACT, at) {
+            Some(-1) => Some(with_right(B_PRIO_EXTRACT_MINUS, right)),
+            Some(1) => Some(with_right(B_PRIO_EXTRACT_PLUS, right)),
+            _ => None,
+        },
     }
 }
 
@@ -431,8 +517,42 @@ pub fn store_tooltip(data: &[i32], b: usize, at: [f32; 2]) -> Vec<String> {
     if almacen::inside_rect(ST_MODE, at) {
         return filter_mode_tip(g(data, b + 4) != 0);
     }
-    if almacen::inside_rect(ST_PRIO, at) {
-        return prio_tip(g(data, b + 3));
+    if almacen::inside_rect(ST_PRIO_INSERT, at) {
+        return store_prio_tip(g(data, b + 3), true);
+    }
+    if almacen::inside_rect(ST_PRIO_EXTRACT, at) {
+        return store_prio_tip(g(data, b + 6), false);
     }
     Vec::new()
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_priority_migrates_to_independent_values() {
+        let mut nbt = Compound::new();
+        nbt.insert(K_PRIO.into(), Tag::Int(12));
+        assert_eq!(insert_priority(&nbt), 12);
+        assert_eq!(extract_priority(&nbt), 12);
+
+        change_priority(&mut nbt, K_PRIO_INSERT, -1);
+        assert_eq!(insert_priority(&nbt), 11);
+        assert_eq!(extract_priority(&nbt), 12);
+
+        change_priority(&mut nbt, K_PRIO_EXTRACT, 3);
+        assert_eq!(insert_priority(&nbt), 11);
+        assert_eq!(extract_priority(&nbt), 15);
+    }
+
+    #[test]
+    fn old_configuration_cards_copy_the_shared_priority_to_both_fields() {
+        let mut config = Compound::new();
+        config.insert(K_PRIO.into(), Tag::Int(-8));
+        migrate_priority_fields(&mut config);
+        assert_eq!(insert_priority(&config), -8);
+        assert_eq!(extract_priority(&config), -8);
+    }
 }

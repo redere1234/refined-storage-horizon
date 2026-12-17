@@ -519,53 +519,91 @@ pub enum CardView {
     Fallback(i32),
 }
 
-/// RS 2's rule: the player's own card decides; else the fallback card; else nothing is
-/// allowed. Kept from 1.28.0: a network whose managers hold no card at all stays open.
-pub fn decide(cards: &[CardView], me: &str, perm: i32) -> bool {
-    if cards.is_empty() {
-        return true;
-    }
-    if let Some(m) = cards.iter().find_map(|c| match c {
-        CardView::Player(o, m) if o == me => Some(*m),
-        _ => None,
-    }) {
-        return m & perm == perm;
-    }
-    if let Some(m) = cards.iter().find_map(|c| match c {
-        CardView::Fallback(m) => Some(*m),
-        _ => None,
-    }) {
-        return m & perm == perm;
-    }
-    false
+/// A manager's decision for a specific player. `None` means no player card and maps to the
+/// upstream PASS state; fallback policies are evaluated only when no manager has a player rule.
+fn player_decision(cards: &[CardView], me: &str, perm: i32) -> Option<bool> {
+    let personal: Vec<i32> = cards
+        .iter()
+        .filter_map(|c| match c {
+            CardView::Player(owner, mask) if owner == me => Some(*mask),
+            _ => None,
+        })
+        .collect();
+    (!personal.is_empty()).then(|| personal.iter().all(|mask| mask & perm == perm))
 }
 
-fn net_cards(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net) -> Vec<CardView> {
-    let mut v = Vec::new();
+/// A manager's fallback decision, evaluated only after all player-card policies pass.
+fn fallback_decision(cards: &[CardView], perm: i32) -> Option<bool> {
+    let fallback: Vec<i32> = cards
+        .iter()
+        .filter_map(|c| match c {
+            CardView::Fallback(mask) => Some(*mask),
+            _ => None,
+        })
+        .collect();
+    (!fallback.is_empty()).then(|| fallback.iter().all(|mask| mask & perm == perm))
+}
+
+/// Evaluates one or more active Security Managers using RS 2's two phases: matching player
+/// policies first, then fallback policies only if no manager has a player-specific decision.
+pub fn decide_managers(managers: &[Vec<CardView>], me: &str, perm: i32) -> bool {
+    let players: Vec<bool> = managers.iter().filter_map(|cards| player_decision(cards, me, perm)).collect();
+    if players.contains(&false) {
+        return false;
+    }
+    if players.contains(&true) {
+        return true;
+    }
+    let fallbacks: Vec<bool> = managers.iter().filter_map(|cards| fallback_decision(cards, perm)).collect();
+    !fallbacks.contains(&false) && fallbacks.contains(&true)
+}
+
+/// Evaluates one manager. An empty manager has no policy for this player and is denied.
+pub fn decide(cards: &[CardView], me: &str, perm: i32) -> bool {
+    player_decision(cards, me, perm)
+        .or_else(|| fallback_decision(cards, perm))
+        .unwrap_or(false)
+}
+
+fn net_cards(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net) -> Vec<Vec<CardView>> {
+    let mut managers = Vec::new();
     for &p in &net.shape.security {
         let Some(e) = host.block_entity(level, p) else { continue };
+        let mut cards = Vec::new();
         for i in 0..SECURITY_SLOTS {
             let Some(card) = almacen::be_slot(&*host, e, i) else { continue };
             let id = card.item().id(&*host);
             if id == FALLBACK_SECURITY_CARD {
-                v.push(CardView::Fallback(card_mask(&card)));
+                cards.push(CardView::Fallback(card_mask(&card)));
             } else if id == SECURITY_CARD
                 && let Some((o, _)) = card_owner(&card)
             {
-                v.push(CardView::Player(o, card_mask(&card)));
+                cards.push(CardView::Player(o, card_mask(&card)));
             }
         }
+        managers.push(cards);
     }
-    v
+    managers
 }
 
 /// 1.46.0: whether `player` holds `perm` (one of `PERM_*`) on the network.
+/// RS 2's operator bypass. Horizon exposes the live/server operator permission level (0..=4);
+/// a non-zero level is an operator, including integrated-server owners.
+pub fn operator_level_allows(level: Option<u8>) -> bool {
+    level.is_some_and(|level| level > 0)
+}
+
+pub fn is_operator(host: &dyn ServerHost, player: u128) -> bool {
+    operator_level_allows(host.operator_level(player))
+}
+
 pub fn permitted(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net, player: u128, perm: i32) -> bool {
-    if net.shape.security.is_empty() {
+    // RS 2 checks operators before any network policy. Do not require a card from server ops.
+    if is_operator(host, player) || net.shape.security.is_empty() {
         return true;
     }
-    let cards = net_cards(host, level, net);
-    decide(&cards, &uuid_str(player), perm)
+    let managers = net_cards(host, level, net);
+    decide_managers(&managers, &uuid_str(player), perm)
 }
 
 /// The RS 2 message for a missing permission.
@@ -2023,6 +2061,7 @@ impl ItemPart for ConfigCard {
             let data = crate::autocraft::custom_data(event.stack)?;
             let Some(Tag::Compound(conf)) = data.get(&CONFIG_KEY.into()) else { return Some(InteractionResult::SuccessServer) };
             let mut merged = conf.clone();
+            crate::rscfg::migrate_priority_fields(&mut merged);
             // A setting the copied block did not have is cleared on this one.
             for &k in CONFIG_FIELDS.iter().chain(crate::rscfg::CONFIG_FIELDS.iter()) {
                 if merged.get(&k.into()).is_none() && k == "filtro_gen" {

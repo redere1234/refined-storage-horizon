@@ -71,8 +71,8 @@ fn fluid_helpers() {
 #[test]
 fn permissions() {
     let me = "aa";
-    // No card at all: open (as before 1.46.0).
-    assert!(decide(&[], me, rs2::PERM_EXTRACT));
+    // A Security Manager with no card fails closed.
+    assert!(!decide(&[], me, rs2::PERM_EXTRACT));
     // Own card decides, over the fallback.
     let cards = vec![CardView::Fallback(rs2::PERM_ALL), CardView::Player(me.into(), rs2::PERM_OPEN | rs2::PERM_EXTRACT)];
     assert!(decide(&cards, me, rs2::PERM_OPEN));
@@ -91,6 +91,28 @@ fn permissions() {
     assert!(!decide(&[CardView::Fallback(0)], "bb", rs2::PERM_OPEN));
     assert_eq!(rs2::PERMS.iter().fold(0, |a, b| a | b), rs2::PERM_ALL);
     assert_eq!(rs2::perm_name(4), "Build");
+    // Horizon operator level 0 is an ordinary player; positive levels bypass the policy.
+    assert!(!rs2::operator_level_allows(None));
+    assert!(!rs2::operator_level_allows(Some(0)));
+    assert!(rs2::operator_level_allows(Some(1)));
+    assert!(rs2::operator_level_allows(Some(4)));
+}
+
+#[test]
+fn multiple_security_managers_deny_overrides_grant() {
+    let me = "aa";
+    let grant = vec![CardView::Player(me.into(), rs2::PERM_ALL)];
+    let deny = vec![CardView::Player(me.into(), rs2::PERM_OPEN)];
+    let fallback_grant = vec![CardView::Fallback(rs2::PERM_ALL)];
+    let fallback_deny = vec![CardView::Fallback(rs2::PERM_OPEN)];
+
+    assert!(!rs2::decide_managers(&[grant.clone(), deny], me, rs2::PERM_INSERT));
+    assert!(!rs2::decide_managers(&[fallback_grant.clone(), fallback_deny], "bb", rs2::PERM_INSERT));
+    // Player-specific rules are evaluated before fallbacks; a manager with no player rule is PASS.
+    assert!(rs2::decide_managers(&[grant.clone(), fallback_deny], me, rs2::PERM_INSERT));
+    assert!(rs2::decide_managers(&[grant, Vec::new()], me, rs2::PERM_INSERT));
+    // If no manager grants or denies and no fallback exists, the secured network stays locked.
+    assert!(!rs2::decide_managers(&[Vec::new(), Vec::new()], me, rs2::PERM_INSERT));
 }
 
 #[test]

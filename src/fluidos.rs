@@ -104,25 +104,33 @@ pub enum Store<'a> {
 }
 
 /// The fluid discs of a store: (block entity, slot, disc, capacity).
-fn discs(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> Vec<(BlockEntityRef, usize, ItemStack, u64)> {
+type FluidDisc = (BlockEntityRef, usize, ItemStack, u64, i32);
+
+/// Finds fluid disks ordered by the relevant storage priority (highest first).
+fn discs(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, insertion: bool) -> Vec<FluidDisc> {
     let mut out = Vec::new();
-    let mut scan = |host: &mut dyn ServerHost, entity: BlockEntityRef, slots: usize| {
+    let mut scan = |host: &mut dyn ServerHost, entity: BlockEntityRef, slots: usize, priority: i32| {
         for slot in 0..slots {
             let Some(d) = almacen::be_slot(&*host, entity, slot) else { continue };
             let cap = fluid_capacity(&d.item().id(&*host));
             if cap > 0 {
-                out.push((entity, slot, d, cap));
+                out.push((entity, slot, d, cap, priority));
             }
         }
     };
     match store {
         Store::Net(net) => {
-            for &pos in &net.shape.drives {
+            let mut drives: Vec<(i32, [i32; 3])> = net.shape.drives.iter().map(|&pos| {
+                let cfg = crate::rscfg::StoreCfg::read(&*host, level, pos);
+                (if insertion { cfg.insert_prio } else { cfg.extract_prio }, pos)
+            }).collect();
+            drives.sort_by_key(|(priority, _)| std::cmp::Reverse(*priority));
+            for (priority, pos) in drives {
                 let Some(entity) = host.block_entity(level, pos) else { continue };
-                scan(host, entity, almacen::DRIVE_SLOTS);
+                scan(host, entity, almacen::DRIVE_SLOTS, priority);
             }
         }
-        Store::Own(entity) => scan(host, entity, 1),
+        Store::Own(entity) => scan(host, entity, 1, 0),
     }
     out
 }
@@ -130,13 +138,13 @@ fn discs(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> Vec<(B
 /// What liquids the store holds, in millibuckets.
 pub fn totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> BTreeMap<String, u64> {
     let mut map = BTreeMap::new();
-    for (_, _, d, _) in discs(host, level, store) {
+    for (_, _, d, _, _) in discs(host, level, store, false) {
         for (k, n) in entries(&d) {
             *map.entry(k).or_insert(0) += n;
         }
     }
     // 2.1.2: and the tanks of the network's External Storages.
-    for cap in ext_tanks(host, level, store, |c| c.visible()) {
+    for cap in ext_tanks(host, level, store, false, |c| c.visible()) {
         for i in 0..cap.size(host) {
             let n = cap.amount(host, i);
             if n == 0 {
@@ -153,7 +161,7 @@ type Tanks = Capability<dyn ResourceHandler<FluidResource>>;
 
 /// 2.1.2: the tanks a network's External Storages reach, each once, where `ok` lets (their
 /// redstone and access modes).
-fn ext_tanks(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, ok: impl Fn(&crate::rscfg::StoreCfg) -> bool) -> Vec<Tanks> {
+fn ext_tanks(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, extraction: bool, ok: impl Fn(&crate::rscfg::StoreCfg) -> bool) -> Vec<Tanks> {
     let Store::Net(net) = store else { return Vec::new() };
     let mut seen: Vec<[i32; 3]> = Vec::new();
     let mut out = Vec::new();
@@ -161,7 +169,7 @@ fn ext_tanks(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, ok: i
     for &p in &net.shape.externals {
         let cfg = crate::rscfg::StoreCfg::read(&*host, level, p);
         if ok(&cfg) {
-            order.push((cfg.prio, p));
+            order.push((if extraction { cfg.extract_prio } else { cfg.insert_prio }, p));
         }
     }
     order.sort_by_key(|(prio, _)| std::cmp::Reverse(*prio));
@@ -178,17 +186,17 @@ fn ext_tanks(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, ok: i
 
 /// (used, capacity) of the store's fluid discs, in millibuckets.
 pub fn usage(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> (u64, u64) {
-    discs(host, level, store)
+    discs(host, level, store, false)
         .iter()
-        .fold((0, 0), |(u, c), (_, _, d, cap)| (u + entries(d).iter().map(|(_, n)| n).sum::<u64>(), c + cap))
+        .fold((0, 0), |(u, c), (_, _, d, cap, _)| (u + entries(d).iter().map(|(_, n)| n).sum::<u64>(), c + cap))
 }
 
 /// Room in the store for `fluid`.
 pub fn network_room(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, fluid: &str) -> u64 {
-    let mut n: u64 = discs(host, level, store).iter().map(|(_, _, d, cap)| room(*cap, &entries(d), fluid)).sum();
+    let mut n: u64 = discs(host, level, store, false).iter().map(|(_, _, d, cap, _)| room(*cap, &entries(d), fluid)).sum();
     // 2.1.2: what the External Storages' tanks would take.
     if let Some(res) = fluid_resource(&*host, fluid) {
-        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 2) {
+        for cap in ext_tanks(host, level, store, false, |c| c.on && c.access != 2) {
             for i in 0..cap.size(host) {
                 let held = cap.resource(host, i).and_then(|r| r.fluid().clone().key().map(|k| k.id(&*host)));
                 let amount = cap.amount(host, i);
@@ -204,9 +212,9 @@ pub fn network_room(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>
 /// Stores up to `mb` of `fluid` in the discs (those that hold it first): what went in.
 pub fn insert(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, fluid: &str, mb: u64) -> u64 {
     let mut left = mb;
-    let mut list = discs(host, level, store);
-    list.sort_by_key(|(_, _, d, _)| !entries(d).iter().any(|(k, _)| k == fluid));
-    for (entity, slot, d, cap) in list {
+    let mut list = discs(host, level, store, true);
+    list.sort_by_key(|(_, _, d, _, priority)| (std::cmp::Reverse(*priority), !entries(d).iter().any(|(k, _)| k == fluid)));
+    for (entity, slot, d, cap, _) in list {
         if left == 0 {
             break;
         }
@@ -229,7 +237,7 @@ pub fn insert(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, flui
     if left > 0
         && let Some(res) = fluid_resource(&*host, fluid)
     {
-        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 2) {
+        for cap in ext_tanks(host, level, store, false, |c| c.on && c.access != 2) {
             if left == 0 {
                 break;
             }
@@ -244,7 +252,7 @@ pub fn insert(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, flui
 /// Takes up to `mb` of `fluid` out of the discs: what came out.
 pub fn extract(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, fluid: &str, mb: u64) -> u64 {
     let mut need = mb;
-    for (entity, slot, d, _) in discs(host, level, store) {
+    for (entity, slot, d, _, _) in discs(host, level, store, false) {
         if need == 0 {
             break;
         }
@@ -262,7 +270,7 @@ pub fn extract(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, flu
     if need > 0
         && let Some(res) = fluid_resource(&*host, fluid)
     {
-        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 1) {
+        for cap in ext_tanks(host, level, store, true, |c| c.on && c.access != 1) {
             if need == 0 {
                 break;
             }

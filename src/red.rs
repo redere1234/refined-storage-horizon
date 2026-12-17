@@ -363,6 +363,7 @@ pub const P_ACCESS: usize = 15;
 pub const P_VOID: usize = 16;
 pub const P_DET_HI: usize = 17;
 pub const P_DET_LO: usize = 18;
+pub const P_EXTRACT_PRIO: usize = 19;
 
 /// Menu buttons of the Detector.
 pub const B_DET_MINUS: i32 = 20;
@@ -710,11 +711,12 @@ impl BlockEntityPart for Port {
                     K_DETECTOR => crate::rscfg::det_mode(&nbt),
                     _ => 0,
                 },
-                almacen::read_int(&nbt, crate::rscfg::K_PRIO),
+                crate::rscfg::insert_priority(&nbt),
                 almacen::read_int(&nbt, crate::rscfg::K_ACCESS).clamp(0, 2),
                 almacen::read_int(&nbt, crate::rscfg::K_VOID).clamp(0, 1),
                 (crate::rscfg::det_amount(&nbt) >> 15) as i32,
                 (crate::rscfg::det_amount(&nbt) & 0x7FFF) as i32,
+                crate::rscfg::extract_priority(&nbt),
             ];
             if event.entity.data != data {
                 event.entity.data = data;
@@ -1134,10 +1136,12 @@ fn request_missing(host: &mut dyn ServerHost, level: LevelRef, key: &Key, net: &
     }
     let all = almacen::aggregate(host, level, sources);
     let stocked: Vec<String> = all.values().filter(|(_, n)| *n > 0).map(|(p, _)| p.item().id(&*host)).collect();
-    let makes: Vec<String> = pats.iter().map(|(_, p)| p.output.item().id(&*host)).collect();
+    let makes: Vec<String> = pats.iter().flat_map(|(_, p)| p.outputs.iter().map(|out| out.item().id(&*host))).collect();
     let Some(id) = missing_to_craft(filter, |i| stocked.iter().any(|s| s == i), |i| makes.iter().any(|m| m == i)) else { return };
-    let Some((_, p)) = pats.iter().find(|(_, p)| p.output.item().id(&*host) == id) else { return };
-    let (target, qty) = (p.out_key.clone(), p.output.count().max(1) as u64);
+    let Some((_, p, output_index)) = pats.iter().find_map(|(key, p)| {
+        p.outputs.iter().position(|out| out.item().id(&*host).as_str() == id.as_str()).map(|i| (key, p, i))
+    }) else { return };
+    let (target, qty) = (p.output_keys[output_index].clone(), u64::from(p.outputs[output_index].count().max(1)));
     let stock: std::collections::HashMap<String, u64> = all.into_iter().map(|(k, (_, n))| (k, n)).collect();
     let _ = crate::autocraft::start_job(&*host, key, 0, &target, qty, &stock, pats, crate::autocraft::MAX_DEPTH, false, false, time);
 }
@@ -1234,8 +1238,9 @@ fn side_rect(i: usize) -> [f32; 4] {
     [186.0, 88.0 + 20.0 * i as f32, 18.0, 18.0]
 }
 
-/// The External storage's priority row (where the Detector has its amount).
-const P_PRIO_ROW: [f32; 4] = [8.0, 60.0, 98.0, 13.0];
+/// The External storage has independent insertion and extraction priority controls.
+const P_PRIO_INSERT_ROW: [f32; 4] = [8.0, 60.0, 78.0, 13.0];
+const P_PRIO_EXTRACT_ROW: [f32; 4] = [90.0, 60.0, 78.0, 13.0];
 
 fn det_amount_of(data: &[i32]) -> i64 {
     ((get(data, P_DET_HI).max(0) as i64) << 15) | (get(data, P_DET_LO).max(0) as i64 & 0x7FFF)
@@ -1349,7 +1354,8 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
         }
     }
     if kind == Some(K_EXTERNAL) {
-        crate::rscfg::stepper(draw, o, P_PRIO_ROW, &tr!("rsh.priority_2", get(data, P_PRIO)));
+        crate::rscfg::stepper(draw, o, P_PRIO_INSERT_ROW, &tr!("rsh.insert_priority_short", get(data, P_PRIO)));
+        crate::rscfg::stepper(draw, o, P_PRIO_EXTRACT_ROW, &tr!("rsh.extract_priority_short", get(data, P_EXTRACT_PRIO)));
     }
     if kind == Some(K_DETECTOR) {
         crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_DET[get(data, P_MODE2).clamp(0, 2) as usize]);
@@ -1402,7 +1408,7 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
 }
 
 fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
-    use crate::rscfg::{with_right, B_DET_MINUS as DM, B_DET_PLUS as DP, B_DET_MODE, B_PRIO_MINUS, B_PRIO_PLUS};
+    use crate::rscfg::{with_right, B_DET_MINUS as DM, B_DET_PLUS as DP, B_DET_MODE, B_PRIO_INSERT_MINUS, B_PRIO_INSERT_PLUS, B_PRIO_EXTRACT_MINUS, B_PRIO_EXTRACT_PLUS};
     let kind = port_kind(block);
     for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
         if inside(side_rect(i), at) {
@@ -1410,9 +1416,14 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i3
         }
     }
     if kind == Some(K_EXTERNAL) {
-        match crate::rscfg::step_hit(P_PRIO_ROW, at) {
-            Some(-1) => return Some(with_right(B_PRIO_MINUS, right)),
-            Some(1) => return Some(with_right(B_PRIO_PLUS, right)),
+        match crate::rscfg::step_hit(P_PRIO_INSERT_ROW, at) {
+            Some(-1) => return Some(with_right(B_PRIO_INSERT_MINUS, right)),
+            Some(1) => return Some(with_right(B_PRIO_INSERT_PLUS, right)),
+            _ => {}
+        }
+        match crate::rscfg::step_hit(P_PRIO_EXTRACT_ROW, at) {
+            Some(-1) => return Some(with_right(B_PRIO_EXTRACT_MINUS, right)),
+            Some(1) => return Some(with_right(B_PRIO_EXTRACT_PLUS, right)),
             _ => {}
         }
     }
@@ -1488,8 +1499,11 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
             };
         }
     }
-    if kind == Some(K_EXTERNAL) && inside(P_PRIO_ROW, at) {
-        return crate::rscfg::prio_tip(get(data, P_PRIO));
+    if kind == Some(K_EXTERNAL) && inside(P_PRIO_INSERT_ROW, at) {
+        return crate::rscfg::store_prio_tip(get(data, P_PRIO), true);
+    }
+    if kind == Some(K_EXTERNAL) && inside(P_PRIO_EXTRACT_ROW, at) {
+        return crate::rscfg::store_prio_tip(get(data, P_EXTRACT_PRIO), false);
     }
     if kind == Some(K_DETECTOR) && inside(P_MODE, at) {
         return vec![
