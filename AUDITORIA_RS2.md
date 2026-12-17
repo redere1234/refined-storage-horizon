@@ -1,8 +1,9 @@
 # Auditoría comparativa: Refined Storage Horizon y Refined Storage 2
 
 **Fecha:** 17 de diciembre de 2026<br>
-**Rama auditada:** `arena/a6190e70-refined-storage-horizon`<br>
-**Horizon:** 2.1.7, HEAD `e0aebbda`<br>
+**Rama de trabajo:** `arena/a6190e70-refined-storage-horizon`<br>
+**Commit de implementación compilado:** `3a86b03`<br>
+**Horizon (base comparada):** 2.1.7, commit `e0aebbda`<br>
 **Referencia:** `refinedmods/refinedstorage2`, `develop` en `d33a173017a1b518afa67524ba920d5833bdbabf` (14 de octubre de 2026). El sitio oficial consultado muestra Refined Storage 3.2.1, publicada el 7 de junio de 2026.
 
 > Los números 2.1.7 y 3.2.1 pertenecen a proyectos y ciclos distintos: no son versiones equivalentes ni sirven por sí solos para medir cuánto “atrás” está Horizon. Esta auditoría compara funciones y comportamiento documentados, no números de versión.
@@ -15,19 +16,19 @@ Las brechas más importantes no son “faltan todos estos bloques”, sino **dif
 
 ### Estado de trabajo en esta rama
 
-- **Implementado en el árbol de trabajo, pendiente de compilación/pruebas Rust:** seguridad fail-closed y combinación de gestores; prioridades de inserción/extracción separadas con compatibilidad de guardados/tarjetas antiguas; coproductos en patrones de procesamiento y planificador; modo de bloqueo «esperar todos los resultados».
+- **Implementado en la rama:** seguridad fail-closed y combinación de gestores; prioridades separadas con compatibilidad de guardados/tarjetas antiguas; coproductos en patrones de procesamiento y planificador; modo de bloqueo «esperar todos los resultados». GitHub Actions ya compiló el mod y validó el `.hmod`; quedan pruebas Rust/runtime.
 - **Aún pendiente:** patrones de fluidos/recetas mixtas, alternativas por tags/fuzzy en patrones, stonecutter y mesa de herrería, enlace de redes entre dimensiones, Monitor de fluidos/autocrafteo, upgrades de discos, fuzzy mode de filtros y las brechas de Grid/herramientas restantes.
 - Las integraciones opcionales (JEI/REI/EMI, Mekanism, Quartz Arsenal, Curios/Trinkets) siguen **fuera del núcleo requerido**.
 
 ## Hallazgos priorizados
 
-### P0 — Seguridad: corregida en el árbol de trabajo; falta validación Rust/runtime
+### P0 — Seguridad: corregida en la rama; compilación CI aprobada, faltan pruebas/runtime
 
 1. Una red con Gestor(es) de seguridad y sin tarjeta aplicable ahora **deniega**; redes sin gestores siguen abiertas.
 2. `decide_managers()` evalúa primero las reglas personales de todos los gestores: cualquier denegación prevalece y una concesión basta solo si no hay denegación. Si ningún gestor tiene regla personal aplicable, se evalúan los fallbacks con la misma precedencia. El orden de recorrido ya no decide el resultado.
 3. `permitted()` consulta `ServerHost::operator_level(uuid)` y da bypass a niveles mayores que cero, según la API de Horizon.
 
-**Estado:** implementado en `src/rs2.rs`; se actualizaron las aserciones de `src/fase3_tests.rs` para falta de tarjetas, varios gestores/fallbacks y niveles de operador. Las pruebas Rust siguen sin ejecutarse porque no hay `cargo`/`rustc` disponibles.<br>
+**Estado:** implementado en `src/rs2.rs`; se actualizaron las aserciones de `src/fase3_tests.rs` para falta de tarjetas, varios gestores/fallbacks y niveles de operador. GitHub Actions compiló el mod y pasó `cargo horizon-mod check` en el commit `3a86b03`; las pruebas unitarias Rust no forman parte de ese workflow y siguen sin ejecutarse localmente porque no hay `cargo`/`rustc`.<br>
 **Pendiente:** ejecutar esas pruebas y confirmar en juego la política de denegación prioritaria y el bypass de operadores.
 
 ### P1 — Autocrafteo: el modelo actual sigue siendo esencialmente de ítems
@@ -99,7 +100,8 @@ El monitor local configura un `ItemStack`, enseña la cantidad de ítems y permi
 
 - `git diff --check` **pasó**. `python3 .github/scripts/verify.py` **pasó**: versión, metadatos, JSON y changelog coherentes. También se parsearon 27 JSON bajo los directorios de menús e idiomas (incluidos los 12 archivos tocados).
 - Tree-sitter encontró cero errores sintácticos en siete archivos Rust modificados; esto no comprueba tipos ni sustituye una compilación.
-- Hay **71 tests Rust** anotados en `src/`, pero no se ejecutaron: `cargo` y `rustc` no están instalados en el entorno. No se afirma que la compilación ni los tests hayan pasado.
+- GitHub Actions [compiló y verificó el `.hmod`](https://github.com/redere1234/refined-storage-horizon/actions/runs/49981452234) en `3a86b03`: los trabajos de verificación, compilación y `cargo horizon-mod check` terminaron con éxito.
+- Hay **71 tests Rust** anotados en `src/`, pero no se ejecutaron: el workflow no los invoca y `cargo`/`rustc` no están instalados localmente. No se afirma que los tests unitarios hayan pasado.
 - La comparación fue estática: fuentes locales, recetas/recursos, changelog y documentación/código de la referencia. Las brechas de UX deben confirmarse en juego antes de priorizar su implementación.
 
 ## Referencias principales
