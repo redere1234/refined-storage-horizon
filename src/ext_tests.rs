@@ -18,9 +18,20 @@ fn world() -> (FakeHost, impl Sized) {
     mod_api::__private::initialize().unwrap();
     let phase = mod_api::__private::PhaseOwner::scope(mod_api::__private::ModPhase::World);
     let mut host = FakeHost::new();
-    let ids = ["minecraft:cobblestone", "minecraft:dirt", "minecraft:diamond", "refined_storage_horizon:mejora_pila"].map(|s| Identifier::parse(s).unwrap());
-    // The item table is per process: a second test finds it resolved already.
+    let ids = [
+        "minecraft:cobblestone",
+        "minecraft:dirt",
+        "minecraft:diamond",
+        "minecraft:iron_ore",
+        "minecraft:iron_ingot",
+        "minecraft:water_bucket",
+        "minecraft:lava_bucket",
+        crate::autocraft::PATTERN_PROCESSING,
+        "refined_storage_horizon:mejora_pila",
+    ].map(|s| Identifier::parse(s).unwrap());
+    // The fake registry is immutable after resolution, so include all fixture item IDs up front.
     let _ = host.registries.resolve_items(ids);
+    let _ = host.registries.resolve_fluids(["minecraft:empty", "minecraft:water", "minecraft:lava"]);
     host.level.set_block(CHEST, "minecraft:chest");
     host.level.block_entity(CHEST).with_items(27);
     rsextra::TEST_TARGETS.with(|m| m.borrow_mut().insert(EXT, CHEST));
@@ -169,16 +180,6 @@ fn mixed_processing_patterns_plan_items_and_fluids() {
     use crate::autocraft::{self, fluid_resource_key};
 
     let (mut host, _phase) = world();
-    let ids = [
-        "minecraft:iron_ore",
-        "minecraft:iron_ingot",
-        "minecraft:water_bucket",
-        "minecraft:lava_bucket",
-        autocraft::PATTERN_PROCESSING,
-    ].map(|id| Identifier::parse(id).unwrap());
-    let _ = host.registries.resolve_items(ids);
-    let _ = host.registries.resolve_fluids(["minecraft:empty", "minecraft:water", "minecraft:lava"]);
-
     let ore = stack(&host, "minecraft:iron_ore", 1);
     let ingots = stack(&host, "minecraft:iron_ingot", 2);
     let mixed = autocraft::encode_processing_pattern_mixed(
@@ -236,7 +237,6 @@ fn storage_settings_as_rs2() {
 #[test]
 fn it_reaches_a_tank_for_liquids() {
     let (mut host, _p) = world();
-    let _ = host.registries.resolve_fluids(["minecraft:empty", "minecraft:water"]);
     let tank_pos = [0, 64, 5];
     rsextra::TEST_TARGETS.with(|m| m.borrow_mut().insert([0, 64, 4], tank_pos));
     host.level.block_entity(tank_pos).tanks.push(mod_api::testing::FakeTank::new(8000));
