@@ -104,6 +104,8 @@ jobs:
 
       - name: Pruebas Rust
         working-directory: ${{ steps.prep.outputs.dir }}
+        env:
+          CARGO_TERM_COLOR: never
         run: |
           set +e
           cargo test --all-targets > /tmp/cargo-test.log 2>&1
@@ -116,7 +118,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then
-            grep -Ei 'error(\[[^]]+\])?:|FAILED|failure|panicked|assertion failed|could not compile' /tmp/cargo-test.log | tail -n 40 | while IFS= read -r line; do
+            grep -E '^(error(\[[^]]+\])?:|[[:space:]]*--> |[[:space:]]*(note|help):|[[:space:]]*expected|[[:space:]]*found)|FAILED|failure|panicked|assertion failed|could not compile' /tmp/cargo-test.log | tail -n 60 | while IFS= read -r line; do
               printf '::error title=cargo test::%s\n' "$line"
             done
           fi
