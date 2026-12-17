@@ -91,7 +91,8 @@ jobs:
             dir=horizon/tools/fixtures/rsh_ci
             rm -rf "$dir" && mkdir -p "$dir"
             (cd mod && tar cf - --exclude=./.git --exclude=./.github .) | tar xf - -C "$dir"
-            sed -i 's#^horizon-mod-api = .*#horizon-mod-api = { path = "../../../crates/horizon-mod-api" }#' "$dir/Cargo.toml"
+            sed -i 's#^horizon-mod-api = { path = ".*", features = \["testing"\] }#horizon-mod-api = { path = "../../../crates/horizon-mod-api", features = ["testing"] }#' "$dir/Cargo.toml"
+            sed -i 's#^horizon-mod-api = { path = ".*" }#horizon-mod-api = { path = "../../../crates/horizon-mod-api" }#' "$dir/Cargo.toml"
             sed -i 's#^sdk = ".*"#sdk = "${{ matrix.horizon_commit }}"#' "$dir/Cargo.toml"
           else
             dir=mod

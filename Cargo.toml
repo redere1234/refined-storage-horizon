@@ -9,6 +9,10 @@ edition = "2024"
 # pinned with `horizon-launcher native-lock .` before building.
 horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
 
+[dev-dependencies]
+# Enables Horizon's test-only fixture host used by this mod's unit tests.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api", features = ["testing"] }
+
 # The SDK build this mod is made for: `cargo horizon-mod update` moves it.
 [package.metadata.horizon]
 sdk = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
