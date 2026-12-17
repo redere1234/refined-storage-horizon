@@ -107,7 +107,7 @@ fn multiple_security_managers_deny_overrides_grant() {
     let fallback_deny = vec![CardView::Fallback(rs2::PERM_OPEN)];
 
     assert!(!rs2::decide_managers(&[grant.clone(), deny], me, rs2::PERM_INSERT));
-    assert!(!rs2::decide_managers(&[fallback_grant.clone(), fallback_deny], "bb", rs2::PERM_INSERT));
+    assert!(!rs2::decide_managers(&[fallback_grant.clone(), fallback_deny.clone()], "bb", rs2::PERM_INSERT));
     // Player-specific rules are evaluated before fallbacks; a manager with no player rule is PASS.
     assert!(rs2::decide_managers(&[grant.clone(), fallback_deny], me, rs2::PERM_INSERT));
     assert!(rs2::decide_managers(&[grant, Vec::new()], me, rs2::PERM_INSERT));
