@@ -1812,7 +1812,7 @@ fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemSt
     if !blank_ok || blank.count() == 0 {
         return false;
     }
-    let inputs: Vec<Option<ItemStack>> = MATRIX.map(|i| items[i].clone().and_then(|st| keep_count(st, 1)));
+    let inputs: Vec<Option<ItemStack>> = MATRIX.map(|i| items[i].clone().and_then(|st| keep_count(st, 1))).collect();
     let recipe = if force_processing { None } else { craft_match(&*host, level, items) };
     // Processing patterns can declare fluids by placing a filled bucket in an input cell or
     // output ghost cell. It is a design-time marker; the machine receives actual mB through

@@ -101,6 +101,8 @@ jobs:
 
       - name: Compilar el mod
         working-directory: ${{ steps.prep.outputs.dir }}
+        env:
+          CARGO_TERM_COLOR: never
         run: |
           set +e
           cargo horizon-mod build --wasm > /tmp/cargo-build.log 2>&1
