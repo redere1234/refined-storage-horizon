@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.7-3b82f6?style=for-the-badge" alt="version 2.1.7">
-  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--13-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-13">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.8-3b82f6?style=for-the-badge" alt="version 2.1.8">
+  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--20-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-20">
   <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
 </p>
@@ -47,7 +47,7 @@
 
 Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo para tu SDK): compílalo tú con los pasos de abajo y coloca el `.hmod` resultante en tu carpeta de mods.
 
-1. Usa **Horizon Nightly 2026-12-13** (build `7ec3f5b`).
+1. Usa **Horizon Nightly 2026-12-20** (build `c666da0`).
 2. Compila (ver *Compilar*) y pon el `.hmod` en tu carpeta de mods de Horizon.
 3. Abre el juego.
 
@@ -57,9 +57,12 @@ Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo p
 cargo horizon-mod build --wasm
 ```
 
-SDK fijado en `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
+SDK fijado en `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.1.8**
+- Para **Horizon Nightly 2026-12-20** (`c666da0`). Adaptado a los cambios del SDK (ranuras de pantalla, orientación de contenedores y ángulos de colocación). Sin cambios de funciones.
 
 **2.1.7**
 - **Rejillas**: Mayús + clic en un objeto del inventario del jugador vuelve a meter el montón entero en la red (Rejilla, Rejilla de fabricación, Rejilla de patrones, Rejilla portátil e inalámbrica), como en RS 2; lo que no cabe se queda en la ranura. Desde la 2.1.4 no hacía nada porque la ranura de entrada está oculta.
@@ -140,7 +143,7 @@ SDK fijado en `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
 
 This zip contains the **source code** (no `mod.wasm`, it has to be built for your SDK): build it yourself with the steps below and drop the resulting `.hmod` into your mods folder.
 
-1. Run **Horizon Nightly 2026-12-13** (build `7ec3f5b`).
+1. Run **Horizon Nightly 2026-12-20** (build `c666da0`).
 2. Build (see *Build*) and drop the `.hmod` in your Horizon mods folder.
 3. Launch the game.
 
@@ -150,9 +153,12 @@ This zip contains the **source code** (no `mod.wasm`, it has to be built for you
 cargo horizon-mod build --wasm
 ```
 
-SDK pinned to `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, API 0.2, Rust 1.99.1.
+SDK pinned to `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.1.8**
+- Built for **Horizon Nightly 2026-12-20** (`c666da0`). Adapted to the SDK changes (screen slots, container facing and placement angles). No feature changes.
 
 **2.1.7**
 - **Grids**: Shift + click on an item in the player inventory inserts the whole stack into the network again (Grid, Crafting Grid, Pattern Grid, Portable and Wireless Grid), as in RS 2; what doesn't fit stays in the slot. Since 2.1.4 it did nothing because the input slot is hidden.

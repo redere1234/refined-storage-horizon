@@ -212,8 +212,7 @@ pub fn container() -> ModContainer {
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: vec![],
         outputs: vec![],
-        menu: Some(MENU.into()),
-    }
+        menu: Some(MENU.into()), ..Default::default() }
 }
 
 /// The crafting panel: the hidden input, the matrix and the patterns (only by hand).
@@ -223,8 +222,7 @@ pub fn container_craft() -> ModContainer {
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: vec![],
         outputs: vec![],
-        menu: Some(MENU_CRAFT.into()),
-    }
+        menu: Some(MENU_CRAFT.into()), ..Default::default() }
 }
 
 // Menu data slots (1.14.0: no stored energy; the network's instead).
@@ -1858,8 +1856,7 @@ pub fn drive_container() -> ModContainer {
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: vec![],
         outputs: vec![],
-        menu: Some(DRIVE_MENU.into()),
-    }
+        menu: Some(DRIVE_MENU.into()), ..Default::default() }
 }
 
 pub struct Drive;
@@ -2053,14 +2050,13 @@ impl BlockEntityPart for Drive {
         Some(Screen {
             width: DRIVE_W,
             height: DRIVE_H,
-            slots: (0..DRIVE_SLOTS).map(|i| Some(drive_slot_pos(i))).collect(),
+            slots: crate::slots_of((0..DRIVE_SLOTS).map(|i| Some(drive_slot_pos(i))).collect()),
             inventory_y: DRIVE_INV_Y,
             inventory_x: 8.0,
             own_labels: true,
             own_background: true,
             recipe_book: None,
-            recipe_book_toggle: None,
-        })
+            recipe_book_toggle: None, ..Default::default() })
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
@@ -3357,14 +3353,13 @@ pub fn screen_for(block: &str) -> Screen {
     Screen {
         width: W,
         height: l.h,
-        slots,
+        slots: crate::slots_of(slots),
         inventory_y: l.inv_y,
         inventory_x: MX + 8.0,
         own_labels: true,
         own_background: true,
         recipe_book: None,
-        recipe_book_toggle: None,
-    }
+        recipe_book_toggle: None, ..Default::default() }
 }
 
 // ------------------------------------------------------------------------ client

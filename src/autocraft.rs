@@ -63,8 +63,7 @@ pub fn container() -> ModContainer {
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: vec![],
         outputs: vec![],
-        menu: Some(MENU.into()),
-    }
+        menu: Some(MENU.into()), ..Default::default() }
 }
 
 // ------------------------------------------------------------------------ patterns
@@ -1651,14 +1650,13 @@ impl BlockEntityPart for Autocrafter {
         Some(Screen {
             width: CR_X + 176.0,
             height: CR_H,
-            slots: (0..SLOTS).map(|i| Some([CR_X + 8.0 + i as f32 * 18.0, 20.0])).collect(),
+            slots: crate::slots_of((0..SLOTS).map(|i| Some([CR_X + 8.0 + i as f32 * 18.0, 20.0])).collect()),
             inventory_y: 55.0 + CR_BAND,
             inventory_x: CR_X + 8.0,
             own_labels: true,
             own_background: true,
             recipe_book: None,
-            recipe_book_toggle: None,
-        })
+            recipe_book_toggle: None, ..Default::default() })
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
@@ -1980,8 +1978,7 @@ pub fn monitor_container() -> ModContainer {
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: vec![],
         outputs: vec![],
-        menu: Some(MONITOR_MENU.into()),
-    }
+        menu: Some(MONITOR_MENU.into()), ..Default::default() }
 }
 
 pub fn controller_container() -> ModContainer {
@@ -1990,8 +1987,7 @@ pub fn controller_container() -> ModContainer {
         faces: std::array::from_fn(|_| Vec::new()),
         inputs: vec![],
         outputs: vec![],
-        menu: Some(CONTROLLER_MENU.into()),
-    }
+        menu: Some(CONTROLLER_MENU.into()), ..Default::default() }
 }
 
 /// Patterns contributed by Pattern Storage blocks (disks inside) near a position.
@@ -2344,8 +2340,7 @@ impl BlockEntityPart for Monitor {
             own_labels: true,
             own_background: true,
             recipe_book: None,
-            recipe_book_toggle: None,
-        })
+            recipe_book_toggle: None, ..Default::default() })
     }
 
     fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
@@ -2819,8 +2814,7 @@ impl BlockEntityPart for Controller {
             own_labels: true,
             own_background: true,
             recipe_book: None,
-            recipe_book_toggle: None,
-        })
+            recipe_book_toggle: None, ..Default::default() })
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {

@@ -586,7 +586,7 @@ pub fn orient(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Opti
     let s = level.state_string(event.state)?;
     let start = s.find("facing=")? + "facing=".len();
     let end = s[start..].find([',', ']']).map(|e| start + e)?;
-    let want = if crafter { crafter_facing(level, event.context) } else { looking_direction(event.context.yaw, event.context.pitch) };
+    let want = if crafter { crafter_facing(level, event.context) } else { { let (y, p) = crate::placer_yaw_pitch(event.context); looking_direction(y, p) } };
     let new = format!("{}{}{}", &s[..start], want, &s[end..]);
     level.block_state_id(&new)
 }
@@ -609,7 +609,7 @@ fn crafter_facing(level: &dyn LevelHost, ctx: &mod_api::PlacementContext) -> &'s
     if machine {
         return toward;
     }
-    looking_direction(ctx.yaw, 0.0)
+    looking_direction(crate::placer_yaw_pitch(ctx).0, 0.0)
 }
 
 /// 2.1.5: blocks an Autocrafter would serve: vanilla blocks with an inventory, and any other

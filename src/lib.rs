@@ -377,3 +377,16 @@ impl Hooks for Mod {
 
 /// The saved key of a port's general filter (item ids joined by `|`).
 const FILTER_KEY: &str = "filtro_gen";
+
+/// SDK c666da0: screen slots carry a `ScreenSlot` instead of a bare position.
+pub(crate) fn slots_of(v: Vec<Option<[f32; 2]>>) -> Vec<Option<ScreenSlot>> {
+    v.into_iter().map(|p| p.map(|position| ScreenSlot { position, ..Default::default() })).collect()
+}
+
+/// SDK c666da0: the placer's view angles moved into `PlacementSource::Player`.
+pub(crate) fn placer_yaw_pitch(ctx: &PlacementContext) -> (f32, f32) {
+    match ctx.source {
+        PlacementSource::Player { yaw, pitch, .. } => (yaw, pitch),
+        _ => (0.0, 0.0),
+    }
+}

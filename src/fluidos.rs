@@ -451,7 +451,7 @@ fn rows(all: &BTreeMap<String, u64>) -> Vec<(String, u64)> {
 }
 
 pub fn grid_container() -> ModContainer {
-    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(GRID_MENU.into()) }
+    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(GRID_MENU.into()), ..Default::default() }
 }
 
 const FG_W: f32 = 176.0;
@@ -659,8 +659,7 @@ impl BlockEntityPart for FluidGrid {
             own_labels: true,
             own_background: true,
             recipe_book: None,
-            recipe_book_toggle: None,
-        })
+            recipe_book_toggle: None, ..Default::default() })
     }
 
     fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
@@ -728,7 +727,7 @@ impl BlockEntityPart for FluidGrid {
 }
 
 pub fn interface_container() -> ModContainer {
-    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(IF_MENU.into()) }
+    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(IF_MENU.into()), ..Default::default() }
 }
 
 /// 1.20.1: the Fluid Interface's screen (menu/interfaz_fluidos.json, 5 data slots): network
@@ -874,8 +873,7 @@ impl BlockEntityPart for FluidInterface {
             own_labels: true,
             own_background: true,
             recipe_book: None,
-            recipe_book_toggle: None,
-        })
+            recipe_book_toggle: None, ..Default::default() })
     }
 
     fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {

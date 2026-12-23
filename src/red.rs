@@ -246,8 +246,7 @@ pub fn interface_container() -> ModContainer {
         faces: std::array::from_fn(|_| all.clone()),
         inputs: all.clone(),
         outputs: all,
-        menu: Some(MENU_INTERFACE.into()),
-    }
+        menu: Some(MENU_INTERFACE.into()), ..Default::default() }
 }
 
 /// The export configuration: (item id, amount) per slot.
@@ -328,14 +327,13 @@ pub fn port_container() -> ModContainer {
         faces: [vec![], vec![], vec![], vec![], vec![], vec![]],
         inputs: vec![],
         outputs: vec![],
-        menu: Some(MENU_PORT.into()),
-    }
+        menu: Some(MENU_PORT.into()), ..Default::default() }
 }
 
 /// Kept for the importer and exporter of saved worlds (1.13–1.15 filled it by energy cable);
 /// since 1.16.0 the ports use the network's controller instead.
 pub fn port_energy() -> ModEnergyBuffer {
-    ModEnergyBuffer { capacity: CAPACITY, max_insert: CAPACITY, max_extract: 0, insert_faces: [true; 6], extract_faces: [false; 6] }
+    ModEnergyBuffer { capacity: CAPACITY, max_insert: CAPACITY, max_extract: 0, insert_faces: [true; 6], extract_faces: [false; 6], ..Default::default() }
 }
 
 // Data slots (menu/puerto_almacen.json, 12).
@@ -747,14 +745,13 @@ impl BlockEntityPart for Port {
             return Some(Screen {
                 width: IF_W,
                 height: IF_H,
-                slots,
+                slots: crate::slots_of(slots),
                 inventory_y: 100.0,
                 inventory_x: 8.0,
                 own_labels: true,
                 own_background: true,
                 recipe_book: None,
-                recipe_book_toggle: None,
-            });
+                recipe_book_toggle: None, ..Default::default() });
         }
         Some(port_screen())
     }
@@ -1172,14 +1169,13 @@ pub fn port_screen() -> Screen {
     Screen {
         width: PW,
         height: PH,
-        slots: (0..PORT_UPGRADE_SLOTS).map(|i| Some([P_UP[0], P_UP[1] + 18.0 * i as f32])).collect(),
+        slots: crate::slots_of((0..PORT_UPGRADE_SLOTS).map(|i| Some([P_UP[0], P_UP[1] + 18.0 * i as f32])).collect()),
         inventory_y: 55.0 + P_BAND,
         inventory_x: 8.0,
         own_labels: true,
         own_background: true,
         recipe_book: None,
-        recipe_book_toggle: None,
-    }
+        recipe_book_toggle: None, ..Default::default() }
 }
 
 fn get(data: &[i32], i: usize) -> i32 {

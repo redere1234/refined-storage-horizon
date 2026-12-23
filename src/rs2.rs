@@ -72,7 +72,7 @@ const W: f32 = 176.0;
 const DARK: u32 = 0xFF40_4040;
 
 fn simple_screen(slots: Vec<Option<[f32; 2]>>, inv_y: f32) -> Screen {
-    Screen { width: W, height: inv_y + 83.0, slots, inventory_y: inv_y, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None }
+    Screen { width: W, height: inv_y + 83.0, slots: crate::slots_of(slots), inventory_y: inv_y, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() }
 }
 
 fn frame(draw: &mut dyn DrawContext, o: [f32; 2], inv_y: f32, title: &str) {
@@ -106,7 +106,7 @@ fn put_data(event: &mut BlockEntityTickEvent<'_>, data: Vec<i32>) {
 
 
 fn container(slots: usize, menu: &str) -> ModContainer {
-    ModContainer { slots, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(menu.into()) }
+    ModContainer { slots, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(menu.into()), ..Default::default() }
 }
 
 fn bump_parts() {
@@ -1807,7 +1807,7 @@ impl BlockEntityPart for AutocrafterManager {
         }
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(Screen { width: MAN_X + MAN_W, height: MAN_H, slots: vec![None], inventory_y: 90.0, inventory_x: MAN_X + 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None })
+        Some(Screen { width: MAN_X + MAN_W, height: MAN_H, slots: vec![None], inventory_y: 90.0, inventory_x: MAN_X + 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() })
     }
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
         let _ = almacen::client_touch();

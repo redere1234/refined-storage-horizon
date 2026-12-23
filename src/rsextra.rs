@@ -178,7 +178,7 @@ pub fn storage_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_
 pub const STORAGE_MENU: &str = "refined_storage_horizon:bloque_almacen";
 
 pub fn storage_container() -> ModContainer {
-    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(STORAGE_MENU.into()) }
+    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(STORAGE_MENU.into()), ..Default::default() }
 }
 
 /// Nothing goes in a storage block's hidden disc slot by hand.
@@ -422,8 +422,7 @@ impl BlockEntityPart for StorageBlock {
             own_labels: true,
             own_background: true,
             recipe_book: None,
-            recipe_book_toggle: None,
-        })
+            recipe_book_toggle: None, ..Default::default() })
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
@@ -679,7 +678,7 @@ const RB_BITS: [i32; 5] = [PASS_THROUGH, rsnet::PASS_ENERGY as i32, rsnet::PASS_
 static RELAYS: std::sync::Mutex<Option<std::collections::HashMap<(String, [i32; 3]), (i32, i32)>>> = std::sync::Mutex::new(None);
 
 pub fn relay_container() -> ModContainer {
-    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(RELAY_MENU.into()) }
+    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(RELAY_MENU.into()), ..Default::default() }
 }
 
 /// A relay's (redstone mode, pass bits); a relay without settings acts as before 1.46.0.
@@ -786,7 +785,7 @@ impl BlockEntityPart for RelayEntity {
         crate::energia::bump();
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(Screen { width: 176.0, height: 167.0, slots: vec![None], inventory_y: 84.0, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None })
+        Some(Screen { width: 176.0, height: 167.0, slots: vec![None], inventory_y: 84.0, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() })
     }
     fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
         let o = event.origin;
@@ -888,7 +887,7 @@ impl BlockPart for Relay {
         crate::energia::bump();
     }
 
-    fn neighbor_changed(&self, level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let _ = level.schedule_block_tick(pos, self.0, 1);
     }
