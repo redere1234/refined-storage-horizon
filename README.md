@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.9-3b82f6?style=for-the-badge" alt="version 2.1.9">
-  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--20-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-20">
-  <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.3.0-3b82f6?style=for-the-badge" alt="version 2.3.0">
+  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--25-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-25">
+  <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
 </p>
 
@@ -47,7 +47,7 @@
 
 Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo para tu SDK): compílalo tú con los pasos de abajo y coloca el `.hmod` resultante en tu carpeta de mods.
 
-1. Usa **Horizon Nightly 2026-12-20** (build `c666da0`).
+1. Usa **Horizon Nightly 2026-12-25** (build `0342a42`).
 2. Compila (ver *Compilar*) y pon el `.hmod` en tu carpeta de mods de Horizon.
 3. Abre el juego.
 
@@ -57,9 +57,24 @@ Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo p
 cargo horizon-mod build --wasm
 ```
 
-SDK fijado en `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
+SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.3.0**
+- Para **Horizon Nightly 2026-12-25** (`0342a42`, Minecraft 26.4.1).
+- **Búsqueda de la Rejilla al estilo RS 2**: `&&` (y), `||` (o), `!` (no) y paréntesis; palabras juntas se unen con Y. `@mod` busca por mod, `#etiqueta` por etiqueta (`#logs`, `#c:ingots`), `$texto` en el tooltip, y `>64`, `>=`, `<`, `<=`, `=` comparan la cantidad (`<=1k`). El texto entre comillas es una sola palabra. Una búsqueda mal escrita sale en rojo y se busca como texto normal; historial de búsquedas con ↑ / ↓ (hasta 50).
+- **JEI Horizon**: el botón **+** de una receta la pasa a la Rejilla de fabricación y a la Rejilla de patrones (primero desde la red, si no del inventario). En la Rejilla de patrones, una receta de horno, alto horno, ahumador o fogata cambia a modo procesamiento con su resultado como salida.
+- **Monitor de autofabricación inalámbrico**: comprueba el alcance del transmisor en cada acción, como la Rejilla inalámbrica; fuera de alcance no cancela nada.
+- **Almacenamiento externo**: el modo de acceso (solo insertar / solo extraer) lo aplica el propio inventario conectado con los adaptadores del SDK (`InsertionOnly` / `ExtractionOnly`), también para fluidos; los tanques que alcanzan todos los almacenamientos externos de la red se usan como uno solo (`CombinedResourceHandler`), por prioridad.
+- **Importador**: recorre solo las ranuras con algo y solo extrae de su destino; **Exportador** e **Interfaz** solo insertan en él. Los tres trabajan también con bloques que solo tienen inventario por la cara que toca el puerto.
+- **Energía**: el Controlador se lee con la capacidad de energía de 64 bits (`ENERGY_LONG`).
+- Arreglado: lo que el Importador saca y la red no acepta, si el destino no lo vuelve a aceptar, cae al suelo en vez de perderse; lo que el Exportador o la Interfaz sacan de la red y el destino no acepta vuelve a la red o cae al suelo.
+- Arreglado: el pequeño tanque de las Rejillas e Interfaces de fluidos ya no pierde fluido si la red acepta menos de lo previsto, ni crea fluido de la nada al cargarse desde la red.
+- Arreglado: la cara del destino que usa un puerto ya no se queda puesta para el siguiente puerto.
+- Cantidades en la Rejilla al estilo RS 2: 1.2K, 64K, 3M (K mayúscula).
+- Incluye la corrección de texturas de la 2.1.9 (barras de desplazamiento con el sprite del propio juego).
+- (Estos cambios de almacenamiento externo, puertos, energía y fluidos eran la 2.2.0, que no llegó a publicarse.)
 
 **2.1.9**
 - **Texturas**: quitados `scrollbar.png` y `scrollbar_disabled.png` (eran copias de las texturas de Minecraft, que la política del registro no permite en un paquete) y borrada la misma barra de `icons.png`. Las barras de desplazamiento ahora dibujan el sprite del propio juego `container/creative_inventory/scroller` (y `scroller_disabled`). Sin otros cambios.
@@ -117,7 +132,10 @@ SDK fijado en `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
 
 ### ⚠️ Diferencias conocidas con Refined Storage 2
 
-- El Monitor de autofabricación inalámbrico comprueba el alcance solo al abrirlo (el Panel inalámbrico lo comprueba en vivo).
+- El Monitor de autofabricación inalámbrico comprueba el alcance al abrirlo y en cada acción, pero no se cierra solo al salir del alcance (queda abierto e inactivo).
+- La búsqueda de texto normal mira el nombre y también el id del ítem; `$` busca en el tooltip del cliente y `#` solo en las etiquetas que conoce el juego.
+- El **+** de JEI solo pasa recetas de fabricación y de cocción (horno, alto horno, ahumador, fogata); otras categorías no tienen transferencia.
+- Las barras de desplazamiento usan el sprite del inventario creativo del juego en vez de la textura propia de RS (la política del registro de Horizon no permite texturas de Minecraft en un paquete).
 
 ---
 
@@ -146,7 +164,7 @@ SDK fijado en `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
 
 This zip contains the **source code** (no `mod.wasm`, it has to be built for your SDK): build it yourself with the steps below and drop the resulting `.hmod` into your mods folder.
 
-1. Run **Horizon Nightly 2026-12-20** (build `c666da0`).
+1. Run **Horizon Nightly 2026-12-25** (build `0342a42`).
 2. Build (see *Build*) and drop the `.hmod` in your Horizon mods folder.
 3. Launch the game.
 
@@ -156,9 +174,24 @@ This zip contains the **source code** (no `mod.wasm`, it has to be built for you
 cargo horizon-mod build --wasm
 ```
 
-SDK pinned to `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
+SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.3.0**
+- Built for **Horizon Nightly 2026-12-25** (`0342a42`, Minecraft 26.4.1).
+- **RS 2 Grid search**: `&&` (and), `||` (or), `!` (not) and parentheses; words side by side are joined with AND. `@mod` searches the mod, `#tag` a tag (`#logs`, `#c:ingots`), `$text` the tooltip, and `>64`, `>=`, `<`, `<=`, `=` compare the amount (`<=1k`). Quoted text is one word. A query that doesn't parse turns red and is searched as plain text; search history with Up / Down (up to 50).
+- **JEI Horizon**: a recipe's **+** button moves it into the Crafting Grid and the Pattern Grid (from the network first, else from the inventory). In the Pattern Grid a furnace, blast furnace, smoker or campfire recipe switches to processing mode with its result as the output.
+- **Wireless Autocrafting Monitor**: checks the transmitter's range on every action, like the Wireless Grid; out of range it cancels nothing.
+- **External Storage**: its access mode (insert only / extract only) is enforced by the connected inventory itself through the SDK adapters (`InsertionOnly` / `ExtractionOnly`), fluids included; the tanks all of a network's External Storages reach act as one handler (`CombinedResourceHandler`), by priority.
+- **Importer**: walks only the slots that hold something and only extracts from its target; **Exporter** and **Interface** only insert into it. All three also work with blocks that only expose an inventory on the face touching the port.
+- **Energy**: the Controller is read through the 64-bit energy capability (`ENERGY_LONG`).
+- Fixed: what the Importer takes out and the network refuses, if the target won't take it back, drops instead of being lost; what the Exporter or Interface take from the network and the target refuses goes back to the network or drops.
+- Fixed: the small tank of Fluid Grids and Fluid Interfaces no longer loses fluid when the network takes less than expected, nor makes fluid from nothing when filled from the network.
+- Fixed: the target face a port uses no longer stays set for the next port.
+- Grid amounts as in RS 2: 1.2K, 64K, 3M (capital K).
+- Includes the 2.1.9 texture fix (scrollbars draw the game's own sprite).
+- (The External Storage, port, energy and fluid changes were 2.2.0, which was never published.)
 
 **2.1.9**
 - **Textures**: removed `scrollbar.png` and `scrollbar_disabled.png` (copies of Minecraft's own textures, which the registry policy doesn't allow in a package) and erased the same knob from `icons.png`. Scrollbars now draw the game's own `container/creative_inventory/scroller` (and `scroller_disabled`) sprite. No other changes.
@@ -216,7 +249,10 @@ SDK pinned to `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
 
 ### ⚠️ Known differences from Refined Storage 2
 
-- The Wireless Autocrafting Monitor checks the range only when it opens (the Wireless Grid checks it live).
+- The Wireless Autocrafting Monitor checks the range when it opens and on every action, but doesn't close itself when you leave the range (it stays open and inactive).
+- Plain text search matches the item's name and also its id; `$` searches the client tooltip and `#` only the tags the game knows.
+- JEI's **+** only moves crafting and cooking recipes (furnace, blast furnace, smoker, campfire); other categories have no transfer.
+- Scrollbars use the game's creative inventory sprite instead of RS's own texture (the Horizon registry policy doesn't allow Minecraft textures in a package).
 
 ---
 

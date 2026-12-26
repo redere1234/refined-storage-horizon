@@ -27,6 +27,16 @@ use mod_api::*;
 
 use crate::logic;
 
+/// 2.3.0: the text of one tooltip element (an image has none).
+macro_rules! tooltip_line {
+    ($el:expr) => {
+        match $el {
+            mod_api::TooltipElement::Text(text, _) => Some(text),
+            _ => None,
+        }
+    };
+}
+
 pub const PREFIX: &str = "refined_storage_horizon:panel_almacen_";
 pub const MENU: &str = "refined_storage_horizon:panel_almacen";
 pub const BLOCK_ENTITY: &str = "panel_almacen";
@@ -334,14 +344,14 @@ pub(crate) fn small_count(draw: &mut dyn DrawContext, label: &str, x: f32, y: f3
     }
 }
 
-/// Short counts for the grid: 999, 1.2k, 12k, 1.2M.
+/// Short counts for the grid, as RS 2: 999, 1.2K, 12K, 1.2M.
 pub fn compact(n: u64) -> String {
     if n < 1000 {
         n.to_string()
     } else if n < 10_000 {
-        format!("{}.{}k", n / 1000, (n % 1000) / 100)
+        format!("{}.{}K", n / 1000, (n % 1000) / 100)
     } else if n < 1_000_000 {
-        format!("{}k", n / 1000)
+        format!("{}K", n / 1000)
     } else if n < 10_000_000 {
         format!("{}.{}M", n / 1_000_000, (n % 1_000_000) / 100_000)
     } else {
@@ -686,6 +696,8 @@ enum Op {
     Encode,
     /// 1.14.0: ask the autocrafters for `qty` of the listed item at `index`.
     Request { index: u32, version: u8, qty: u64 },
+    /// 2.3.0: a recipe viewer's "+" (the plan waits in `transferencia::TRANSFERS`).
+    Transfer,
 }
 
 #[derive(Clone, Copy)]
@@ -760,6 +772,49 @@ pub struct PanelMenu;
 
 #[mod_api::horizon_part]
 impl MenuPart for PanelMenu {
+    /// 2.3.0: a recipe viewer's "+" on the Crafting Grid or the Pattern Grid (JEI's
+    /// `IRecipeTransferHandler`, RS 2's grid transfer handlers). The recipe is checked here;
+    /// the items move on the grid's next tick (`transferencia::apply`).
+    fn menu_transfer(&self, host: &mut dyn ServerHost, event: &mut MenuTransferEvent<'_>) -> Option<RecipeTransferResult> {
+        if event.menu != MENU_CRAFT {
+            return None;
+        }
+        let pos = event.pos?;
+        let who = event.player;
+        let player = host.player(who)?;
+        let level = player.level(&*host)?;
+        let block = block_id(&*host, level, pos).unwrap_or_default();
+        if !is_crafting(&block) {
+            return Some(RecipeTransferResult::NotIntoMenu);
+        }
+        let Some(plan) = crate::transferencia::plan(&*host, event.recipe, is_pattern_grid(&block)) else {
+            return Some(RecipeTransferResult::NotIntoMenu);
+        };
+        let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let key: Key = with(&OPEN, |m| match m.get(&who) {
+            Some(k) if k.1 == pos => k.clone(),
+            _ => (dim, pos),
+        });
+        // Taking from the network needs the Extract permission (RS 2's security).
+        if !crate::rs2::check_at(host, who, &key.0, pos, crate::rs2::PERM_EXTRACT) {
+            return Some(RecipeTransferResult::NotIntoMenu);
+        }
+        if event.dry_run {
+            return Some(RecipeTransferResult::Moves);
+        }
+        with(&crate::transferencia::TRANSFERS, |m| {
+            m.insert(key.clone(), (who, plan));
+        });
+        with(&PENDING, |p| {
+            let q = p.entry(key).or_default();
+            q.retain(|a| !matches!(a.op, Op::Transfer));
+            if q.len() < 32 {
+                q.push(Action { player: who, op: Op::Transfer });
+            }
+        });
+        Some(RecipeTransferResult::Moves)
+    }
+
     fn menu_still_valid(&self, _context: &dyn LoopContext, event: &mut MenuStillValidEvent<'_>) {
         if event.valid {
             return;
@@ -1834,7 +1889,7 @@ fn processing_output(host: &dyn Host, inputs: &[Option<ItemStack>]) -> Option<It
 }
 
 /// The clear button: the matrix into storage; what doesn't fit to the player.
-fn clear_matrix(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], items: &mut [Option<ItemStack>], player: Option<PlayerRef>) {
+pub(crate) fn clear_matrix(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], items: &mut [Option<ItemStack>], player: Option<PlayerRef>) {
     for slot in MATRIX {
         let Some(st) = items.get_mut(slot).and_then(Option::take) else { continue };
         if let Some(left) = insert(host, level, sources, st) {
@@ -2525,6 +2580,16 @@ impl BlockEntityPart for Panel {
                             set_status(&key, trs!("rsh.missing_blank_pattern_or_recipe").into());
                         }
                         crafted = true;
+                    }
+                    Op::Transfer if crafting => {
+                        if let Some((who, plan)) = with(&crate::transferencia::TRANSFERS, |m| m.remove(&key))
+                            && who == a.player
+                        {
+                            let pattern = is_pattern_grid(&id);
+                            crate::transferencia::apply(host, level, &sources, &listing, &mut event.entity.items, &mut nbt, pattern, player, &plan);
+                            cost = ups.cost(COST_PLAYER);
+                            crafted = true;
+                        }
                     }
                     Op::Request { index, version, qty } => {
                         let msg = request_craft(host, level, &key, &sources, &listing, ups, time, a.player, version, index, qty);
@@ -3644,6 +3709,13 @@ struct ClientState {
     status: String,
     /// 1.43.0: RS 2's autocrafting preview window, open over the panel.
     dlg: Option<CraftDlg>,
+    /// 2.3.0: answers for the search's `#tag` (by entry and tag) and `$tooltip` (by entry).
+    tags: HashMap<String, bool>,
+    tips: HashMap<String, String>,
+    /// 2.3.0: RS 2's search history (Up / Down in the search box), newest last, and where
+    /// browsing it stands.
+    history: Vec<String>,
+    history_at: Option<usize>,
 }
 
 /// 1.43.0: RS 2's autocrafting preview: the amount, the resources it takes and Start.
@@ -3732,6 +3804,10 @@ impl Default for ClientState {
             proc_out: Vec::new(),
             status: String::new(),
             dlg: None,
+            tags: HashMap::new(),
+            tips: HashMap::new(),
+            history: Vec::new(),
+            history_at: None,
         }
     }
 }
@@ -3773,22 +3849,61 @@ pub fn shown(r: &Row<'_>, view: u8, rtype: u8) -> bool {
 
 /// Display order of `rows` for a sort (0 quantity, 1 name, 2 ID, 3 last modified), search and
 /// filters applied; `reverse` flips the order (quantity: most first; name and ID: A-Z; last
-/// modified: newest first).
+/// modified: newest first). 2.3.0: the search is RS 2's query language (`consulta`); this form
+/// knows no tags or tooltips.
 pub fn order_rows(rows: &[Row<'_>], search: &str, sort: u8, reverse: bool, view: u8, rtype: u8) -> Vec<usize> {
-    let q = search.trim().to_lowercase();
+    order_rows_with(rows, search, sort, reverse, view, rtype, &|_, _| false, &|_, _| false)
+}
+
+/// One row as the query sees it: `tag(i, t)` and `tip(i, t)` answer from the client's caches.
+struct RowFacts<'a, 'r> {
+    row: &'a Row<'r>,
+    i: usize,
+    tag: &'a dyn Fn(usize, &str) -> bool,
+    tip: &'a dyn Fn(usize, &str) -> bool,
+}
+
+impl crate::consulta::Hechos for RowFacts<'_, '_> {
+    fn nombre(&self) -> &str {
+        self.row.name
+    }
+    fn id(&self) -> &str {
+        self.row.id
+    }
+    fn cantidad(&self) -> u64 {
+        self.row.count
+    }
+    fn etiqueta(&self, t: &str) -> bool {
+        (self.tag)(self.i, t)
+    }
+    fn descripcion(&self, t: &str) -> bool {
+        (self.tip)(self.i, t)
+    }
+}
+
+/// `order_rows` with the tags and tooltips of each row (by its index).
+#[allow(clippy::too_many_arguments)]
+pub fn order_rows_with(
+    rows: &[Row<'_>],
+    search: &str,
+    sort: u8,
+    reverse: bool,
+    view: u8,
+    rtype: u8,
+    tag: &dyn Fn(usize, &str) -> bool,
+    tip: &dyn Fn(usize, &str) -> bool,
+) -> Vec<usize> {
+    let query = crate::consulta::parse(search);
     let mut v: Vec<usize> = (0..rows.len())
         .filter(|&i| {
             let e = &rows[i];
             if !shown(e, view, rtype) {
                 return false;
             }
-            if q.is_empty() {
-                return true;
+            match &query {
+                None => true,
+                Some(q) => crate::consulta::matches(q, &RowFacts { row: e, i, tag, tip }),
             }
-            if let Some(m) = q.strip_prefix('@') {
-                return e.id.split(':').next().unwrap_or("").contains(m);
-            }
-            e.name.to_lowercase().contains(&q) || e.id.contains(&q)
         })
         .collect();
     match sort {
@@ -3803,6 +3918,11 @@ pub fn order_rows(rows: &[Row<'_>], search: &str, sort: u8, reverse: bool, view:
     v
 }
 
+/// 2.3.0: the cache key of a row's answer for a tag.
+fn tag_key(entry: &str, tag: &str) -> String {
+    format!("{entry}\u{1f}{tag}")
+}
+
 fn order(entries: &[CEntry], search: &str, sort: u8, reverse: bool, view: u8, rtype: u8) -> Vec<usize> {
     let rows: Vec<Row<'_>> = entries
         .iter()
@@ -3812,7 +3932,83 @@ fn order(entries: &[CEntry], search: &str, sort: u8, reverse: bool, view: u8, rt
 }
 
 fn visible(s: &ClientState) -> Vec<usize> {
-    order(&s.entries, &s.search, s.sort, s.reverse, s.view, s.rtype)
+    if !s.search.contains(['#', '$']) {
+        return order(&s.entries, &s.search, s.sort, s.reverse, s.view, s.rtype);
+    }
+    // 2.3.0: `#tag` and `$tooltip` answer from what `fill_search_facts` looked up.
+    let rows: Vec<Row<'_>> = s
+        .entries
+        .iter()
+        .map(|e| Row { name: &e.name, id: &e.id, count: e.count, craft: e.craft, fluid: e.fluid.is_some(), changed: e.changed })
+        .collect();
+    let tag = |i: usize, t: &str| s.entries.get(i).is_some_and(|e| s.tags.get(&tag_key(&e.key, t)).copied().unwrap_or(false));
+    let tip = |i: usize, t: &str| s.entries.get(i).and_then(|e| s.tips.get(&e.key)).is_some_and(|d| d.contains(t));
+    order_rows_with(&rows, &s.search, s.sort, s.reverse, s.view, s.rtype, &tag, &tip)
+}
+
+/// 2.3.0: looks up, a slice per tick, the tags and tooltips the search asks about for the
+/// grid's entries (`#` and `$` of RS 2's search language), so `visible` can answer them.
+fn fill_search_facts(host: &dyn ClientHost, s: &mut ClientState) {
+    if !s.search.contains(['#', '$']) {
+        return;
+    }
+    let Some(q) = crate::consulta::parse(&s.search) else { return };
+    let mut tags = Vec::new();
+    crate::consulta::tags(&q, &mut tags);
+    let tips = crate::consulta::wants_tooltips(&q);
+    if s.tags.len() > 50_000 {
+        s.tags.clear();
+    }
+    if s.tips.len() > 8192 {
+        s.tips.clear();
+    }
+    let item_reg = Identifier::parse("minecraft:item").ok();
+    let mut budget = 400usize;
+    for e in &s.entries {
+        if budget == 0 {
+            break;
+        }
+        for t in &tags {
+            let k = tag_key(&e.key, t);
+            if s.tags.contains_key(&k) {
+                continue;
+            }
+            budget = budget.saturating_sub(1);
+            let names = crate::consulta::tag_names(t);
+            let hit = names.iter().any(|name| match &e.fluid {
+                Some(f) => host.fluid_in_tag(f, name).unwrap_or(false),
+                None => {
+                    let item = Identifier::parse(&e.id).ok();
+                    let in_items = match (&item_reg, &item) {
+                        (Some(reg), Some(id)) => host.registry_entry_in_tag(&RegistryEntry::new(reg.clone(), id.clone()), name).unwrap_or(false),
+                        _ => false,
+                    };
+                    // RS 2.0.1: a block item also answers for its block's tags.
+                    in_items || host.block_key(&e.id).and_then(|b| host.block_in_tag(b, name)).unwrap_or(false)
+                }
+            });
+            s.tags.insert(k, hit);
+        }
+        if tips && !s.tips.contains_key(&e.key) {
+            budget = budget.saturating_sub(4);
+            let text = if e.fluid.is_some() { e.name.to_lowercase() } else { tooltip_text(host, &e.stack) };
+            s.tips.insert(e.key.clone(), text);
+        }
+    }
+}
+
+/// An item's tooltip as plain lowercase text, one line per row (RS 2's `$` search).
+fn tooltip_text(host: &dyn ClientHost, stack: &ItemStack) -> String {
+    let mut out = String::new();
+    for el in ItemResource::of(stack).tooltip(host, false, false).unwrap_or_default() {
+        if let Some(t) = tooltip_line!(el)
+            && let Ok(line) = host.text_string(&t)
+        {
+            out.push_str(&line.to_lowercase());
+            out.push('\n');
+        }
+    }
+    out
 }
 
 pub fn sort_name(sort: u8) -> &'static str {
@@ -3967,6 +4163,10 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         if !open {
             s.dlg = None;
         }
+        // 2.3.0: the tags and tooltips the search asks about.
+        if open {
+            fill_search_facts(&*host, s);
+        }
         // 1.43.0: what the preview window asks this time.
         let tick = s.tick;
         let extra = s.dlg.as_mut().and_then(|d| {
@@ -4011,8 +4211,23 @@ fn screen_kind(screen: &ScreenView<'_>) -> Kind {
     if screen.menu == Some(MENU_CRAFT) { Kind::Crafting } else { Kind::Storage }
 }
 
+/// 2.3.0: puts the search in the history (once, newest last; up to 50, as RS 2).
+fn remember_search(s: &mut ClientState) {
+    let q = s.search.trim().to_string();
+    s.history_at = None;
+    if q.is_empty() {
+        return;
+    }
+    s.history.retain(|h| *h != q);
+    s.history.push(q);
+    if s.history.len() > 50 {
+        s.history.remove(0);
+    }
+}
+
 pub fn on_close() {
     with_client(|s| {
+        remember_search(s);
         s.entries.clear();
         s.received = false;
         s.focused = false;
@@ -4247,7 +4462,15 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
             if s.focused && (s.tick / 6) % 2 == 0 { format!("{t}_") } else { t }
         };
-        draw.text(&shown, at(sr[0] + 2.0, sr[1] + 2.0), if placeholder { 0xFFC0_C0C0 } else { 0xFFFF_FFFF }, true);
+        // 2.3.0: as RS 2, a query that does not parse is written in red.
+        let color = if placeholder {
+            0xFFC0_C0C0
+        } else if crate::consulta::valid(&s.search) {
+            0xFFFF_FFFF
+        } else {
+            0xFFFF_5555
+        };
+        draw.text(&shown, at(sr[0] + 2.0, sr[1] + 2.0), color, true);
 
         // The items.
         let gr = grid_rect(&l);
@@ -4618,7 +4841,14 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             return vec![tr!("rsh.portable_grid").into(), tr!("rsh.portable_disk_slot").into()];
         }
         if inside(l.search, at) {
-            return vec![tr!("rsh.search_by_name_mod_by_mod").into(), tr!("rsh.right_click_clear").into()];
+            // 2.3.0: RS 2's search language.
+            return vec![
+                tr!("rsh.search_by_name_mod_by_mod").into(),
+                tr!("rsh.search_help_ops").into(),
+                tr!("rsh.search_help_amount").into(),
+                tr!("rsh.search_help_history").into(),
+                tr!("rsh.right_click_clear").into(),
+            ];
         }
         let Some(cell) = cell_at(&l, at) else { return Vec::new() };
         let vis = visible(s);
@@ -4661,7 +4891,9 @@ pub fn on_char(c: char) -> bool {
         if !s.focused {
             return false;
         }
-        if !c.is_control() && s.search.chars().count() < 40 {
+        // 2.3.0: room for RS 2's longer queries.
+        if !c.is_control() && s.search.chars().count() < 64 {
+            s.history_at = None;
             s.search.push(c);
             s.scroll = 0;
         }
@@ -4695,9 +4927,29 @@ pub fn on_key(key: &str) -> bool {
             return false;
         }
         match name {
-            "escape" | "enter" | "keypad.enter" | "tab" => s.focused = false,
+            "enter" | "keypad.enter" => {
+                // 2.3.0: RS 2 keeps the searches made in its history.
+                remember_search(s);
+                s.focused = false;
+            }
+            "escape" | "tab" => s.focused = false,
             "backspace" => {
+                s.history_at = None;
                 s.search.pop();
+                s.scroll = 0;
+            }
+            // 2.3.0: RS 2's search history: Up goes back, Down forward.
+            "up" | "down" if !s.history.is_empty() => {
+                let last = s.history.len() - 1;
+                let at = match (s.history_at, name) {
+                    (None, "up") => Some(last),
+                    (None, _) => None,
+                    (Some(i), "up") => Some(i.saturating_sub(1)),
+                    (Some(i), _) if i < last => Some(i + 1),
+                    (Some(_), _) => None,
+                };
+                s.history_at = at;
+                s.search = at.map(|i| s.history[i].clone()).unwrap_or_default();
                 s.scroll = 0;
             }
             _ => {}
@@ -5105,8 +5357,8 @@ mod tests {
     fn compact_counts() {
         assert_eq!(compact(0), "0");
         assert_eq!(compact(999), "999");
-        assert_eq!(compact(1234), "1.2k");
-        assert_eq!(compact(12_345), "12k");
+        assert_eq!(compact(1234), "1.2K");
+        assert_eq!(compact(12_345), "12K");
         assert_eq!(compact(1_234_567), "1.2M");
         assert_eq!(compact(45_000_000), "45M");
     }

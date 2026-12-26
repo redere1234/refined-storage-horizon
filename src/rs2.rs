@@ -1484,7 +1484,8 @@ fn short_count(n: i64) -> String {
     if n >= 1_000_000 {
         format!("{:.1}M", n as f64 / 1e6)
     } else if n >= 10_000 {
-        format!("{}k", n / 1000)
+        // 2.2.0: RS 2's capital K, as the grid.
+        format!("{}K", n / 1000)
     } else {
         n.to_string()
     }

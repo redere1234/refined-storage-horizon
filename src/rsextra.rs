@@ -556,9 +556,10 @@ pub fn external_contents(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 
 pub(crate) fn contents_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], t: [i32; 3], filter: &almacen::Filter) -> Vec<(String, ItemStack, u64)> {
     let Some(cap) = ext_cap(host, level, pos, t) else { return Vec::new() };
     let mut out: Vec<(String, ItemStack, u64)> = Vec::new();
-    for i in 0..cap.size(host) {
-        let Some(r) = cap.resource(host, i) else { continue };
-        let n = cap.amount(host, i);
+    // 2.2.0: the SDK's live views of the slots that hold something (`non_empty_views`).
+    for view in non_empty_views(host, &*cap) {
+        let Some(r) = view.resource(host) else { continue };
+        let n = view.amount(host);
         if n == 0 {
             continue;
         }
@@ -575,6 +576,12 @@ pub(crate) fn contents_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32;
     out
 }
 
+/// 2.2.0: the access mode (RS 2: insert and extract, insert only, extract only) of the
+/// external storage at `pos`.
+fn ext_access(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> i32 {
+    crate::rscfg::StoreCfg::read(host, level, pos).access
+}
+
 /// Takes up to `amount` of `proto` from the inventory an external storage reaches.
 pub fn external_extract(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], proto: &ItemStack, amount: u32) -> u32 {
     let Some(t) = external_target(host, level, pos) else { return 0 };
@@ -589,21 +596,25 @@ pub(crate) fn extract_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 
     }
     let Some(cap) = ext_cap(host, level, pos, t) else { return 0 };
     let Some(want) = almacen::stack_key(&*host, proto) else { return 0 };
+    // 2.2.0: the access mode is the handler itself (`ExtractionOnly` / `InsertionOnly`), so an
+    // insert-only external storage never gives anything back, whoever asks.
+    let access = ext_access(&*host, level, pos);
+    let handler = crate::adaptadores::with_access(&*cap, access);
     let mut got = 0u32;
-    for i in 0..cap.size(host) {
+    for view in non_empty_views(host, &*handler) {
         if got >= amount {
             break;
         }
-        let Some(r) = cap.resource(host, i) else { continue };
+        let Some(r) = view.resource(host) else { continue };
         let Some(one) = r.to_stack(1) else { continue };
         if almacen::stack_key(&*host, &one).as_deref() != Some(want.as_str()) {
             continue;
         }
-        let n = cap.amount(host, i).min(amount - got);
+        let n = view.amount(host).min(amount - got);
         if n == 0 {
             continue;
         }
-        got += host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &r, n))).unwrap_or(0).min(n);
+        got += host.transaction(|h, tx| Ok::<u32, ()>(view.extract(h, tx, n))).unwrap_or(0).min(n);
     }
     got
 }
@@ -621,8 +632,10 @@ pub(crate) fn insert_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
         return left;
     }
     let Some(cap) = ext_cap(host, level, pos, t) else { return left };
+    let access = ext_access(&*host, level, pos);
+    let handler = crate::adaptadores::with_access(&*cap, access);
     let res = ItemResource::of(stack);
-    let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, left))).unwrap_or(0).min(left);
+    let put = host.transaction(|h, tx| Ok::<u32, ()>(handler.insert_any(h, tx, &res, left))).unwrap_or(0).min(left);
     left - put
 }
 
@@ -887,7 +900,8 @@ impl BlockPart for Relay {
         crate::energia::bump();
     }
 
-    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
+    /// SDK ee172b7: the writing host is `neighbor_changed_v2` again (`neighbor_changed` reads only).
+    fn neighbor_changed_v2(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedV2Event) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let _ = level.schedule_block_tick(pos, self.0, 1);
     }

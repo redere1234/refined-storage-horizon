@@ -1229,7 +1229,7 @@
   "rsh.s_plus_what_each_block_uses": "§e%s/s plus what each block uses",
   "rsh.scheduled_x": "Scheduled ×%s",
   "rsh.search_automatic": "Search: automatic",
-  "rsh.search_by_name_mod_by_mod": "Search by name; @mod by mod",
+  "rsh.search_by_name_mod_by_mod": "Search by name; @mod, #tag, $tooltip",
   "rsh.search_mode": "Search mode",
   "rsh.search_normal": "Search: normal",
   "rsh.searches_inputs_outputs_and_names": "Searches inputs, outputs and names.",
@@ -1395,5 +1395,8 @@
   "rsh.fluid_disk_liquids": "§7Liquids: %s/%s",
   "rsh.wrench_tip": "§7Right click a block of the mod: turns it",
   "rsh.portable_disk_slot": "§7The grid's storage disk",
-  "rsh.no_transmitter_in_range": "No Wireless Transmitter of the network reaches you"
+  "rsh.no_transmitter_in_range": "No Wireless Transmitter of the network reaches you",
+  "rsh.search_help_ops": "§7&& and · || or · ! not · ( ) group",
+  "rsh.search_help_amount": "§7>64, <=1k, =1: by amount",
+  "rsh.search_help_history": "§8Enter: keep · Up/Down: history"
 }

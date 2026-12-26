@@ -611,7 +611,11 @@ impl BlockEntityPart for Port {
                     // The inventory it works on (never a network block or a cable).
                     let target = port_targets(pos, &facing).into_iter().find(|t| {
                         let Some(tid) = level.block(&*host, *t).map(|b| b.id(&*host)) else { return false };
-                        !almacen::is_network_block(&tid) && level.capability(host, &ITEMS, *t, None).is_some()
+                        // 2.2.0: a block that only answers for the face touching the port counts
+                        // too (as the External Storage), not only one with a whole inventory.
+                        !almacen::is_network_block(&tid)
+                            && (level.capability(host, &ITEMS, *t, face_toward(*t, pos)).is_some_and(|c| c.size(host) > 0)
+                                || level.capability(host, &ITEMS, *t, None).is_some())
                     });
                     target_ok = target.is_some();
                     if active && let Some(t) = target {
@@ -636,6 +640,8 @@ impl BlockEntityPart for Port {
                             K_INTERFACE => interface(host, level, &sources, t, &filter, budget),
                             _ => import(host, level, &sources, t, &filter, budget),
                         };
+                        // 2.2.0: the face is only for this port's move.
+                        PORT_SIDE.with(|c| c.set(None));
                         if moved > 0 {
                             let _ = rsnet::draw(host, level, &net, time, cost_of(moved) as u32);
                             changed = true;
@@ -829,28 +835,38 @@ fn import(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target
 
 fn import_where(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], budget: u32, take: impl Fn(&str) -> bool) -> u32 {
     let Some(cap) = target_cap(host, level, target) else { return 0 };
-    let tid = level.block(&*host, target).map(|b| b.id(&*host)).unwrap_or_default();
-    let size = cap.size(host);
-    let _ = &tid;
-    let slots: Vec<usize> = (0..size).collect();
+    // 2.2.0: the Importer only takes out of its target (`ExtractionOnly`), walking the slots that
+    // hold something as the SDK's live views (`non_empty_views`).
+    let from = ExtractionOnly::new(crate::adaptadores::Borrowed(&*cap));
     let mut left = budget;
-    for i in slots {
+    for view in non_empty_views(host, &from) {
         if left == 0 {
             break;
         }
-        let Some(r) = cap.resource(host, i) else { continue };
-        let n = cap.amount(host, i).min(left);
+        let i = view.index();
+        let Some(r) = view.resource(host) else { continue };
+        let n = view.amount(host).min(left);
         if n == 0 || !take(&r.item().id(&*host)) {
             continue;
         }
         let Some(proto) = r.to_stack(1) else { continue };
-        let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &r, n))).unwrap_or(0).min(n);
+        let got = host.transaction(|h, tx| Ok::<u32, ()>(view.extract(h, tx, n))).unwrap_or(0).min(n);
         let Some(stack) = almacen::keep_count(proto, got) else { continue };
         let mut put = got;
         if let Some(rest) = almacen::insert(host, level, sources, stack) {
             let res = ItemResource::of(&rest);
             let c = rest.count();
-            let _ = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, i, &res, c)));
+            // What the discs can't take goes back where it was (or anywhere in the target).
+            let mut back = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, i, &res, c))).unwrap_or(0).min(c);
+            if back < c {
+                back += host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, c - back))).unwrap_or(0).min(c - back);
+            }
+            if back < c
+                && let Some(lost) = almacen::keep_count(rest, c - back)
+            {
+                // 2.2.0: never destroyed: dropped by the port if the target refuses it back.
+                let _ = level.pop_resource(host, target, lost);
+            }
             put -= c.min(put);
         }
         left -= put.min(left);
@@ -865,6 +881,8 @@ fn import_where(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], 
 /// Exporter: up to `budget` items of the filter's list from the discs into `target`.
 fn export(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
     let Some(cap) = target_cap(host, level, target) else { return 0 };
+    // 2.2.0: the port only puts into its target (`InsertionOnly`).
+    let to = InsertionOnly::new(crate::adaptadores::Borrowed(&*cap));
     let mut left = budget;
     for fid in &filter.ids {
         if left == 0 {
@@ -880,20 +898,38 @@ fn export(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target
             continue;
         }
         let res = ItemResource::of(&proto);
-        let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
-        if put < got
-            && let Some(back) = almacen::keep_count(proto.clone(), got - put)
-        {
-            let _ = almacen::insert(host, level, sources, back);
-        }
+        let put = host.transaction(|h, tx| Ok::<u32, ()>(to.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
+        give_back(host, level, sources, target, &proto, got - put);
         left -= put.min(left);
     }
     budget - left
 }
 
+/// 2.2.0: how many of `item` `handler` holds, through the SDK's live views.
+fn held_in<H: ResourceHandler<ItemResource> + ?Sized>(host: &mut dyn ServerHost, handler: &H, item: ItemKey) -> u32 {
+    let mut have = 0u32;
+    for view in non_empty_views(host, handler) {
+        if view.resource(host).is_some_and(|r| r.item() == item) {
+            have = have.saturating_add(view.amount(host));
+        }
+    }
+    have
+}
+
+/// 2.2.0: `n` of `proto` that came out of the network and the target did not take go back to
+/// the network; what it can't take either is dropped at `target` instead of being destroyed.
+fn give_back(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], proto: &ItemStack, n: u32) {
+    let Some(back) = almacen::keep_count(proto.clone(), n) else { return };
+    if let Some(rest) = almacen::insert(host, level, sources, back) {
+        let _ = level.pop_resource(host, target, rest);
+    }
+}
+
 /// 1.29.0 (Mejora reguladora): exports each filter item only until the target holds one stack.
 fn export_regulated(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
     let Some(cap) = target_cap(host, level, target) else { return 0 };
+    // 2.2.0: the port only puts into its target (`InsertionOnly`).
+    let to = InsertionOnly::new(crate::adaptadores::Borrowed(&*cap));
     let mut left = budget;
     for fid in &filter.ids {
         if left == 0 {
@@ -901,14 +937,7 @@ fn export_regulated(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sourc
         }
         let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
         let max = host.max_stack_size(item).unwrap_or(64);
-        let mut have = 0u32;
-        for i in 0..cap.size(host) {
-            if let Some(r) = cap.resource(host, i)
-                && r.item() == item
-            {
-                have += cap.amount(host, i);
-            }
-        }
+        let have = held_in(host, &to, item);
         if have >= max {
             continue;
         }
@@ -918,12 +947,8 @@ fn export_regulated(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sourc
             continue;
         }
         let res = ItemResource::of(&proto);
-        let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
-        if put < got
-            && let Some(back) = almacen::keep_count(proto.clone(), got - put)
-        {
-            let _ = almacen::insert(host, level, sources, back);
-        }
+        let put = host.transaction(|h, tx| Ok::<u32, ()>(to.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
+        give_back(host, level, sources, target, &proto, got - put);
         left -= put.min(left);
     }
     budget - left
@@ -933,6 +958,8 @@ fn export_regulated(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sourc
 /// and takes everything else from it into the discs.
 fn interface(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
     let Some(cap) = target_cap(host, level, target) else { return 0 };
+    // 2.2.0: the port only puts into its target (`InsertionOnly`).
+    let to = InsertionOnly::new(crate::adaptadores::Borrowed(&*cap));
     let mut left = budget;
     for fid in &filter.ids {
         if left == 0 {
@@ -940,14 +967,7 @@ fn interface(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], tar
         }
         let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
         let max = host.max_stack_size(item).unwrap_or(64);
-        let mut have = 0u32;
-        for i in 0..cap.size(host) {
-            if let Some(r) = cap.resource(host, i)
-                && r.item() == item
-            {
-                have += cap.amount(host, i);
-            }
-        }
+        let have = held_in(host, &to, item);
         if have >= max {
             continue;
         }
@@ -958,12 +978,8 @@ fn interface(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], tar
             continue;
         }
         let res = ItemResource::of(&proto);
-        let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
-        if put < got
-            && let Some(back) = almacen::keep_count(proto.clone(), got - put)
-        {
-            let _ = almacen::insert(host, level, sources, back);
-        }
+        let put = host.transaction(|h, tx| Ok::<u32, ()>(to.insert_any(h, tx, &res, got))).unwrap_or(0).min(got);
+        give_back(host, level, sources, target, &proto, got - put);
         left -= put.min(left);
     }
     let ids = filter.ids.clone();

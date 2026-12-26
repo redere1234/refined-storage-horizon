@@ -15,8 +15,10 @@ use mod_api::*;
 
 #[macro_use]
 mod lang;
+mod adaptadores;
 mod almacen;
 mod autocraft;
+mod consulta;
 mod energia;
 mod extras;
 mod fluidos;
@@ -29,6 +31,7 @@ mod rsextra;
 mod rs2;
 mod rsnet;
 mod tank;
+mod transferencia;
 mod visual;
 #[cfg(test)]
 mod fase3_tests;
@@ -378,9 +381,9 @@ impl Hooks for Mod {
 /// The saved key of a port's general filter (item ids joined by `|`).
 const FILTER_KEY: &str = "filtro_gen";
 
-/// SDK c666da0: screen slots carry a `ScreenSlot` instead of a bare position.
-pub(crate) fn slots_of(v: Vec<Option<[f32; 2]>>) -> Vec<Option<ScreenSlot>> {
-    v.into_iter().map(|p| p.map(|position| ScreenSlot { position, ..Default::default() })).collect()
+/// SDK ee172b7: screen slots are bare positions again (c666da0 had wrapped them in `ScreenSlot`).
+pub(crate) fn slots_of(v: Vec<Option<[f32; 2]>>) -> Vec<Option<[f32; 2]>> {
+    v
 }
 
 /// SDK c666da0: the placer's view angles moved into `PlacementSource::Player`.

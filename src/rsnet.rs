@@ -514,9 +514,13 @@ pub fn stored(host: &mut dyn ServerHost, level: LevelRef, net: &Net, _time: i64)
         return CREATIVE_ENERGY;
     }
     let mut sum = 0u64;
+    // 2.2.0: read through the 64-bit energy capability (`ENERGY_LONG`): the controller's own
+    // 32-bit buffer answers it too (the SDK bridges both keys), and nothing saturates.
     for c in net.shape.controllers.clone() {
-        if let Some(cap) = level.capability(host, &ENERGY, c, None) {
-            sum += cap.amount(host) as u64;
+        if let Some(cap) = level.capability(host, &ENERGY_LONG, c, None) {
+            sum = sum.saturating_add(cap.amount(host));
+        } else if let Some(cap) = level.capability(host, &ENERGY, c, None) {
+            sum = sum.saturating_add(cap.amount(host) as u64);
         }
     }
     sum

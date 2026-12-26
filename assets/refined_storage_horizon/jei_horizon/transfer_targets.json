@@ -1,0 +1,14 @@
+{
+  "targets": [
+    {
+      "menu": "refined_storage_horizon:panel_crafteo",
+      "categories": [
+        "minecraft:crafting",
+        "minecraft:smelting",
+        "minecraft:blasting",
+        "minecraft:smoking",
+        "minecraft:campfire_cooking"
+      ]
+    }
+  ]
+}

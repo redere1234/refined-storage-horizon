@@ -1229,7 +1229,7 @@
   "rsh.s_plus_what_each_block_uses": "§e%s/s más lo que gaste cada bloque",
   "rsh.scheduled_x": "Programado ×%s",
   "rsh.search_automatic": "Búsqueda: automática",
-  "rsh.search_by_name_mod_by_mod": "Buscar por nombre; @mod por mod",
+  "rsh.search_by_name_mod_by_mod": "Nombre; @mod, #etiqueta, $descripción",
   "rsh.search_mode": "Modo de búsqueda",
   "rsh.search_normal": "Búsqueda: normal",
   "rsh.searches_inputs_outputs_and_names": "Busca en ingredientes, resultados y nombres.",
@@ -1395,5 +1395,8 @@
   "rsh.fluid_disk_liquids": "§7Líquidos: %s/%s",
   "rsh.wrench_tip": "§7Clic derecho en un bloque del mod: lo gira",
   "rsh.portable_disk_slot": "§7El disco de almacenamiento de la rejilla",
-  "rsh.no_transmitter_in_range": "Ningún Transmisor inalámbrico de la red te alcanza"
+  "rsh.no_transmitter_in_range": "Ningún Transmisor inalámbrico de la red te alcanza",
+  "rsh.search_help_ops": "§7&& y · || o · ! no · ( ) agrupa",
+  "rsh.search_help_amount": "§7>64, <=1k, =1: por cantidad",
+  "rsh.search_help_history": "§8Enter: guardar · Arriba/Abajo: historial"
 }

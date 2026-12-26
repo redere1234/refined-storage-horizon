@@ -2260,6 +2260,14 @@ impl BlockEntityPart for Monitor {
         let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
         let Some(level) = player.level(&*host) else { return };
         let now = level.game_time(&*host).unwrap_or(0);
+        // 2.3.0: a Wireless Autocrafting Monitor checks its transmitter's reach live, as the
+        // Wireless Grid: out of reach it stays open but cancels nothing (RS 2: inactive).
+        let who = event.context.player;
+        let wireless = with(&crate::almacen::WIRELESS, |m| m.get(&who).copied()) == Some(pos);
+        if wireless && !crate::almacen::in_reach(host, who, &(dim.clone(), pos), now) {
+            let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_transmitter_in_range")));
+            return;
+        }
         let (panels, _) = monitor_panels(&*host, level, &dim, pos, now);
         let rows = job_rows(&dim, &panels);
         let id = event.context.id;

@@ -2,11 +2,18 @@
   "_comment": "Builds de Horizon para los que se compila el mod. Para compilar solo uno, pon \"enabled\": false en el otro. El build en modo \"sdk\" debe ser el que fija Cargo.toml ([package.metadata.horizon] sdk).",
   "builds": [
     {
-      "name": "nightly-2026-12-20",
+      "name": "nightly-2026-12-25",
       "enabled": true,
-      "horizon_commit": "c666da0ce8ba97d5542e9d321d40f9df10455e29",
+      "horizon_commit": "0342a42bd8279d6d5ba4b06ef6f3271b797f5667",
       "mode": "sdk",
       "asset_suffix": ""
+    },
+    {
+      "name": "nightly-2026-12-20",
+      "enabled": false,
+      "horizon_commit": "c666da0ce8ba97d5542e9d321d40f9df10455e29",
+      "mode": "checkout",
+      "asset_suffix": "-nightly-2026-12-20"
     },
     {
       "name": "nightly-2026-12-13",

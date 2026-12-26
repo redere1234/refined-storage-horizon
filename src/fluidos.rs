@@ -136,7 +136,7 @@ pub fn totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> B
         }
     }
     // 2.1.2: and the tanks of the network's External Storages.
-    for cap in ext_tanks(host, level, store, |c| c.visible()) {
+    for (cap, _) in ext_tanks(host, level, store, |c| c.visible()) {
         for i in 0..cap.size(host) {
             let n = cap.amount(host, i);
             if n == 0 {
@@ -151,29 +151,35 @@ pub fn totals(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>) -> B
 
 type Tanks = Capability<dyn ResourceHandler<FluidResource>>;
 
-/// 2.1.2: the tanks a network's External Storages reach, each once, where `ok` lets (their
-/// redstone and access modes).
-fn ext_tanks(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, ok: impl Fn(&crate::rscfg::StoreCfg) -> bool) -> Vec<Tanks> {
+/// 2.2.0: the tanks a network's External Storages reach, each once, in priority order, where
+/// `ok` lets (their redstone and access modes), with each one's access mode.
+fn ext_tanks(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, ok: impl Fn(&crate::rscfg::StoreCfg) -> bool) -> Vec<(Tanks, i32)> {
     let Store::Net(net) = store else { return Vec::new() };
     let mut seen: Vec<[i32; 3]> = Vec::new();
     let mut out = Vec::new();
-    let mut order: Vec<(i32, [i32; 3])> = Vec::new();
+    let mut order: Vec<(i32, [i32; 3], i32)> = Vec::new();
     for &p in &net.shape.externals {
         let cfg = crate::rscfg::StoreCfg::read(&*host, level, p);
         if ok(&cfg) {
-            order.push((cfg.prio, p));
+            order.push((cfg.prio, p, cfg.access));
         }
     }
-    order.sort_by_key(|(prio, _)| std::cmp::Reverse(*prio));
-    for (_, p) in order {
+    order.sort_by_key(|(prio, _, _)| std::cmp::Reverse(*prio));
+    for (_, p, access) in order {
         if let Some((t, cap)) = crate::rsextra::external_tanks(host, level, p)
             && !seen.contains(&t)
         {
             seen.push(t);
-            out.push(cap);
+            out.push((cap, access));
         }
     }
     out
+}
+
+/// 2.2.0: every tank of `tanks` as one handler (the SDK's `CombinedResourceHandler`), each
+/// behind its access mode (`InsertionOnly` / `ExtractionOnly`), in priority order.
+fn all_tanks(tanks: &[(Tanks, i32)]) -> CombinedResourceHandler<Box<dyn ResourceHandler<FluidResource> + '_>> {
+    crate::adaptadores::combined(tanks.iter().map(|(cap, access)| crate::adaptadores::with_access(&**cap, *access)).collect())
 }
 
 /// (used, capacity) of the store's fluid discs, in millibuckets.
@@ -188,7 +194,7 @@ pub fn network_room(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>
     let mut n: u64 = discs(host, level, store).iter().map(|(_, _, d, cap)| room(*cap, &entries(d), fluid)).sum();
     // 2.1.2: what the External Storages' tanks would take.
     if let Some(res) = fluid_resource(&*host, fluid) {
-        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 2) {
+        for (cap, _) in ext_tanks(host, level, store, |c| c.on && c.access != 2) {
             for i in 0..cap.size(host) {
                 let held = cap.resource(host, i).and_then(|r| r.fluid().clone().key().map(|k| k.id(&*host)));
                 let amount = cap.amount(host, i);
@@ -229,14 +235,11 @@ pub fn insert(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, flui
     if left > 0
         && let Some(res) = fluid_resource(&*host, fluid)
     {
-        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 2) {
-            if left == 0 {
-                break;
-            }
-            let amount = left.min(u32::MAX as u64) as u32;
-            let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert_any(h, tx, &res, amount))).unwrap_or(0).min(amount);
-            left -= put as u64;
-        }
+        let tanks = ext_tanks(host, level, store, |c| c.on && c.access != 2);
+        let all = all_tanks(&tanks);
+        let amount = left.min(u32::MAX as u64) as u32;
+        let put = host.transaction(|h, tx| Ok::<u32, ()>(all.insert_any(h, tx, &res, amount))).unwrap_or(0).min(amount);
+        left -= put as u64;
     }
     mb - left
 }
@@ -262,26 +265,11 @@ pub fn extract(host: &mut dyn ServerHost, level: LevelRef, store: Store<'_>, flu
     if need > 0
         && let Some(res) = fluid_resource(&*host, fluid)
     {
-        for cap in ext_tanks(host, level, store, |c| c.on && c.access != 1) {
-            if need == 0 {
-                break;
-            }
-            for i in 0..cap.size(host) {
-                if need == 0 {
-                    break;
-                }
-                let held = cap.resource(host, i).and_then(|r| r.fluid().clone().key().map(|k| k.id(&*host)));
-                if held.as_deref() != Some(fluid) {
-                    continue;
-                }
-                let n = (cap.amount(host, i) as u64).min(need) as u32;
-                if n == 0 {
-                    continue;
-                }
-                let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &res, n))).unwrap_or(0).min(n);
-                need -= got as u64;
-            }
-        }
+        let tanks = ext_tanks(host, level, store, |c| c.on && c.access != 1);
+        let all = all_tanks(&tanks);
+        let amount = need.min(u32::MAX as u64) as u32;
+        let got = host.transaction(|h, tx| Ok::<u32, ()>(all.extract_any(h, tx, &res, amount))).unwrap_or(0).min(amount);
+        need -= got as u64;
     }
     mb - need
 }
@@ -303,9 +291,16 @@ pub fn flush(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], store: S
         if fit == 0 {
             continue;
         }
-        let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &res, fit))).unwrap_or(0);
+        let got = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, i, &res, fit))).unwrap_or(0).min(fit);
         if got > 0 {
-            moved += insert(host, level, store, &fluid, got as u64);
+            let went = insert(host, level, store, &fluid, got as u64).min(got as u64);
+            moved += went;
+            // 2.2.0: what the network did not take after all goes back to the tank (before,
+            // it was lost).
+            let back = got - went as u32;
+            if back > 0 {
+                let _ = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, i, &res, back)));
+            }
         }
     }
     moved
@@ -319,11 +314,18 @@ fn load(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], store: Store<
     }
     let Some(cap) = level.capability(host, &FLUIDS, pos, None) else { return 0 };
     let Some(res) = fluid_resource(&*host, fluid) else { return 0 };
-    let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, 0, &res, have))).unwrap_or(0);
+    let put = host.transaction(|h, tx| Ok::<u32, ()>(cap.insert(h, tx, 0, &res, have))).unwrap_or(0).min(have);
     if put == 0 {
         return 0;
     }
-    extract(host, level, store, fluid, put as u64)
+    let took = extract(host, level, store, fluid, put as u64).min(put as u64);
+    // 2.2.0: what the network could not give after all comes out of the tank again (before,
+    // it was made from nothing).
+    let extra = put - took as u32;
+    if extra > 0 {
+        let _ = host.transaction(|h, tx| Ok::<u32, ()>(cap.extract(h, tx, 0, &res, extra)));
+    }
+    took
 }
 
 /// 1.20.0: the small tank every fluid block of the network has (4 buckets).
