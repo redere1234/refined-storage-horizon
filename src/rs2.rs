@@ -1867,7 +1867,7 @@ impl BlockEntityPart for AutocrafterManager {
         let max_off = (rows.len() * 2).saturating_sub(MAN_VIS) as f32;
         let t = if max_off > 0.0 { scroll as f32 / max_off } else { 0.0 };
         let ky = o[1] + MAN_BAR[1] + t * (MAN_BAR[3] - 15.0);
-        let knob = if max_off > 0.0 { "refined_storage_horizon:gui/rs/scrollbar" } else { "refined_storage_horizon:gui/rs/scrollbar_disabled" };
+        let knob = if max_off > 0.0 { "minecraft:container/creative_inventory/scroller" } else { "minecraft:container/creative_inventory/scroller_disabled" };
         if !draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], [o[0] + MAN_BAR[0], ky, 12.0, 15.0], None) {
             draw_inset(draw, [o[0] + MAN_BAR[0], ky, 12.0, 15.0], if max_off > 0.0 { 0xFFC6_C6C6 } else { 0xFF9A_9A9A });
         }

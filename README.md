@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.8-3b82f6?style=for-the-badge" alt="version 2.1.8">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.1.9-3b82f6?style=for-the-badge" alt="version 2.1.9">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--20-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-20">
   <img src="https://img.shields.io/badge/Minecraft-26.3-22c55e?style=for-the-badge" alt="Minecraft 26.3">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -60,6 +60,9 @@ cargo horizon-mod build --wasm
 SDK fijado en `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.1.9**
+- **Texturas**: quitados `scrollbar.png` y `scrollbar_disabled.png` (eran copias de las texturas de Minecraft, que la política del registro no permite en un paquete) y borrada la misma barra de `icons.png`. Las barras de desplazamiento ahora dibujan el sprite del propio juego `container/creative_inventory/scroller` (y `scroller_disabled`). Sin otros cambios.
 
 **2.1.8**
 - Para **Horizon Nightly 2026-12-20** (`c666da0`). Adaptado a los cambios del SDK (ranuras de pantalla, orientación de contenedores y ángulos de colocación). Sin cambios de funciones.
@@ -156,6 +159,9 @@ cargo horizon-mod build --wasm
 SDK pinned to `c666da0ce8ba97d5542e9d321d40f9df10455e29`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.1.9**
+- **Textures**: removed `scrollbar.png` and `scrollbar_disabled.png` (copies of Minecraft's own textures, which the registry policy doesn't allow in a package) and erased the same knob from `icons.png`. Scrollbars now draw the game's own `container/creative_inventory/scroller` (and `scroller_disabled`) sprite. No other changes.
 
 **2.1.8**
 - Built for **Horizon Nightly 2026-12-20** (`c666da0`). Adapted to the SDK changes (screen slots, container facing and placement angles). No feature changes.

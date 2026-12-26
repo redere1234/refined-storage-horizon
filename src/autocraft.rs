@@ -2867,10 +2867,10 @@ impl BlockEntityPart for Controller {
             }
             draw.text(&format!("{n}×"), [x + 23.0, y + 16.0], 0xFF40_4040, false);
         }
-        // RS's scroll knob (gui/rs/scrollbar), greyed when there is nothing to scroll.
+        // The game's creative inventory scroll knob (12 x 15), greyed when there is nothing to scroll.
         let track = CT_SCROLL[3] - 15.0;
         let ky = if max_row == 0 { 0.0 } else { track * row as f32 / max_row as f32 };
-        let knob = if max_row == 0 { "refined_storage_horizon:gui/rs/scrollbar_disabled" } else { "refined_storage_horizon:gui/rs/scrollbar" };
+        let knob = if max_row == 0 { "minecraft:container/creative_inventory/scroller_disabled" } else { "minecraft:container/creative_inventory/scroller" };
         let kd = [o[0] + CT_SCROLL[0], o[1] + CT_SCROLL[1] + ky, 12.0, 15.0];
         if !draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], kd, None) {
             draw.fill(kd, 0xFFC6_C6C6);

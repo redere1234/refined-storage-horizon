@@ -4278,14 +4278,14 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
                 small_count(draw, &label, x, y);
             }
         }
-        // Scrollbar: RS's knob (icons.png 232,0, greyed at 244,0 when there is nothing to scroll).
+        // Scrollbar: the game's creative inventory knob (12 x 15), greyed when there is nothing to scroll.
         let sc = l.scroll;
         let ms = max_scroll(vis.len(), l.rows);
         let knob_h = 15.0;
         let track = (sc[3] - knob_h).max(0.0);
         let ky = if ms == 0 { 0.0 } else { track * s.scroll as f32 / ms as f32 };
         let kdst = [o[0] + sc[0], o[1] + sc[1] + ky, 12.0, knob_h];
-        let knob = if ms == 0 { "refined_storage_horizon:gui/rs/scrollbar_disabled" } else { "refined_storage_horizon:gui/rs/scrollbar" };
+        let knob = if ms == 0 { "minecraft:container/creative_inventory/scroller_disabled" } else { "minecraft:container/creative_inventory/scroller" };
         if !draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], kdst, None) {
             draw.fill(kdst, 0xFF55_5555);
             draw.fill([kdst[0], kdst[1], 11.0, 14.0], 0xFFFF_FFFF);
@@ -4850,7 +4850,7 @@ pub fn draw_dialog(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
             }
         }
         let knob_y = if ms == 0 { 0.0 } else { (DLG_SCROLL[3] - 15.0) * d.scroll as f32 / ms as f32 };
-        let knob = if ms == 0 { "refined_storage_horizon:gui/rs/scrollbar_disabled" } else { "refined_storage_horizon:gui/rs/scrollbar" };
+        let knob = if ms == 0 { "minecraft:container/creative_inventory/scroller_disabled" } else { "minecraft:container/creative_inventory/scroller" };
         draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], [o[0] + DLG_SCROLL[0], o[1] + DLG_SCROLL[1] + knob_y, 12.0, 15.0], None);
         // Notify, Cancel, Start.
         draw_inset(draw, r(DLG_NOTIFY), 0xFF8B_8B8B);
