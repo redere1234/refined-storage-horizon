@@ -42,7 +42,7 @@ pub const K_DET_N: &str = "det_cantidad";
 pub const K_TRANSFER: &str = "rs_transferencia";
 
 /// The settings the Tarjeta de configuración copies.
-pub const CONFIG_FIELDS: [&str; 11] = [K_RS, K_PRIO, K_ACCESS, K_VOID, K_SCHED, K_DROP, K_PICKUP, K_DET_MODE, K_DET_N, K_TRANSFER, "filtro_gen_modo"];
+pub const CONFIG_FIELDS: [&str; 12] = [K_RS, K_PRIO, K_ACCESS, K_VOID, K_SCHED, K_DROP, K_PICKUP, K_DET_MODE, K_DET_N, K_TRANSFER, "filtro_gen_modo", almacen::FILTER_EXACT_KEY];
 
 // Buttons. A right click sends the id + RIGHT (backwards, or the big step).
 pub const B_RS: i32 = 900;
@@ -148,14 +148,14 @@ pub fn handle_filter(host: &dyn Host, id: i32, nbt: &mut Compound, carried: Opti
         almacen::B_FILTER => {
             let mut f = Filter::read(nbt);
             match carried.filter(|s| s.count() > 0) {
-                Some(stack) => almacen::toggle_filter(&mut f.ids, &stack.item().id(host)),
-                None => f.ids.clear(),
+                Some(stack) => f.toggle(host, stack),
+                None => f.clear(),
             }
-            if f.ids.is_empty() {
-                nbt.remove(&crate::FILTER_KEY.into());
-            } else {
-                nbt.insert(crate::FILTER_KEY.into(), Tag::String(f.ids.join("|").as_str().into()));
-            }
+            f.write(nbt);
+            true
+        }
+        almacen::B_FILTER_EXACT => {
+            almacen::toggle_exact(nbt);
             true
         }
         almacen::B_FILTER_MODE => {
@@ -191,17 +191,19 @@ impl StoreCfg {
         let nbt = host.block_entity(level, pos).and_then(|e| e.data(host)).unwrap_or_default();
         StoreCfg {
             prio: read_int(&nbt, K_PRIO),
-            access: read_int(&nbt, K_ACCESS).clamp(0, 2),
+            access: read_int(&nbt, K_ACCESS).clamp(crate::adaptadores::ACCESS_BOTH, crate::adaptadores::ACCESS_EXTRACT),
             void: read_int(&nbt, K_VOID) != 0,
             filter: Filter::read(&nbt),
             on: redstone_ok(host, level, pos, &nbt),
         }
     }
-    fn passes(&self, id: &str) -> bool {
-        self.filter.ids.is_empty() || self.filter.ids.iter().any(|f| f == id) != self.filter.except
-    }
+    #[cfg(test)]
     pub fn can_insert(&self, id: &str) -> bool {
-        self.on && self.access != 2 && self.passes(id)
+        self.can_insert_key(id, None)
+    }
+    /// 2.3.1: with the stack's key, so an exact filter compares components.
+    pub fn can_insert_key(&self, id: &str, key: Option<&str>) -> bool {
+        self.on && self.access != 2 && self.filter.passes(id, key)
     }
     pub fn can_extract(&self) -> bool {
         self.on && self.access != 1
@@ -210,8 +212,12 @@ impl StoreCfg {
         self.on
     }
     /// With «vaciar excedente» and a white list, what of its items doesn't fit is destroyed.
+    #[cfg(test)]
     pub fn voids(&self, id: &str) -> bool {
-        self.void && !self.filter.except && self.filter.ids.iter().any(|f| f == id)
+        self.voids_key(id, None)
+    }
+    pub fn voids_key(&self, id: &str, key: Option<&str>) -> bool {
+        self.void && !self.filter.except && self.filter.listed(id, key)
     }
 }
 
@@ -251,6 +257,23 @@ pub fn button(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], icon: u8) {
     } else {
         almacen::draw_side_button(draw, o, r, 14, false);
     }
+}
+
+/// 2.3.1: the exact / fuzzy side button of the ports: the «=» icon when exact, a «~» when
+/// fuzzy.
+pub const IC_EXACT: u8 = 19;
+pub const IC_FUZZY: u8 = 255;
+
+pub fn exact_button(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], icon: u8) {
+    if icon != IC_FUZZY {
+        button(draw, o, r, icon);
+        return;
+    }
+    let (x, y) = (o[0] + r[0], o[1] + r[1]);
+    if !draw.sprite(SHEET, [0.0, 32.0, 18.0, 18.0], [x, y, 18.0, 18.0], None) {
+        almacen::draw_side_button(draw, o, r, 14, false);
+    }
+    draw.text("~", [x + 6.0, y + 5.0], 0xFF20_2020, false);
 }
 
 /// A «−» value «+» row; returns nothing (the clicks use [`step_hit`]).
@@ -335,6 +358,32 @@ pub fn filter_mode_tip(black: bool) -> Vec<String> {
     ]
 }
 
+/// 2.3.1: the exact / fuzzy line of a filter mode tooltip.
+pub fn exact_line(exact: bool) -> String {
+    format!("§7{}", if exact { tr!("rsh.filter_exact_components_must_match") } else { tr!("rsh.filter_fuzzy_components_ignored") })
+}
+
+/// 2.3.1: the filter mode tooltip with its exact / fuzzy line. `packed` is the menu value:
+/// bit 0 black list, bit 1 exact.
+pub fn filter_mode_tip_packed(packed: i32) -> Vec<String> {
+    let mut v = filter_mode_tip(packed & 1 != 0);
+    v.push(exact_line(packed & 2 != 0));
+    v.push(tr!("rsh.right_click_exact_fuzzy").into());
+    v
+}
+
+/// The filter mode as one menu value (bit 0 black list, bit 1 exact).
+pub fn filter_mode_packed(nbt: &Compound) -> i32 {
+    (read_int(nbt, "filtro_gen_modo") != 0) as i32 | ((read_int(nbt, almacen::FILTER_EXACT_KEY) != 0) as i32) << 1
+}
+
+/// 2.3.1: a small mark on the filter mode button while the filter is exact.
+pub fn exact_mark(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], packed: i32) {
+    if packed & 2 != 0 {
+        draw.text("=", [o[0] + r[0] + r[2] - 6.0, o[1] + r[1] + r[3] - 8.0], 0xFFFF_FF55, true);
+    }
+}
+
 pub fn prio_tip(p: i32) -> Vec<String> {
     vec![
         tr!("rsh.priority", p),
@@ -353,7 +402,7 @@ pub fn store_data(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compoun
         read_int(nbt, K_ACCESS).clamp(0, 2),
         read_int(nbt, K_VOID).clamp(0, 1),
         read_int(nbt, K_PRIO),
-        (read_int(nbt, "filtro_gen_modo") != 0) as i32,
+        filter_mode_packed(nbt),
         (!redstone_ok(host, level, pos, nbt)) as i32,
     ]
 }
@@ -379,7 +428,8 @@ pub fn store_draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2]
     }
     button(draw, o, ST_RS, IC_RS[g(data, b).clamp(0, 2) as usize]);
     button(draw, o, ST_ACCESS, IC_ACCESS[g(data, b + 1).clamp(0, 2) as usize]);
-    button(draw, o, ST_MODE, IC_FILTER[g(data, b + 4).clamp(0, 1) as usize]);
+    button(draw, o, ST_MODE, IC_FILTER[(g(data, b + 4) & 1) as usize]);
+    exact_mark(draw, o, ST_MODE, g(data, b + 4));
     button(draw, o, ST_VOID, IC_VOID[g(data, b + 2).clamp(0, 1) as usize]);
     stepper(draw, o, ST_PRIO, &g(data, b + 3).to_string());
     if g(data, b + 5) != 0 {
@@ -398,7 +448,7 @@ pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool) -> Option<
         }
     }
     if almacen::inside_rect(ST_MODE, at) {
-        return Some(almacen::B_FILTER_MODE);
+        return Some(if right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
     }
     match step_hit(ST_PRIO, at) {
         Some(-1) => Some(with_right(B_PRIO_MINUS, right)),
@@ -429,7 +479,7 @@ pub fn store_tooltip(data: &[i32], b: usize, at: [f32; 2]) -> Vec<String> {
         return void_tip(g(data, b + 2) != 0);
     }
     if almacen::inside_rect(ST_MODE, at) {
-        return filter_mode_tip(g(data, b + 4) != 0);
+        return filter_mode_tip_packed(g(data, b + 4));
     }
     if almacen::inside_rect(ST_PRIO, at) {
         return prio_tip(g(data, b + 3));

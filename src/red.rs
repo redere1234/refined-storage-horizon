@@ -589,7 +589,7 @@ impl BlockEntityPart for Port {
                     let amount = crate::rscfg::det_amount(&nbt);
                     let mode = crate::rscfg::det_mode(&nbt);
                     if active {
-                        let all = Filter { ids: filter.ids.clone(), except: false };
+                        let all = Filter { except: false, ..filter.clone() };
                         count = network_count(host, level, &sources, &all);
                         signal = crate::rscfg::det_on(count, amount, mode);
                     }
@@ -679,6 +679,10 @@ impl BlockEntityPart for Port {
             let mut flags = 0;
             if filter.except {
                 flags |= 1;
+            }
+            // 2.3.1: exact (components) filter.
+            if filter.exact {
+                flags |= 32;
             }
             if redstone_on {
                 flags |= 16;
@@ -787,15 +791,12 @@ impl BlockEntityPart for Port {
             almacen::B_FILTER => {
                 let mut f = Filter::read(&event.entity.nbt);
                 match event.carried.as_ref().filter(|s| s.count() > 0) {
-                    Some(stack) => almacen::toggle_filter(&mut f.ids, &stack.item().id(&*host)),
-                    None => f.ids.clear(),
+                    Some(stack) => f.toggle(&*host, stack),
+                    None => f.clear(),
                 }
-                if f.ids.is_empty() {
-                    event.entity.nbt.remove(&crate::FILTER_KEY.into());
-                } else {
-                    event.entity.nbt.insert(crate::FILTER_KEY.into(), Tag::String(f.ids.join("|").as_str().into()));
-                }
+                f.write(&mut event.entity.nbt);
             }
+            almacen::B_FILTER_EXACT => almacen::toggle_exact(&mut event.entity.nbt),
             almacen::B_FILTER_MODE => {
                 let now = almacen::read_int(&event.entity.nbt, "filtro_gen_modo");
                 event.entity.nbt.insert("filtro_gen_modo".into(), Tag::Int(if now != 0 { 0 } else { 1 }));
@@ -830,10 +831,11 @@ impl BlockEntityPart for Port {
 /// Importer: up to `budget` items from `target` into the discs (what passes the filter; a
 /// helper only gives its outputs). What was moved.
 fn import(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], filter: &Filter, budget: u32) -> u32 {
-    import_where(host, level, sources, target, budget, |id| filter.imports(id, false))
+    import_where(host, level, sources, target, budget, filter.needs_key(), |id, key| filter.imports_key(id, key, false))
 }
 
-fn import_where(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], budget: u32, take: impl Fn(&str) -> bool) -> u32 {
+/// `take` gets each item's id and, when `keys` (an exact filter), its stack's key.
+fn import_where(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], budget: u32, keys: bool, take: impl Fn(&str, Option<&str>) -> bool) -> u32 {
     let Some(cap) = target_cap(host, level, target) else { return 0 };
     // 2.2.0: the Importer only takes out of its target (`ExtractionOnly`), walking the slots that
     // hold something as the SDK's live views (`non_empty_views`).
@@ -846,7 +848,11 @@ fn import_where(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], 
         let i = view.index();
         let Some(r) = view.resource(host) else { continue };
         let n = view.amount(host).min(left);
-        if n == 0 || !take(&r.item().id(&*host)) {
+        if n == 0 {
+            continue;
+        }
+        let key = if keys { r.to_stack(1).and_then(|st| almacen::stack_key(&*host, &st)) } else { None };
+        if !take(&r.item().id(&*host), key.as_deref()) {
             continue;
         }
         let Some(proto) = r.to_stack(1) else { continue };
@@ -884,12 +890,13 @@ fn export(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target
     // 2.2.0: the port only puts into its target (`InsertionOnly`).
     let to = InsertionOnly::new(crate::adaptadores::Borrowed(&*cap));
     let mut left = budget;
-    for fid in &filter.ids {
+    for (fi, fid) in filter.ids.iter().enumerate() {
         if left == 0 {
             break;
         }
         let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
-        let proto = almacen::find_proto(host, level, sources, item);
+        // 2.3.1: an exact filter takes out that very stack.
+        let proto = filter.exact_proto(&*host, fi).or_else(|| almacen::find_proto(host, level, sources, item));
         let Some(proto) = proto else { continue };
         let max = host.max_stack_size(item).unwrap_or(64);
         let want = left.min(max);
@@ -916,6 +923,18 @@ fn held_in<H: ResourceHandler<ItemResource> + ?Sized>(host: &mut dyn ServerHost,
     have
 }
 
+/// 2.3.1: how many stacks with key `key` (of `item`) `handler` holds.
+fn held_exact<H: ResourceHandler<ItemResource> + ?Sized>(host: &mut dyn ServerHost, handler: &H, item: ItemKey, key: &str) -> u32 {
+    let mut have = 0u32;
+    for view in non_empty_views(host, handler) {
+        let Some(r) = view.resource(host) else { continue };
+        if r.item() == item && r.to_stack(1).and_then(|st| almacen::stack_key(&*host, &st)).as_deref() == Some(key) {
+            have = have.saturating_add(view.amount(host));
+        }
+    }
+    have
+}
+
 /// 2.2.0: `n` of `proto` that came out of the network and the target did not take go back to
 /// the network; what it can't take either is dropped at `target` instead of being destroyed.
 fn give_back(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], target: [i32; 3], proto: &ItemStack, n: u32) {
@@ -931,17 +950,22 @@ fn export_regulated(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sourc
     // 2.2.0: the port only puts into its target (`InsertionOnly`).
     let to = InsertionOnly::new(crate::adaptadores::Borrowed(&*cap));
     let mut left = budget;
-    for fid in &filter.ids {
+    for (fi, fid) in filter.ids.iter().enumerate() {
         if left == 0 {
             break;
         }
         let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
         let max = host.max_stack_size(item).unwrap_or(64);
-        let have = held_in(host, &to, item);
+        // 2.3.1: an exact filter keeps (and counts) that very stack.
+        let exact = filter.exact_proto(&*host, fi);
+        let have = match exact.as_ref().and_then(|p| almacen::stack_key(&*host, p)) {
+            Some(k) => held_exact(host, &to, item, &k),
+            None => held_in(host, &to, item),
+        };
         if have >= max {
             continue;
         }
-        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let Some(proto) = exact.or_else(|| almacen::find_proto(host, level, sources, item)) else { continue };
         let got = almacen::extract(host, level, sources, &proto, (max - have).min(left));
         if got == 0 {
             continue;
@@ -961,17 +985,22 @@ fn interface(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], tar
     // 2.2.0: the port only puts into its target (`InsertionOnly`).
     let to = InsertionOnly::new(crate::adaptadores::Borrowed(&*cap));
     let mut left = budget;
-    for fid in &filter.ids {
+    for (fi, fid) in filter.ids.iter().enumerate() {
         if left == 0 {
             break;
         }
         let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
         let max = host.max_stack_size(item).unwrap_or(64);
-        let have = held_in(host, &to, item);
+        // 2.3.1: an exact filter keeps (and counts) that very stack.
+        let exact = filter.exact_proto(&*host, fi);
+        let have = match exact.as_ref().and_then(|p| almacen::stack_key(&*host, p)) {
+            Some(k) => held_exact(host, &to, item, &k),
+            None => held_in(host, &to, item),
+        };
         if have >= max {
             continue;
         }
-        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let Some(proto) = exact.or_else(|| almacen::find_proto(host, level, sources, item)) else { continue };
         let want = (max - have).min(left);
         let got = almacen::extract(host, level, sources, &proto, want);
         if got == 0 {
@@ -982,19 +1011,18 @@ fn interface(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], tar
         give_back(host, level, sources, target, &proto, got - put);
         left -= put.min(left);
     }
-    let ids = filter.ids.clone();
-    let moved_in = import_where(host, level, sources, target, left, |id| !ids.iter().any(|f| f == id));
+    let moved_in = import_where(host, level, sources, target, left, filter.needs_key(), |id, key| !filter.listed(id, key));
     budget - left + moved_in
 }
 
 /// 1.16.0 Constructor: places at `at` the first filter item that is a block and the discs
 /// hold. Whether it placed one.
 fn construct(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at: [i32; 3], filter: &Filter) -> bool {
-    for fid in &filter.ids {
+    for (fi, fid) in filter.ids.iter().enumerate() {
         let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
         let Some(block) = host.item_block(item) else { continue };
         let Some(state) = host.block_state_default(block) else { continue };
-        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let Some(proto) = filter.exact_proto(&*host, fi).or_else(|| almacen::find_proto(host, level, sources, item)) else { continue };
         if almacen::extract(host, level, sources, &proto, 1) != 1 {
             continue;
         }
@@ -1010,9 +1038,9 @@ fn construct(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at:
 /// 1.43.0 Constructor with «soltar ítems» (RS 2): drops in front the first filter item the
 /// discs hold, block or not (one; a stack with the stack upgrade). Whether it dropped one.
 fn construct_drop(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], at: [i32; 3], filter: &Filter, stack: bool) -> bool {
-    for fid in &filter.ids {
+    for (fi, fid) in filter.ids.iter().enumerate() {
         let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
-        let Some(proto) = almacen::find_proto(host, level, sources, item) else { continue };
+        let Some(proto) = filter.exact_proto(&*host, fi).or_else(|| almacen::find_proto(host, level, sources, item)) else { continue };
         let want = if stack { host.max_stack_size(item).unwrap_or(64) } else { 1 };
         let got = almacen::extract(host, level, sources, &proto, want);
         if got == 0 {
@@ -1042,7 +1070,8 @@ fn destruct_pickup(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source
     for entity in entities {
         let Some(item) = host.item_entity(entity) else { continue };
         let Some(stack) = item.stack(&*host) else { continue };
-        if stack.count() == 0 || !filter.imports(&stack.item().id(&*host), false) {
+        let key = almacen::key_for(&*host, filter, Some(&stack));
+        if stack.count() == 0 || !filter.imports_key(&stack.item().id(&*host), key.as_deref(), false) {
             continue;
         }
         let before = stack.count();
@@ -1077,7 +1106,7 @@ fn export_scheduled(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sourc
     };
     for k in 0..n {
         let i = (start + k) % n;
-        let one = Filter { ids: vec![filter.ids[i].clone()], except: false };
+        let one = filter.only(i);
         let moved = export(host, level, sources, target, &one, budget);
         if moved > 0 {
             return (moved, if mode == 1 { (i + 1) % n } else { turn });
@@ -1160,7 +1189,9 @@ fn network_count(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source],
     if filter.ids.is_empty() {
         return all.values().map(|(_, n)| *n).sum();
     }
-    all.values().filter(|(p, _)| filter.ids.iter().any(|f| *f == p.item().id(&*host))).map(|(_, n)| *n).sum()
+    // 2.3.1: an exact filter counts only its own stacks (the map is keyed by stack).
+    let keys = filter.needs_key();
+    all.iter().filter(|(k, (p, _))| filter.listed(&p.item().id(&*host), if keys { Some(k.as_str()) } else { None })).map(|(_, (_, n))| *n).sum()
 }
 
 // ------------------------------------------------------------------------ port screen
@@ -1228,15 +1259,18 @@ fn side_list(kind: Option<u8>, data: &[i32]) -> Vec<(i32, u8)> {
     use crate::rscfg::*;
     let rs = (B_RS, IC_RS[get(data, P_RS).clamp(0, 2) as usize]);
     let m2 = get(data, P_MODE2).max(0) as usize;
+    // 2.3.1: exact / fuzzy filter (RS 2's fuzzy mode), on every port with an item filter.
+    let ex = (almacen::B_FILTER_EXACT, if get(data, P_FLAGS) & 32 != 0 { IC_EXACT } else { IC_FUZZY });
     match kind {
-        Some(K_IMPORT) => vec![rs],
-        Some(K_EXPORT) => vec![rs, (B_SCHED, IC_SCHED[m2.min(2)])],
-        Some(K_CONSTRUCTOR) => vec![rs, (B_DROP, IC_DROP[m2.min(1)])],
-        Some(K_DESTRUCTOR) => vec![rs, (B_PICKUP, IC_PICKUP[m2.min(1)])],
+        Some(K_IMPORT) => vec![rs, ex],
+        Some(K_EXPORT) => vec![rs, (B_SCHED, IC_SCHED[m2.min(2)]), ex],
+        Some(K_CONSTRUCTOR) => vec![rs, (B_DROP, IC_DROP[m2.min(1)]), ex],
+        Some(K_DESTRUCTOR) => vec![rs, (B_PICKUP, IC_PICKUP[m2.min(1)]), ex],
         Some(K_EXTERNAL) => vec![
             rs,
             (B_ACCESS, IC_ACCESS[get(data, P_ACCESS).clamp(0, 2) as usize]),
             (B_VOID, IC_VOID[get(data, P_VOID).clamp(0, 1) as usize]),
+            ex,
         ],
         _ => Vec::new(),
     }
@@ -1352,12 +1386,13 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
     let flags = get(data, P_FLAGS);
     if has_mode(kind) {
         crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_FILTER[(flags & 1 != 0) as usize]);
+        crate::rscfg::exact_mark(draw, o, P_MODE, (flags & 1) | ((flags & 32 != 0) as i32) << 1);
     }
     let side = side_list(kind, data);
     if !side.is_empty() {
         almacen::draw_panel_bg(draw, o[0] + 180.0, o[1] + 84.0, 30.0, 8.0 + 20.0 * side.len() as f32 - 2.0);
         for (i, (_, icon)) in side.iter().enumerate() {
-            crate::rscfg::button(draw, o, side_rect(i), *icon);
+            crate::rscfg::exact_button(draw, o, side_rect(i), *icon);
         }
     }
     if kind == Some(K_EXTERNAL) {
@@ -1418,6 +1453,9 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i3
     let kind = port_kind(block);
     for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
         if inside(side_rect(i), at) {
+            if *id == almacen::B_FILTER_EXACT {
+                return Some(*id);
+            }
             return Some(with_right(*id, right));
         }
     }
@@ -1451,7 +1489,7 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i3
         return Some(almacen::B_FILTER);
     }
     if has_mode(kind) && inside(P_MODE, at) {
-        return Some(almacen::B_FILTER_MODE);
+        return Some(if right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
     }
     if kind == Some(K_DETECTOR) {
         if inside(P_MINUS, at) {
@@ -1488,6 +1526,7 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
             let m2 = get(data, P_MODE2);
             return match *id {
                 crate::rscfg::B_RS => crate::rscfg::redstone_tip(get(data, P_RS)),
+                almacen::B_FILTER_EXACT => vec![tr!("rsh.filter_components").into(), crate::rscfg::exact_line(get(data, P_FLAGS) & 32 != 0)],
                 crate::rscfg::B_ACCESS => crate::rscfg::access_tip(get(data, P_ACCESS)),
                 crate::rscfg::B_VOID => crate::rscfg::void_tip(get(data, P_VOID) != 0),
                 crate::rscfg::B_SCHED => vec![
@@ -1518,7 +1557,8 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
         ];
     }
     if has_mode(kind) && inside(P_MODE, at) {
-        return crate::rscfg::filter_mode_tip(get(data, P_FLAGS) & 1 != 0);
+        let f = get(data, P_FLAGS);
+        return crate::rscfg::filter_mode_tip_packed((f & 1) | ((f & 32 != 0) as i32) << 1);
     }
     if kind == Some(K_DETECTOR) {
         if inside([P_MINUS[0], P_MINUS[1], P_PLUS[0] + P_PLUS[2] - P_MINUS[0], P_MINUS[3]], at) {

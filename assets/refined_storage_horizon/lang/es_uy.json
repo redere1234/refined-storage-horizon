@@ -1398,5 +1398,9 @@
   "rsh.no_transmitter_in_range": "Ningún Transmisor inalámbrico de la red te alcanza",
   "rsh.search_help_ops": "§7&& y · || o · ! no · ( ) agrupa",
   "rsh.search_help_amount": "§7>64, <=1k, =1: por cantidad",
-  "rsh.search_help_history": "§8Enter: guardar · Arriba/Abajo: historial"
+  "rsh.search_help_history": "§8Enter: guardar · Arriba/Abajo: historial",
+  "rsh.filter_exact_components_must_match": "Exacto: los componentes deben coincidir (encantamientos, daño, nombres...)",
+  "rsh.filter_fuzzy_components_ignored": "Difuso: solo cuenta el ítem, se ignoran los componentes",
+  "rsh.right_click_exact_fuzzy": "Clic derecho: exacto / difuso",
+  "rsh.filter_components": "Filtro: comparar componentes"
 }

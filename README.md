@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.3.0-3b82f6?style=for-the-badge" alt="version 2.3.0">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.3.1-3b82f6?style=for-the-badge" alt="version 2.3.1">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--25-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-25">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -60,6 +60,13 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.3.1**
+- **Filtro exacto / difuso** como el modo difuso de RS 2: Importador, Exportador, Constructor, Destructor y Almacenamiento externo tienen un botón lateral nuevo (`~` difuso / `=` exacto); en la Unidad de disco, los bloques de almacenamiento, la Interfaz de disco y la Rejilla con importar / exportar se cambia con clic derecho en el botón de modo de filtro (lista blanca / negra), que muestra un `=` en modo exacto (en la Rejilla, se enciende). En modo exacto cada entrada solo acepta su misma pila (encantamientos, daño, nombre, etc.); en difuso solo cuenta el ítem. Las partidas y filtros guardados antes siguen en difuso, como hasta ahora; las entradas viejas (sin pila guardada) aceptan cualquier pila de su ítem en los dos modos. La Tarjeta de configuración copia también el modo y las pilas.
+- **JEI Horizon**: **Mayús + "+"** (transferencia máxima) llena la Rejilla de fabricación con tantos juegos completos como den la red y el inventario, hasta el tamaño de pila de cada ítem; nunca deja juegos a medias.
+- **Búsqueda por etiqueta parcial** como RS 2: `#ingot` encuentra cualquier ítem con una etiqueta cuyo nombre lo contenga (`c:ingots/iron`, `c:ingots`…), también las etiquetas de bloque de un ítem de bloque y las de fluido.
+- Créditos: el autor figura ahora como **Dinorap4009** (antes también ckris Gamer / Dinorap): es la misma persona que la cuenta de GitHub redere1234.
+- Limpieza: sin avisos del compilador (`ACCESS_BOTH` ya se usa).
 
 **2.3.0**
 - Para **Horizon Nightly 2026-12-25** (`0342a42`, Minecraft 26.4.1).
@@ -133,7 +140,9 @@ SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 ### ⚠️ Diferencias conocidas con Refined Storage 2
 
 - El Monitor de autofabricación inalámbrico comprueba el alcance al abrirlo y en cada acción, pero no se cierra solo al salir del alcance (queda abierto e inactivo).
-- La búsqueda de texto normal mira el nombre y también el id del ítem; `$` busca en el tooltip del cliente y `#` solo en las etiquetas que conoce el juego.
+- La búsqueda de texto normal mira el nombre y también el id del ítem; `$` busca en el tooltip del cliente.
+- El modo exacto del filtro lo tienen las pantallas con botón de modo de filtro; el Detector y la Interfaz no tienen ese botón (el Detector cuenta en exacto solo si una Tarjeta de configuración le copia ese modo). Los filtros de fluidos comparan solo el fluido.
+- La Rejilla de patrones usa ranuras reales para la matriz de fabricación (los ítems se ponen de verdad, como en la Rejilla de fabricación), no ranuras fantasma como RS 2; tampoco tiene los modos de patrón de cortapiedras y mesa de herrería.
 - El **+** de JEI solo pasa recetas de fabricación y de cocción (horno, alto horno, ahumador, fogata); otras categorías no tienen transferencia.
 - Las barras de desplazamiento usan el sprite del inventario creativo del juego en vez de la textura propia de RS (la política del registro de Horizon no permite texturas de Minecraft en un paquete).
 
@@ -177,6 +186,13 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.3.1**
+- **Exact / fuzzy filters** like RS 2's fuzzy mode: the Importer, Exporter, Constructor, Destructor and External Storage get a new side button (`~` fuzzy / `=` exact); on the Disk Drive, storage blocks, Disk Interface and the Grid with import / export, right click the filter mode button (whitelist / blacklist), which shows a `=` in exact mode (lit on the Grid). In exact mode each entry only accepts its very stack (enchantments, damage, name, etc.); in fuzzy mode only the item counts. Worlds and filters saved before stay fuzzy, as until now; old entries (no stack on file) accept any stack of their item in both modes. The Configuration Card copies the mode and stacks too.
+- **JEI Horizon**: **Shift + "+"** (max transfer) fills the Crafting Grid with as many full sets as the network and the inventory give, up to each item's stack size; it never leaves half sets.
+- **Partial tag search** like RS 2: `#ingot` finds any item with a tag whose name contains it (`c:ingots/iron`, `c:ingots`…), block tags of a block item and fluid tags included.
+- Credits: the author is now credited as **Dinorap4009** (also credited before as ckris Gamer / Dinorap): the same person as the GitHub account redere1234.
+- Cleanup: no compiler warnings (`ACCESS_BOTH` is now used).
 
 **2.3.0**
 - Built for **Horizon Nightly 2026-12-25** (`0342a42`, Minecraft 26.4.1).
@@ -250,13 +266,17 @@ SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 ### ⚠️ Known differences from Refined Storage 2
 
 - The Wireless Autocrafting Monitor checks the range when it opens and on every action, but doesn't close itself when you leave the range (it stays open and inactive).
-- Plain text search matches the item's name and also its id; `$` searches the client tooltip and `#` only the tags the game knows.
+- Plain text search matches the item's name and also its id; `$` searches the client tooltip.
+- Exact filter mode is on the screens with a filter mode button; the Detector and the Interface have no such button (the Detector counts exactly only if a Configuration Card copies that mode to it). Fluid filters compare the fluid only.
+- The Pattern Grid uses real slots for its crafting matrix (items really go in, as in the Crafting Grid), not RS 2's ghost slots; it also lacks the stonecutter and smithing table pattern modes.
 - JEI's **+** only moves crafting and cooking recipes (furnace, blast furnace, smoker, campfire); other categories have no transfer.
 - Scrollbars use the game's creative inventory sprite instead of RS's own texture (the Horizon registry policy doesn't allow Minecraft textures in a package).
 
 ---
 
 <p align="center">
-  Hecho por / Made by <b>Dinorap</b> · <a href="https://github.com/redere1234">@redere1234</a><br>
+  Hecho por / Made by <b>Dinorap4009</b> · <a href="https://github.com/redere1234">@redere1234</a><br>
+  <sub>Dinorap4009 (antes también acreditado como ckris Gamer / Dinorap) es la misma persona que la cuenta de GitHub redere1234, que mantiene este port.<br>
+  Dinorap4009 (also credited before as ckris Gamer / Dinorap) is the same person as the GitHub account redere1234, which maintains this port.</sub><br>
   <sub>Basado en / Based on Refined Storage 2 © Refined Mods (MIT). No afiliado a Refined Mods / Not affiliated with Refined Mods. Ver / See <a href="LICENSE_REFINED_STORAGE.md">LICENSE_REFINED_STORAGE.md</a>.</sub>
 </p>

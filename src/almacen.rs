@@ -255,12 +255,16 @@ pub const F_POWER: i32 = 8;
 pub const F_TRUNC: i32 = 16;
 /// 1.39.0: the Panel de patrones is in processing mode.
 pub const F_PROC: i32 = 32;
+/// 2.3.1: the filter compares components (exact mode).
+pub const F_EXACT: i32 = 1 << 12;
 
 // Buttons.
 pub const B_IMPORT: i32 = 1;
 pub const B_EXPORT: i32 = 2;
 pub const B_FILTER: i32 = 3;
 pub const B_FILTER_MODE: i32 = 4;
+/// 2.3.1: right click on the filter mode button: exact / fuzzy (RS 2's fuzzy mode).
+pub const B_FILTER_EXACT: i32 = 940;
 /// 1.13.0: open the menu again (a new grid size), craft one / the most, clear the matrix.
 pub const B_REOPEN: i32 = 5;
 pub const B_CRAFT: i32 = 6;
@@ -393,24 +397,169 @@ pub fn chest_partner(pos: [i32; 3], kind: &str, facing: &str) -> Option<[i32; 3]
     Some(logic::add(pos, off))
 }
 
+/// Where 2.3.1 keeps each filter entry's stack (count 1), parallel to `filtro_gen`.
+pub const FILTER_STACKS_KEY: &str = "filtro_gen_pilas";
+/// 2.3.1: RS 2's fuzzy mode switch; 1 = exact (components must match). Missing = 0, the
+/// behaviour before 2.3.1 (only the item counts).
+pub const FILTER_EXACT_KEY: &str = "filtro_gen_exacto";
+
 /// The filter: ids, and whether it is a blacklist.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Filter {
     pub ids: Vec<String>,
     pub except: bool,
+    /// 2.3.1: exact mode (RS 2 with fuzzy mode off). Off by default and on every save of
+    /// before 2.3.1, so old filters keep doing what they did.
+    pub exact: bool,
+    /// 2.3.1: each entry's stack (count 1) as SNBT ("" when unknown: an entry saved before
+    /// 2.3.1, which matches by item in either mode).
+    pub keys: Vec<String>,
+    /// The same stacks as NBT, to take the exact one out of storage.
+    pub stacks: Vec<Option<Compound>>,
+}
+
+impl PartialEq for Filter {
+    fn eq(&self, o: &Self) -> bool {
+        self.ids == o.ids && self.except == o.except && self.exact == o.exact && self.keys == o.keys
+    }
 }
 
 impl Filter {
     pub fn read(nbt: &Compound) -> Self {
-        let ids = match nbt.get(&crate::FILTER_KEY.into()) {
+        let ids: Vec<String> = match nbt.get(&crate::FILTER_KEY.into()) {
             Some(Tag::String(s)) => s.to_string_lossy().split('|').filter(|p| !p.is_empty()).map(str::to_string).collect(),
             _ => Vec::new(),
         };
-        Filter { ids, except: read_int(nbt, "filtro_gen_modo") != 0 }
+        let saved: Vec<Option<Compound>> = match nbt.get(&FILTER_STACKS_KEY.into()) {
+            Some(Tag::List(v)) => v.iter().map(|t| match t { Tag::Compound(c) if !c.is_empty() => Some(c.clone()), _ => None }).collect(),
+            _ => Vec::new(),
+        };
+        // A stack only counts for the entry of its own item (a list pasted without its stacks
+        // must not lend them to other entries).
+        let stacks: Vec<Option<Compound>> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                saved.get(i).cloned().flatten().filter(|c| match c.get(&"id".into()) {
+                    Some(Tag::String(s)) => s.to_string_lossy() == *id,
+                    _ => false,
+                })
+            })
+            .collect();
+        let keys = stacks
+            .iter()
+            .map(|c| match c {
+                Some(c) => {
+                    let mut out = String::new();
+                    snbt_compound(c, &mut out);
+                    out
+                }
+                None => String::new(),
+            })
+            .collect();
+        Filter { ids, except: read_int(nbt, "filtro_gen_modo") != 0, exact: read_int(nbt, FILTER_EXACT_KEY) != 0, keys, stacks }
+    }
+    /// A filter of these ids only (no stacks, fuzzy).
+    #[cfg(test)]
+    pub fn of_ids(ids: Vec<String>, except: bool) -> Self {
+        Filter { ids, except, ..Default::default() }
+    }
+    /// Writes the list (ids and stacks) back; the modes are left as they are.
+    pub fn write(&self, nbt: &mut Compound) {
+        if self.ids.is_empty() {
+            nbt.remove(&crate::FILTER_KEY.into());
+            nbt.remove(&FILTER_STACKS_KEY.into());
+            return;
+        }
+        nbt.insert(crate::FILTER_KEY.into(), Tag::String(self.ids.join("|").as_str().into()));
+        let list = (0..self.ids.len()).map(|i| Tag::Compound(self.stacks.get(i).cloned().flatten().unwrap_or_default())).collect();
+        nbt.insert(FILTER_STACKS_KEY.into(), Tag::List(list));
+    }
+    /// A carried stack adds itself or, when it is already there, takes itself out (at most 9,
+    /// as Refined Storage). An entry of before 2.3.1 (no stack) is the same as any stack of
+    /// its item.
+    pub fn toggle(&mut self, host: &dyn Host, stack: &ItemStack) {
+        let id = stack.item().id(host);
+        let nbt = keep_count(stack.clone(), 1).and_then(|one| one.to_nbt(host));
+        let key = nbt.as_ref().map(|c| {
+            let mut out = String::new();
+            snbt_compound(c, &mut out);
+            out
+        });
+        self.stacks.resize(self.ids.len(), None);
+        self.keys.resize(self.ids.len(), String::new());
+        let at = key
+            .as_ref()
+            .and_then(|k| self.keys.iter().position(|x| x == k))
+            .or_else(|| (0..self.ids.len()).find(|&i| self.ids[i] == id && self.keys[i].is_empty()));
+        if let Some(p) = at {
+            self.ids.remove(p);
+            self.keys.remove(p);
+            self.stacks.remove(p);
+            return;
+        }
+        if self.ids.len() >= 9 {
+            self.ids.remove(0);
+            self.keys.remove(0);
+            self.stacks.remove(0);
+        }
+        self.ids.push(id);
+        self.keys.push(key.unwrap_or_default());
+        self.stacks.push(nbt);
+    }
+    /// Only entry `i`, with its stack and the modes.
+    pub fn only(&self, i: usize) -> Self {
+        Filter {
+            ids: vec![self.ids[i].clone()],
+            except: false,
+            exact: self.exact,
+            keys: vec![self.keys.get(i).cloned().unwrap_or_default()],
+            stacks: vec![self.stacks.get(i).cloned().flatten()],
+        }
+    }
+    pub fn clear(&mut self) {
+        self.ids.clear();
+        self.keys.clear();
+        self.stacks.clear();
+    }
+    /// Whether entry `i` matches item `id` with stack `key` (None: not known, by item only).
+    fn entry_matches(&self, i: usize, id: &str, key: Option<&str>) -> bool {
+        if self.ids[i] != id {
+            return false;
+        }
+        if !self.exact {
+            return true;
+        }
+        match (key, self.keys.get(i)) {
+            (Some(k), Some(e)) if !e.is_empty() => k == e,
+            _ => true,
+        }
+    }
+    /// Whether the list holds `id` (with stack `key` in exact mode).
+    pub fn listed(&self, id: &str, key: Option<&str>) -> bool {
+        (0..self.ids.len()).any(|i| self.entry_matches(i, id, key))
+    }
+    /// Whether this needs each stack's key to decide (exact mode with a stack on file).
+    pub fn needs_key(&self) -> bool {
+        self.exact && self.keys.iter().any(|k| !k.is_empty())
+    }
+    /// What passes: everything with an empty list, else the list (white) or the rest (black).
+    pub fn passes(&self, id: &str, key: Option<&str>) -> bool {
+        self.ids.is_empty() || self.listed(id, key) != self.except
+    }
+    /// In exact mode, entry `i`'s own stack (count 1), to take that one out of storage.
+    pub fn exact_proto(&self, host: &dyn Host, i: usize) -> Option<ItemStack> {
+        if !self.exact {
+            return None;
+        }
+        ItemStack::from_nbt(host, self.stacks.get(i)?.as_ref()?)
     }
     /// What import takes: what passes the filter, and with export on only what isn't exported.
     pub fn imports(&self, id: &str, export_on: bool) -> bool {
-        let listed = self.ids.iter().any(|f| f == id);
+        self.imports_key(id, None, export_on)
+    }
+    pub fn imports_key(&self, id: &str, key: Option<&str>, export_on: bool) -> bool {
+        let listed = self.listed(id, key);
         if export_on {
             return !listed || self.except && !listed;
         }
@@ -421,7 +570,19 @@ impl Filter {
     }
 }
 
+/// The key of `stack` only when `filter` needs it.
+pub fn key_for(host: &dyn Host, filter: &Filter, stack: Option<&ItemStack>) -> Option<String> {
+    if filter.needs_key() { stack.and_then(|s| stack_key(host, s)) } else { None }
+}
+
+/// Flips the exact / fuzzy switch of the filter in `nbt`.
+pub fn toggle_exact(nbt: &mut Compound) {
+    let now = read_int(nbt, FILTER_EXACT_KEY);
+    nbt.insert(FILTER_EXACT_KEY.into(), Tag::Int(if now != 0 { 0 } else { 1 }));
+}
+
 /// Adds or removes `id` in the filter list (at most 9, as Refined Storage).
+#[cfg(test)]
 pub fn toggle_filter(ids: &mut Vec<String>, id: &str) {
     if let Some(p) = ids.iter().position(|x| x == id) {
         ids.remove(p);
@@ -787,9 +948,10 @@ impl MenuPart for PanelMenu {
         if !is_crafting(&block) {
             return Some(RecipeTransferResult::NotIntoMenu);
         }
-        let Some(plan) = crate::transferencia::plan(&*host, event.recipe, is_pattern_grid(&block)) else {
+        let Some(mut plan) = crate::transferencia::plan(&*host, event.recipe, is_pattern_grid(&block)) else {
             return Some(RecipeTransferResult::NotIntoMenu);
         };
+        plan.max = event.max;
         let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
         let key: Key = with(&OPEN, |m| match m.get(&who) {
             Some(k) if k.1 == pos => k.clone(),
@@ -1586,7 +1748,8 @@ pub(crate) fn insert(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sour
         if left == 0 {
             break;
         }
-        if !cfg.can_insert(&id) {
+        let key = key_for(&*host, &cfg.filter, Some(&stack));
+        if !cfg.can_insert_key(&id, key.as_deref()) {
             continue;
         }
         if s.kind == SRC_DRIVE {
@@ -1594,7 +1757,7 @@ pub(crate) fn insert(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sour
         } else if crate::rsextra::is_external(&s) {
             left = crate::rsextra::external_insert(host, level, s.pos, &stack, left);
         }
-        if left > 0 && cfg.voids(&id) {
+        if left > 0 && cfg.voids_key(&id, key.as_deref()) {
             left = 0;
         }
     }
@@ -2751,6 +2914,9 @@ impl BlockEntityPart for Panel {
             if filter.except {
                 flags |= F_EXCEPT;
             }
+            if filter.exact {
+                flags |= F_EXACT;
+            }
             if power {
                 flags |= F_POWER;
             }
@@ -2938,17 +3104,17 @@ impl BlockEntityPart for Panel {
                 event.entity.nbt.insert("filtro_gen_modo".into(), Tag::Int(if now != 0 { 0 } else { 1 }));
                 return;
             }
+            B_FILTER_EXACT if !crafting => {
+                toggle_exact(&mut event.entity.nbt);
+                return;
+            }
             B_FILTER if !crafting => {
                 let mut f = Filter::read(&event.entity.nbt);
                 match event.carried.as_ref().filter(|s| s.count() > 0) {
-                    Some(stack) => toggle_filter(&mut f.ids, &stack.item().id(&*host)),
-                    None => f.ids.clear(),
+                    Some(stack) => f.toggle(&*host, stack),
+                    None => f.clear(),
                 }
-                if f.ids.is_empty() {
-                    event.entity.nbt.remove(&crate::FILTER_KEY.into());
-                } else {
-                    event.entity.nbt.insert(crate::FILTER_KEY.into(), Tag::String(f.ids.join("|").as_str().into()));
-                }
+                f.write(&mut event.entity.nbt);
                 return;
             }
             B_REOPEN => {
@@ -3300,17 +3466,21 @@ fn interface(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &Co
         let Some(cap) = level.capability(host, &ITEMS, at, None) else { continue };
         // Export: one stack of each filter item in the adjacent inventory.
         if export {
-            for fid in &filter.ids {
+            for (fi, fid) in filter.ids.iter().enumerate() {
                 if moves == 0 {
                     break;
                 }
                 let Some(item) = Identifier::parse(fid).ok().and_then(|i| host.item_key(&i)) else { continue };
                 let max = host.max_stack_size(item).unwrap_or(64);
                 let mut have = 0u32;
-                let mut proto: Option<ItemStack> = None;
+                // 2.3.1: in exact mode, that very stack (and only it counts as stocked).
+                let exact = filter.exact_proto(&*host, fi);
+                let exact_key = exact.as_ref().and_then(|p| stack_key(&*host, p));
+                let mut proto: Option<ItemStack> = exact;
                 for i in 0..cap.size(host) {
                     if let Some(r) = cap.resource(host, i)
                         && r.item() == item
+                        && (exact_key.is_none() || r.to_stack(1).and_then(|st| stack_key(&*host, &st)) == exact_key)
                     {
                         have += cap.amount(host, i);
                     }
@@ -3349,7 +3519,8 @@ fn interface(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], nbt: &Co
                     continue;
                 }
                 let iid = r.item().id(&*host);
-                if !filter.imports(&iid, export) {
+                let key = key_for(&*host, &filter, r.to_stack(1).as_ref());
+                if !filter.imports_key(&iid, key.as_deref(), export) {
                     continue;
                 }
                 let Some(proto) = r.to_stack(1) else { continue };
@@ -3711,6 +3882,9 @@ struct ClientState {
     dlg: Option<CraftDlg>,
     /// 2.3.0: answers for the search's `#tag` (by entry and tag) and `$tooltip` (by entry).
     tags: HashMap<String, bool>,
+    /// 2.3.1: every tag name of an entry (item tags, plus its block's for a block item), for
+    /// RS 2's partial tag search (`#ingot` finds `c:ingots/iron`).
+    tag_names: HashMap<String, Vec<String>>,
     tips: HashMap<String, String>,
     /// 2.3.0: RS 2's search history (Up / Down in the search box), newest last, and where
     /// browsing it stands.
@@ -3805,6 +3979,7 @@ impl Default for ClientState {
             status: String::new(),
             dlg: None,
             tags: HashMap::new(),
+            tag_names: HashMap::new(),
             tips: HashMap::new(),
             history: Vec::new(),
             history_at: None,
@@ -3959,6 +4134,9 @@ fn fill_search_facts(host: &dyn ClientHost, s: &mut ClientState) {
     if s.tags.len() > 50_000 {
         s.tags.clear();
     }
+    if s.tag_names.len() > 8192 {
+        s.tag_names.clear();
+    }
     if s.tips.len() > 8192 {
         s.tips.clear();
     }
@@ -3974,8 +4152,17 @@ fn fill_search_facts(host: &dyn ClientHost, s: &mut ClientState) {
                 continue;
             }
             budget = budget.saturating_sub(1);
+            // 2.3.1: RS 2's partial tag names: any tag of the entry whose name holds what was
+            // typed (the SDK now lists an item's tags).
+            if !s.tag_names.contains_key(&e.key) {
+                budget = budget.saturating_sub(8);
+                // Not known yet (no tags from the server): asked again later, nothing cached.
+                let Some(all) = entry_tag_names(host, e) else { continue };
+                s.tag_names.insert(e.key.clone(), all);
+            }
+            let partial = s.tag_names.get(&e.key).is_some_and(|all| crate::consulta::partial_tag_hit(all, t));
             let names = crate::consulta::tag_names(t);
-            let hit = names.iter().any(|name| match &e.fluid {
+            let hit = partial || names.iter().any(|name| match &e.fluid {
                 Some(f) => host.fluid_in_tag(f, name).unwrap_or(false),
                 None => {
                     let item = Identifier::parse(&e.id).ok();
@@ -3995,6 +4182,32 @@ fn fill_search_facts(host: &dyn ClientHost, s: &mut ClientState) {
             s.tips.insert(e.key.clone(), text);
         }
     }
+}
+
+/// 2.3.1: the names of every tag `e` is in (lowercase): its item tags and, for a block item,
+/// its block's; a fluid's fluid tags. None while the game has no tags to give.
+fn entry_tag_names(host: &dyn ClientHost, e: &CEntry) -> Option<Vec<String>> {
+    let tags = host.tags();
+    let mut keys = Vec::new();
+    match &e.fluid {
+        Some(f) => {
+            if let Some(k) = host.fluid_key(f) {
+                keys.extend(tags.fluid_tags(k)?);
+            }
+        }
+        None => {
+            if let Some(item) = Identifier::parse(&e.id).ok().and_then(|i| host.item_key(&i)) {
+                keys.extend(tags.item_tags(item)?);
+            }
+            if let Some(b) = host.block_key(&e.id) {
+                keys.extend(tags.block_tags(b).unwrap_or_default());
+            }
+        }
+    }
+    let mut out: Vec<String> = keys.into_iter().filter_map(|k| tags.name(k)).map(|n| n.to_string().to_lowercase()).collect();
+    out.sort();
+    out.dedup();
+    Some(out)
 }
 
 /// An item's tooltip as plain lowercase text, one line per row (RS 2's `$` search).
@@ -4344,7 +4557,8 @@ fn side_icon(s: &ClientState, b: Side, flags: i32) -> (u8, bool) {
         Side::Size => (if s.size == 3 { I_STRETCH } else { I_SIZE[(s.size as usize).min(2)] }, false),
         Side::Import => (I_IMPORT, flags & F_IMPORT != 0),
         Side::Export => (I_EXPORT, flags & F_EXPORT != 0),
-        Side::FilterMode => (if flags & F_EXCEPT != 0 { I_BLACK } else { I_WHITE }, false),
+        // 2.3.1: lit in exact mode.
+        Side::FilterMode => (if flags & F_EXCEPT != 0 { I_BLACK } else { I_WHITE }, flags & F_EXACT != 0),
     }
 }
 
@@ -4631,7 +4845,7 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
                 }
                 Side::Import => Some(B_IMPORT),
                 Side::Export => Some(B_EXPORT),
-                Side::FilterMode => Some(B_FILTER_MODE),
+                Side::FilterMode => Some(if right { B_FILTER_EXACT } else { B_FILTER_MODE }),
             };
         }
 
@@ -4771,6 +4985,8 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
                 Side::FilterMode => vec![
                     if flags & F_EXCEPT != 0 { tr!("rsh.filter_blacklist").into() } else { tr!("rsh.filter_whitelist").into() },
                     tr!("rsh.when_importing_only_all_but_the_list").into(),
+                    crate::rscfg::exact_line(flags & F_EXACT != 0),
+                    tr!("rsh.right_click_exact_fuzzy").into(),
                 ],
             };
         }
@@ -5389,13 +5605,13 @@ mod tests {
 
     #[test]
     fn filter_rules() {
-        let f = Filter { ids: vec!["minecraft:dirt".into()], except: false };
+        let f = Filter::of_ids(vec!["minecraft:dirt".into()], false);
         assert!(f.imports("minecraft:dirt", false));
         assert!(!f.imports("minecraft:stone", false));
         // With export on: import only what isn't exported.
         assert!(!f.imports("minecraft:dirt", true));
         assert!(f.imports("minecraft:stone", true));
-        let b = Filter { ids: vec!["minecraft:dirt".into()], except: true };
+        let b = Filter::of_ids(vec!["minecraft:dirt".into()], true);
         assert!(!b.imports("minecraft:dirt", false));
         assert!(b.imports("minecraft:stone", false));
         assert!(Filter::default().imports("minecraft:stone", false));
@@ -5408,6 +5624,33 @@ mod tests {
         toggle_filter(&mut ids, "a:3");
         assert_eq!(ids.len(), 8);
         assert!(!ids.contains(&"a:3".to_string()));
+    }
+
+    #[test]
+    fn filter_exact_mode() {
+        // An entry with its stack on file and one saved before 2.3.1 (no stack).
+        let mut f = Filter::of_ids(vec!["minecraft:book".into(), "minecraft:dirt".into()], false);
+        f.keys = vec!["{id:\"minecraft:book\",x:1}".into(), String::new()];
+        // Fuzzy (the default, and every old save): only the item counts.
+        assert!(f.passes("minecraft:book", Some("{id:\"minecraft:book\",x:2}")));
+        assert!(!f.needs_key());
+        f.exact = true;
+        assert!(f.needs_key());
+        assert!(f.passes("minecraft:book", Some("{id:\"minecraft:book\",x:1}")));
+        assert!(!f.passes("minecraft:book", Some("{id:\"minecraft:book\",x:2}")));
+        // No key known: by item. An old entry matches any stack of its item.
+        assert!(f.passes("minecraft:book", None));
+        assert!(f.passes("minecraft:dirt", Some("{id:\"minecraft:dirt\",y:1}")));
+        let only = f.only(0);
+        assert!(only.exact && only.ids == vec!["minecraft:book".to_string()] && only.keys.len() == 1);
+        // Read from NBT: no exact key = fuzzy; a stack of another item is not lent to an entry.
+        let mut nbt = Compound::new();
+        nbt.insert(crate::FILTER_KEY.into(), Tag::String("minecraft:dirt".into()));
+        let mut other = Compound::new();
+        other.insert("id".into(), Tag::String("minecraft:stone".into()));
+        nbt.insert(FILTER_STACKS_KEY.into(), Tag::List(vec![Tag::Compound(other)]));
+        let r = Filter::read(&nbt);
+        assert!(!r.exact && r.keys == vec![String::new()] && r.stacks[0].is_none());
     }
 
     #[test]

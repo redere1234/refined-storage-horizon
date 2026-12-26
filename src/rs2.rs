@@ -974,7 +974,7 @@ impl BlockEntityPart for DiskInterface {
         let redstone_off = !crate::rscfg::redstone_ok(&*host, level, pos, &event.entity.nbt);
         let extract_mode = almacen::read_int(&event.entity.nbt, crate::rscfg::K_TRANSFER) != 0;
         let filter = almacen::Filter::read(&event.entity.nbt);
-        let passes = |id: &str| filter.ids.is_empty() || filter.ids.iter().any(|f| f == id) != filter.except;
+        let passes = |id: &str, key: Option<&str>| filter.passes(id, key);
         if ok && !redstone_off && extract_mode {
             // From the network into the disc, until it is full or nothing passes.
             for i in 0..6 {
@@ -985,7 +985,7 @@ impl BlockEntityPart for DiskInterface {
                     let sources = net.sources();
                     let all = almacen::aggregate(host, level, &sources);
                     for (_, (proto, n)) in all {
-                        if n == 0 || !passes(&proto.item().id(&*host)) {
+                        if n == 0 || !passes(&proto.item().id(&*host), almacen::key_for(&*host, &filter, Some(&proto)).as_deref()) {
                             continue;
                         }
                         let want = n.min(DISK_IF_RATE) as u32;
@@ -1014,7 +1014,7 @@ impl BlockEntityPart for DiskInterface {
                     let cap = fluidos::fluid_capacity(&id);
                     let mut e = fluidos::entries(&disk);
                     let all = fluidos::totals(host, level, fluidos::Store::Net(&net));
-                    if let Some((f, n)) = all.into_iter().find(|(f, n)| *n > 0 && passes(f) && fluidos::room(cap, &e, f) > 0) {
+                    if let Some((f, n)) = all.into_iter().find(|(f, n)| *n > 0 && passes(f, None) && fluidos::room(cap, &e, f) > 0) {
                         let want = n.min(fluidos::room(cap, &e, &f)).min(DISK_IF_RATE * 1000);
                         let got = fluidos::extract(host, level, fluidos::Store::Net(&net), &f, want);
                         if got > 0 {
@@ -1056,7 +1056,7 @@ impl BlockEntityPart for DiskInterface {
                 // 2.1.3: only item discs take the item path (a fluid disc is a storage disc too),
                 // and the disc is done only when nothing on it passes the filter.
                 if disk_if_kind(&id) == DiskKind::Items {
-                    match almacen::disk_first_where(&*host, &disk, |p| passes(&p.item().id(&*host))) {
+                    match almacen::disk_first_where(&*host, &disk, |p| passes(&p.item().id(&*host), almacen::key_for(&*host, &filter, Some(p)).as_deref())) {
                         Some((key, proto, n)) => {
                             let take = n.min(DISK_IF_RATE) as u32;
                             let mut st = proto.clone();
@@ -1074,7 +1074,7 @@ impl BlockEntityPart for DiskInterface {
                     }
                 } else if disk_if_kind(&id) == DiskKind::Fluids {
                     let mut e = fluidos::entries(&disk);
-                    match first_fluid_passing(&e, |f| passes(f)) {
+                    match first_fluid_passing(&e, |f| passes(f, None)) {
                         Some(k) => {
                             let (f, n) = e[k].clone();
                             let got = fluidos::insert(host, level, fluidos::Store::Net(&net), &f, n.min(DISK_IF_RATE * 1000));
@@ -1109,7 +1109,8 @@ impl BlockEntityPart for DiskInterface {
             moved.min(32767) as i32,
             almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2),
             extract_mode as i32,
-            filter.except as i32,
+            // 2.3.1: bit 1 = exact.
+            filter.except as i32 | (filter.exact as i32) << 1,
             redstone_off as i32,
         ];
         if event.entity.data != data {
@@ -1130,7 +1131,8 @@ impl BlockEntityPart for DiskInterface {
         // 1.43.0: RS 2's buttons and filter row.
         crate::rscfg::button(draw, o, DIF_RS, crate::rscfg::IC_RS[g(3).clamp(0, 2) as usize]);
         crate::rscfg::button(draw, o, DIF_TRANSFER, crate::rscfg::IC_TRANSFER[g(4).clamp(0, 1) as usize]);
-        crate::rscfg::button(draw, o, DIF_MODE, crate::rscfg::IC_FILTER[g(5).clamp(0, 1) as usize]);
+        crate::rscfg::button(draw, o, DIF_MODE, crate::rscfg::IC_FILTER[(g(5) & 1) as usize]);
+        crate::rscfg::exact_mark(draw, o, DIF_MODE, g(5));
         draw.text(tr!("rsh.filter"), [o[0] + 8.0, o[1] + DIF_FILTER[1] - 10.0], DARK, false);
         let filter = almacen::client_touch();
         for k in 0..9 {
@@ -1167,7 +1169,7 @@ impl BlockEntityPart for DiskInterface {
             return Some(with_right(B_TRANSFER, e.right));
         }
         if inside_rect(DIF_MODE, e.at) {
-            return Some(almacen::B_FILTER_MODE);
+            return Some(if e.right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
         }
         if inside_rect(DIF_FILTER, e.at) {
             return Some(almacen::B_FILTER);
@@ -1184,7 +1186,7 @@ impl BlockEntityPart for DiskInterface {
             e.lines.push(if g(4) != 0 { tr!("rsh.from_the_network_fills_the_disks").into() } else { tr!("rsh.to_the_network_empties_the_disks").into() });
             e.lines.push(tr!("rsh.the_disk_moves_to_the_right_when_done").into());
         } else if inside_rect(DIF_MODE, at) {
-            e.lines.extend(crate::rscfg::filter_mode_tip(g(5) != 0));
+            e.lines.extend(crate::rscfg::filter_mode_tip_packed(g(5)));
         } else if inside_rect(DIF_FILTER, at) {
             e.lines.push(tr!("rsh.filter_up_to_9").into());
             e.lines.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
@@ -1983,7 +1985,7 @@ pub const PORTABLE_DISK: usize = 1;
 
 const CONFIG_KEY: &str = "ayudantes_config";
 /// The settings a card copies: the filter, its mode and the Detector's amount.
-const CONFIG_FIELDS: [&str; 3] = ["filtro_gen", "filtro_gen_modo", "det_paso"];
+const CONFIG_FIELDS: [&str; 4] = ["filtro_gen", "filtro_gen_modo", "det_paso", almacen::FILTER_STACKS_KEY];
 
 /// Tarjeta de configuración (RS 2's Configuration Card): Shift + clic derecho en un
 /// Importador, Exportador, Interfaz, Constructor, Destructor o Detector copia su filtro y
@@ -2028,6 +2030,13 @@ impl ItemPart for ConfigCard {
             for &k in CONFIG_FIELDS.iter().chain(crate::rscfg::CONFIG_FIELDS.iter()) {
                 if merged.get(&k.into()).is_none() && k == "filtro_gen" {
                     merged.insert(k.into(), Tag::String("".into()));
+                }
+                // 2.3.1: a card of before 2.3.1 leaves the list fuzzy and without stacks.
+                if merged.get(&k.into()).is_none() && k == almacen::FILTER_STACKS_KEY {
+                    merged.insert(k.into(), Tag::List(Vec::new()));
+                }
+                if merged.get(&k.into()).is_none() && k == almacen::FILTER_EXACT_KEY {
+                    merged.insert(k.into(), Tag::Int(0));
                 }
             }
             let _ = entity.merge_data(host, merged);

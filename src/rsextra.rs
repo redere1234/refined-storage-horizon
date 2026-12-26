@@ -540,8 +540,10 @@ fn ext_filter(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> almacen:
     host.block_entity(level, pos).and_then(|e| e.data(host)).map(|d| almacen::Filter::read(&d)).unwrap_or_default()
 }
 
-pub(crate) fn ext_allows(f: &almacen::Filter, id: &str) -> bool {
-    f.ids.is_empty() || f.ids.iter().any(|x| x == id) != f.except
+/// 2.3.1: with an exact filter, `stack`'s components count too.
+pub(crate) fn ext_allows(host: &dyn Host, f: &almacen::Filter, stack: &ItemStack) -> bool {
+    let key = almacen::key_for(host, f, Some(stack));
+    f.passes(&stack.item().id(host), key.as_deref())
 }
 
 /// Everything an external storage reaches: (key, one-item prototype, count).
@@ -564,7 +566,7 @@ pub(crate) fn contents_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32;
             continue;
         }
         let Some(proto) = r.to_stack(1) else { continue };
-        if !ext_allows(filter, &proto.item().id(&*host)) {
+        if !ext_allows(&*host, filter, &proto) {
             continue;
         }
         let Some(key) = almacen::stack_key(&*host, &proto) else { continue };
@@ -591,7 +593,7 @@ pub fn external_extract(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3
 
 /// 2.1.2: [`external_extract`] on a known inventory.
 pub(crate) fn extract_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], t: [i32; 3], filter: &almacen::Filter, proto: &ItemStack, amount: u32) -> u32 {
-    if amount == 0 || !ext_allows(filter, &proto.item().id(&*host)) {
+    if amount == 0 || !ext_allows(&*host, filter, proto) {
         return 0;
     }
     let Some(cap) = ext_cap(host, level, pos, t) else { return 0 };
@@ -628,7 +630,7 @@ pub fn external_insert(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]
 
 /// 2.1.2: [`external_insert`] on a known inventory.
 pub(crate) fn insert_at(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], t: [i32; 3], filter: &almacen::Filter, stack: &ItemStack, left: u32) -> u32 {
-    if left == 0 || !ext_allows(filter, &stack.item().id(&*host)) {
+    if left == 0 || !ext_allows(&*host, filter, stack) {
         return left;
     }
     let Some(cap) = ext_cap(host, level, pos, t) else { return left };

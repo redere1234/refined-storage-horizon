@@ -139,8 +139,8 @@ fn its_filter_decides_what_it_shows_takes_and_stores() {
     { let s = stack(&host, "minecraft:cobblestone", 8); put(&mut host, 0, s); }
     { let s = stack(&host, "minecraft:dirt", 8); put(&mut host, 1, s); }
     let level = host.level.level();
-    let white = Filter { ids: vec!["minecraft:dirt".into()], except: false };
-    let black = Filter { ids: vec!["minecraft:dirt".into()], except: true };
+    let white = Filter::of_ids(vec!["minecraft:dirt".into()], false);
+    let black = Filter::of_ids(vec!["minecraft:dirt".into()], true);
     let shown = |host: &mut FakeHost, f: &Filter| rsextra::contents_at(host, level, EXT, CHEST, f).into_iter().map(|e| e.1.item().id(&*host)).collect::<Vec<_>>();
     assert_eq!(shown(&mut host, &white), vec!["minecraft:dirt".to_string()]);
     assert_eq!(shown(&mut host, &black), vec!["minecraft:cobblestone".to_string()]);
@@ -175,7 +175,7 @@ fn storage_settings_as_rs2() {
     assert!(!extract_only.can_insert("minecraft:dirt") && extract_only.can_extract());
     let off = StoreCfg { on: false, ..on.clone() };
     assert!(!off.visible() && !off.can_extract() && !off.can_insert("minecraft:dirt"));
-    let white = StoreCfg { filter: Filter { ids: vec!["minecraft:dirt".into()], except: false }, void: true, ..on };
+    let white = StoreCfg { filter: Filter::of_ids(vec!["minecraft:dirt".into()], false), void: true, ..on };
     assert!(white.can_insert("minecraft:dirt") && !white.can_insert("minecraft:stone"));
     assert!(white.voids("minecraft:dirt") && !white.voids("minecraft:stone"));
 }
@@ -201,7 +201,7 @@ fn the_autocrafting_upgrade_is_read_and_asks_for_what_is_missing() {
     u.add(crate::rs2::AUTOCRAFTING_UPGRADE, 1);
     assert!(u.autocraft);
     assert_eq!(PortUps::unpack(u.pack()), u);
-    let white = Filter { ids: vec!["minecraft:torch".into(), "minecraft:chest".into()], except: false };
+    let white = Filter::of_ids(vec!["minecraft:torch".into(), "minecraft:chest".into()], false);
     // In stock: nothing to ask. Missing and craftable: that one.
     assert_eq!(missing_to_craft(&white, |_| true, |_| true), None);
     assert_eq!(missing_to_craft(&white, |i| i == "minecraft:torch", |_| true), Some("minecraft:chest".into()));

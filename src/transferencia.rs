@@ -31,6 +31,9 @@ pub const COOKING: [&str; 4] = ["minecraft:smelting", "minecraft:blasting", "min
 pub struct Plan {
     pub cells: Vec<Option<Ingredient>>,
     pub processing: Option<ItemStack>,
+    /// 2.3.1: Shift + "+" (the viewer's max transfer): the Crafting Grid gets as many full
+    /// sets as the network and the inventory give, up to each item's stack size.
+    pub max: bool,
 }
 
 /// Transfers waiting for their grid's tick: (player, plan) by grid.
@@ -77,7 +80,7 @@ pub fn plan(host: &dyn ServerHost, id: &str, pattern: bool) -> Option<Plan> {
                 }
             }
         }
-        return Some(Plan { cells, processing: None });
+        return Some(Plan { cells, processing: None, max: false });
     }
     if !pattern {
         return None;
@@ -88,7 +91,7 @@ pub fn plan(host: &dyn ServerHost, id: &str, pattern: bool) -> Option<Plan> {
             let out = r.results.first()?.clone();
             let mut cells: Vec<Option<Ingredient>> = vec![None; 9];
             cells[0] = Some(ing);
-            return Some(Plan { cells, processing: Some(out) });
+            return Some(Plan { cells, processing: Some(out), max: false });
         }
     }
     None
@@ -131,6 +134,78 @@ fn take_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], list
     None
 }
 
+/// 2.3.1: one more of exactly `proto` (same components): the network's, else the player's
+/// inventory.
+fn take_same(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], proto: &ItemStack, player: PlayerRef) -> Option<ItemStack> {
+    let one = almacen::keep_count(proto.clone(), 1)?;
+    if almacen::extract(host, level, sources, &one, 1) == 1 {
+        return Some(one);
+    }
+    let key = almacen::stack_key(&*host, &one)?;
+    let inv = player.entity().capability(host, &ENTITY_ITEMS, ())?;
+    let size = inv.size(host).min(36);
+    for i in 0..size {
+        let Some(r) = inv.resource(host, i) else { continue };
+        if inv.amount(host, i) == 0 || r.item() != one.item() {
+            continue;
+        }
+        if r.to_stack(1).and_then(|st| almacen::stack_key(&*host, &st)).as_deref() != Some(key.as_str()) {
+            continue;
+        }
+        let got = host.transaction(|h, tx| Ok::<u32, ()>(inv.extract(h, tx, i, &r, 1))).unwrap_or(0);
+        if got == 1 {
+            return Some(one);
+        }
+    }
+    None
+}
+
+/// 2.3.1: after one set is in the matrix, adds whole sets (one more in every filled cell per
+/// round) while every cell gets its item and stays within its stack size. A round that can't
+/// be completed is given back, so the matrix always holds full sets. How many sets it added.
+fn fill_max(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], items: &mut [Option<ItemStack>], player: PlayerRef) -> u32 {
+    let cells: Vec<usize> = almacen::MATRIX.filter(|&s| items.get(s).is_some_and(|i| i.is_some())).collect();
+    if cells.is_empty() {
+        return 0;
+    }
+    let mut added = 0;
+    'rounds: for _ in 0..64 {
+        // Room in every cell first.
+        for &s in &cells {
+            let Some(st) = items[s].as_ref() else { break 'rounds };
+            let max = host.max_stack_size(st.item()).unwrap_or(64).max(1);
+            if st.count() >= max {
+                break 'rounds;
+            }
+        }
+        let mut taken: Vec<ItemStack> = Vec::new();
+        for &s in &cells {
+            let Some(proto) = items[s].clone() else { break };
+            match take_same(host, level, sources, &proto, player) {
+                Some(one) => taken.push(one),
+                None => break,
+            }
+        }
+        if taken.len() < cells.len() {
+            // Not a whole set: back to the network (what doesn't fit, to the player).
+            for one in taken {
+                if let Some(left) = almacen::insert(host, level, sources, one) {
+                    let _ = player.give_stack(host, left);
+                }
+            }
+            break;
+        }
+        for &s in &cells {
+            if let Some(st) = items[s].take() {
+                let n = st.count() + 1;
+                items[s] = almacen::keep_count(st, n);
+            }
+        }
+        added += 1;
+    }
+    added
+}
+
 /// Carries out a waiting transfer on the grid's tick: the matrix `items` (the grid's own
 /// slots) and, for the Pattern Grid, its mode and processing outputs in `nbt`. How many cells
 /// it filled.
@@ -169,6 +244,9 @@ pub(crate) fn apply(
             items[slot] = Some(one);
             filled += 1;
         }
+    }
+    if plan.max && !pattern && filled > 0 {
+        let _ = fill_max(host, level, sources, items, player);
     }
     filled
 }

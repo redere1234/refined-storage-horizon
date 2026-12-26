@@ -286,11 +286,18 @@ pub fn wants_tooltips(n: &Nodo) -> bool {
 }
 
 /// The full tag names a typed tag may mean: `c:ingots` as is; `ingots` in the common (`c:`) and
-/// vanilla (`minecraft:`) namespaces. (The SDK answers whether an entry is in a tag, but cannot
-/// list an entry's tags, so RS 2's partial tag names are matched this way.)
+/// vanilla (`minecraft:`) namespaces. 2.3.1: alongside [`partial_tag_hit`], which reads the tags
+/// the SDK lists for an entry (this stays for a tag the listing does not give).
 pub fn tag_names(t: &str) -> Vec<String> {
     let t = t.trim_start_matches('#');
     if t.contains(':') { vec![t.to_string()] } else { vec![format!("c:{t}"), format!("minecraft:{t}")] }
+}
+
+/// 2.3.1: RS 2's partial tag match: whether any of `names` (full tag names, lowercase) holds
+/// the typed tag `t` (`ingot` in `c:ingots/iron`; `c:ingots` in `c:ingots/iron`).
+pub fn partial_tag_hit(names: &[String], t: &str) -> bool {
+    let t = t.trim_start_matches('#');
+    !t.is_empty() && names.iter().any(|n| n.contains(t))
 }
 
 #[cfg(test)]
@@ -344,6 +351,16 @@ mod tests {
         assert!(!valid("(iron"));
         assert!(valid("iron && (disk || !gold)"));
         assert_eq!(parse("(iron"), Some(Nodo::Palabra("(iron".into())));
+    }
+
+    #[test]
+    fn partial_tags() {
+        let names = vec!["c:ingots".to_string(), "c:ingots/iron".to_string(), "minecraft:beacon_payment_items".to_string()];
+        assert!(partial_tag_hit(&names, "ingot"));
+        assert!(partial_tag_hit(&names, "#c:ingots/ir"));
+        assert!(partial_tag_hit(&names, "beacon"));
+        assert!(!partial_tag_hit(&names, "logs"));
+        assert!(!partial_tag_hit(&names, ""));
     }
 
     #[test]

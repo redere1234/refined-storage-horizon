@@ -1398,5 +1398,9 @@
   "rsh.no_transmitter_in_range": "No Wireless Transmitter of the network reaches you",
   "rsh.search_help_ops": "§7&& and · || or · ! not · ( ) group",
   "rsh.search_help_amount": "§7>64, <=1k, =1: by amount",
-  "rsh.search_help_history": "§8Enter: keep · Up/Down: history"
+  "rsh.search_help_history": "§8Enter: keep · Up/Down: history",
+  "rsh.filter_exact_components_must_match": "Exact: components must match (enchantments, damage, names...)",
+  "rsh.filter_fuzzy_components_ignored": "Fuzzy: only the item counts, components are ignored",
+  "rsh.right_click_exact_fuzzy": "Right click: exact / fuzzy",
+  "rsh.filter_components": "Filter: compare components"
 }
