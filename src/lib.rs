@@ -208,6 +208,11 @@ impl Hooks for Mod {
         let _ = r.block_entity_part(&ty, almacen::Panel);
         let k = r.item_key(rs2::NETWORK_CARD);
         r.item_part(k, rs2::NetworkCard);
+        // 2.4.0: Shift + right click takes an empty disc apart (RS 2).
+        for size in ["1k", "4k", "16k", "64k", "fluido_64k", "fluido_256k", "fluido_1024k", "fluido_4096k"] {
+            let k = r.item_key(&format!("{MOD_ID}:disco_{size}"));
+            r.item_part(k, rsextra::DiscTakeApart);
+        }
         for c in [rs2::SECURITY_CARD] {
             let k = r.item_key(c);
             r.item_part(k, rs2::SecurityCard);

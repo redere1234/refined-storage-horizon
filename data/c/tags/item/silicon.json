@@ -1,0 +1,9 @@
+{
+  "values": [
+    "refined_storage_horizon:silicio",
+    {
+      "id": "energizedpower:silicon",
+      "required": false
+    }
+  ]
+}

@@ -61,6 +61,14 @@ SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
 
+**2.4.0**
+- **Controlador con poca energía**: las texturas de casi apagado (rojo) y casi encendido (naranja) eran solo la capa brillante de RS con huecos transparentes, y en el juego el bloque se veía como un marco de cristal. Ahora llevan el controlador debajo, como en RS 2.
+- **Unidad de disco**: los discos salían negros; ahora toman la luz del bloque de enfrente y se ven con su textura.
+- **Interfaz**: el panel lateral de mejoras se dibuja entero, con sus cuatro ranuras.
+- **Autofabricador**: se coloca como un horno (de pie, mirando hacia ti) en vez de tumbarse hacia el jugador.
+- **Silicio compatible con Energized Power**: el Silicio del mod entra en la etiqueta común `c:silicon` y las recetas de RS aceptan `#c:silicon`, así que sirve cualquiera de los dos silicios en las recetas de los dos mods.
+- **Desmontar discos** como en RS 2: Mayús + clic derecho al aire con un disco vacío deja la pieza de almacenamiento en la mano y te da la Carcasa de disco.
+
 **2.3.1**
 - **Filtro exacto / difuso** como el modo difuso de RS 2: Importador, Exportador, Constructor, Destructor y Almacenamiento externo tienen un botón lateral nuevo (`~` difuso / `=` exacto); en la Unidad de disco, los bloques de almacenamiento, la Interfaz de disco y la Rejilla con importar / exportar se cambia con clic derecho en el botón de modo de filtro (lista blanca / negra), que muestra un `=` en modo exacto (en la Rejilla, se enciende). En modo exacto cada entrada solo acepta su misma pila (encantamientos, daño, nombre, etc.); en difuso solo cuenta el ítem. Las partidas y filtros guardados antes siguen en difuso, como hasta ahora; las entradas viejas (sin pila guardada) aceptan cualquier pila de su ítem en los dos modos. La Tarjeta de configuración copia también el modo y las pilas.
 - **JEI Horizon**: **Mayús + "+"** (transferencia máxima) llena la Rejilla de fabricación con tantos juegos completos como den la red y el inventario, hasta el tamaño de pila de cada ítem; nunca deja juegos a medias.
@@ -186,6 +194,14 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.4.0**
+- **Low-energy Controller**: the nearly-off (red) and nearly-on (orange) textures were only RS's glowing layer with transparent holes, so in game the block looked like a glass frame. They now have the controller under them, as in RS 2.
+- **Disk Drive**: discs showed up black; they now take the light of the block in front and show their texture.
+- **Interface**: the upgrade side panel is drawn whole, with its four slots.
+- **Autocrafter**: placed like a furnace (upright, facing you) instead of lying towards the player.
+- **Silicon works with Energized Power**: this mod's Silicon is in the common `c:silicon` tag and RS's recipes take `#c:silicon`, so either silicon works in both mods' recipes.
+- **Take discs apart** as in RS 2: Shift + right click in the air with an empty disc leaves the storage part in your hand and gives you the Disk Housing.
 
 **2.3.1**
 - **Exact / fuzzy filters** like RS 2's fuzzy mode: the Importer, Exporter, Constructor, Destructor and External Storage get a new side button (`~` fuzzy / `=` exact); on the Disk Drive, storage blocks, Disk Interface and the Grid with import / export, right click the filter mode button (whitelist / blacklist), which shows a `=` in exact mode (lit on the Grid). In exact mode each entry only accepts its very stack (enchantments, damage, name, etc.); in fuzzy mode only the item counts. Worlds and filters saved before stay fuzzy, as until now; old entries (no stack on file) accept any stack of their item in both modes. The Configuration Card copies the mode and stacks too.

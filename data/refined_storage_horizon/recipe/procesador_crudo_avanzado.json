@@ -4,7 +4,7 @@
   "ingredients": [
     "refined_storage_horizon:aglutinante_procesador",
     "minecraft:diamond",
-    "refined_storage_horizon:silicio",
+    "#c:silicon",
     "minecraft:redstone"
   ],
   "result": {

@@ -9,7 +9,7 @@
   "key": {
     "E": "refined_storage_horizon:hierro_enriquecido",
     "P": "refined_storage_horizon:procesador_avanzado",
-    "S": "refined_storage_horizon:silicio",
+    "S": "#c:silicon",
     "M": "refined_storage_horizon:carcasa_maquina"
   },
   "result": {

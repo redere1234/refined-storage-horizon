@@ -969,3 +969,49 @@ mod tests {
         assert_eq!(next_facing("foo"), None);
     }
 }
+
+// ----------------------------------------------------------------- Desmontar discos (RS 2)
+
+/// 2.4.0: the storage part an empty disc is made from (None for the creative ones).
+pub fn disc_part(id: &str) -> Option<String> {
+    let name = id.strip_prefix("refined_storage_horizon:")?;
+    if let Some(size) = name.strip_prefix("disco_fluido_") {
+        return (size != "creativo").then(|| format!("refined_storage_horizon:pieza_fluido_{size}"));
+    }
+    let size = name.strip_prefix("disco_")?;
+    (size != "creativo").then(|| format!("refined_storage_horizon:pieza_almacen_{size}"))
+}
+
+/// 2.4.0: as in RS 2, Shift + right click in the air with an empty disc takes it apart: the
+/// storage part stays in the hand and the Disk Housing goes to the inventory.
+pub struct DiscTakeApart;
+
+#[mod_api::horizon_part]
+impl ItemPart for DiscTakeApart {
+    fn use_item(&self, host: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else { return None };
+        let player = host.player(event.player)?;
+        if !red::sneaking(&*host, player) || event.stack.count() != 1 {
+            return None;
+        }
+        let id = event.stack.item().id(&*host);
+        let part = disc_part(&id)?;
+        let empty = if crate::fluidos::is_fluid_disk(&id) {
+            crate::fluidos::entries(event.stack).is_empty()
+        } else {
+            almacen::disk_usage(event.stack).1 == 0
+        };
+        if !empty {
+            return None;
+        }
+        let part = almacen::stack_of_id(&*host, &part)?;
+        let housing = almacen::stack_of_id(&*host, "refined_storage_horizon:carcasa_disco")?;
+        let slot = match event.hand {
+            Hand::Off => 40,
+            _ => player.selected_slot(&*host)? as u32,
+        };
+        player.set_inventory_slot(host, slot, Some(part)).ok()?;
+        let _ = player.give_stack(host, housing);
+        Some(InteractionResult::SuccessServer)
+    }
+}

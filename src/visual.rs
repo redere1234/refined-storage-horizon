@@ -128,6 +128,23 @@ pub fn draw_drive(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>)
     if v == 0 {
         return;
     }
+    // The discs stick out of the front, but the helpers light them with the drive's own light,
+    // which inside a solid block is none: they came out black. Light them with the light of
+    // the block in front, as RS does.
+    let facing = event.state.property(&host.block_states(), "facing").ok().flatten().unwrap_or("north").to_string();
+    let off = crate::logic::facing_offset(&facing).unwrap_or([0, 0, -1]);
+    let front = [event.pos[0] + off[0], event.pos[1] + off[1], event.pos[2] + off[2]];
+    let own = event.draw.light();
+    let lit = host
+        .client_session()
+        .client_level()
+        .and_then(|lv| {
+            let sky = lv.brightness(host, LightLayer::Sky, front)?.clamp(0, 15) as u32;
+            let blk = lv.brightness(host, LightLayer::Block, front)?.clamp(0, 15) as u32;
+            Some((blk * 16) | ((sky * 16) << 16))
+        })
+        .unwrap_or(0x00F0_0000 | (own & 0xFFFF));
+    event.draw.set_light(lit);
     event.draw.push();
     face_pose(host, event);
     let disk = "refined_storage_horizon:block/rs_disco";
@@ -163,6 +180,7 @@ pub fn draw_drive(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>)
         event.draw.set_light(light);
     }
     event.draw.pop();
+    event.draw.set_light(own);
 }
 
 #[cfg(test)]

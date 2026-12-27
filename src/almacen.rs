@@ -1056,7 +1056,7 @@ pub fn fluid_of_bucket(item: &str) -> Option<String> {
     item.strip_suffix("_bucket").filter(|f| !f.ends_with(':')).map(str::to_string)
 }
 
-fn stack_of_id(host: &dyn Host, id: &str) -> Option<ItemStack> {
+pub(crate) fn stack_of_id(host: &dyn Host, id: &str) -> Option<ItemStack> {
     let key = host.item_key(&Identifier::parse(id).ok()?)?;
     let st = ItemStack::new(key, 1)?;
     // An unknown id gives air: not a real bucket.

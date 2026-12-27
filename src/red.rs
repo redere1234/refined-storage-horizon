@@ -1330,8 +1330,10 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
                 almacen::draw_slot(draw, o[0] + 8.0 + 18.0 * k as f32, o[1] + IF_OUT_Y);
             }
         }
-        // RS 2's texture has room for one upgrade; the other three under it.
-        for i in 1..PORT_UPGRADE_SLOTS {
+        // RS 2's texture has room for one upgrade: the side panel is drawn whole, tall enough
+        // for all four upgrade slots, over it.
+        almacen::draw_panel_bg(draw, o[0] + 180.0, o[1], 30.0, 10.0 + 18.0 * PORT_UPGRADE_SLOTS as f32);
+        for i in 0..PORT_UPGRADE_SLOTS {
             almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
         }
         almacen::text_fit(draw, tr!("rsh.interface"), at(7.0, 7.0), 162.0, 0xFF40_4040, false);
