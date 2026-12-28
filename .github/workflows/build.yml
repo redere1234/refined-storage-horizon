@@ -56,6 +56,13 @@ jobs:
             base64 -d .github/patches/wireless-battery.patch.gz.b64 | gzip -dc | git apply --check
             base64 -d .github/patches/wireless-battery.patch.gz.b64 | gzip -dc | git apply
           fi
+      - name: Aplicar redstone en las rejillas 2.5.1
+        run: |
+          set -euo pipefail
+          if ! grep -q "panel_redstone_draw" src/almacen.rs; then
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --check
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -67,6 +74,7 @@ jobs:
           set -euo pipefail
           git rm -f .github/patches/2.5.1-code.patch.gz.b64 || true
           git rm -f .github/patches/wireless-battery.patch.gz.b64 || true
+          git rm -f .github/patches/grid-redstone.patch.gz.b64 || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
@@ -131,6 +139,15 @@ jobs:
           if [ ! -f src/item_energy.rs ]; then
             base64 -d .github/patches/wireless-battery.patch.gz.b64 | gzip -dc | git apply --check
             base64 -d .github/patches/wireless-battery.patch.gz.b64 | gzip -dc | git apply
+          fi
+
+      - name: Aplicar redstone en las rejillas 2.5.1
+        working-directory: mod
+        run: |
+          set -euo pipefail
+          if ! grep -q "panel_redstone_draw" src/almacen.rs; then
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --check
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply
           fi
 
       - name: Rust ${{ env.RUST_TOOLCHAIN }}
