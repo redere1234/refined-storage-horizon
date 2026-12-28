@@ -222,6 +222,10 @@ impl Hooks for Mod {
         for b in [rs2::PORTABLE_GRID, rs2::CREATIVE_PORTABLE_GRID] {
             let k = r.block_key(b);
             r.block_container(&k, almacen::container());
+            if b == rs2::PORTABLE_GRID {
+                // 2.5.2: the regular Portable Grid now owns a rechargeable 1,000 FE buffer.
+                r.block_energy(&k, energia::portable_grid_buffer());
+            }
         }
         let ty = r.block_entity_type("panel_portatil").blocks(&["panel_portatil", "panel_portatil_creativo"]).build();
         let _ = r.block_entity_part(&ty, almacen::Panel);

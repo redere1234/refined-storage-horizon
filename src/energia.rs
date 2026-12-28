@@ -54,6 +54,65 @@ pub fn controller_buffer() -> ModEnergyBuffer {
         extract_faces: [false; 6], ..Default::default() }
 }
 
+/// Portable Grid battery: 1,000 FE, charged and drained through Horizon's native block
+/// capability. Both insertion and extraction are allowed on every face.
+pub const PORTABLE_GRID_CAPACITY: i32 = 1_000;
+pub const PORTABLE_GRID_OPERATION_COST: u32 = 5;
+pub const PORTABLE_GRID_OPEN_COST: u32 = 5;
+
+pub fn portable_grid_buffer() -> ModEnergyBuffer {
+    ModEnergyBuffer {
+        capacity: PORTABLE_GRID_CAPACITY,
+        max_insert: PORTABLE_GRID_CAPACITY,
+        max_extract: PORTABLE_GRID_CAPACITY,
+        insert_faces: [true; 6],
+        extract_faces: [true; 6],
+        ..Default::default()
+    }
+}
+
+/// Reads the placed Portable Grid's energy buffer (the Creative Grid has no buffer).
+pub fn portable_grid_stored(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> u32 {
+    level
+        .capability(host, &ENERGY, pos, None)
+        .map_or(0, |energy| energy.amount(host))
+}
+
+/// Checks one complete Portable Grid operation without changing its charge.
+pub fn portable_grid_can_pay(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    amount: u32,
+) -> bool {
+    level
+        .capability(host, &ENERGY, pos, None)
+        .is_some_and(|energy| energy.amount(host) >= amount)
+}
+
+/// Charges a Portable Grid atomically. No partial debit is left when the buffer is short.
+pub fn drain_portable_grid(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    amount: u32,
+) -> bool {
+    let Some(energy) = level.capability(host, &ENERGY, pos, None) else {
+        return false;
+    };
+    host.transaction(|transaction_host, tx| {
+        if energy.amount(transaction_host) < amount {
+            return Err(());
+        }
+        if energy.extract(transaction_host, tx, amount) == amount {
+            Ok(())
+        } else {
+            Err(())
+        }
+    })
+    .is_ok()
+}
+
 /// The energy the buffer holds, read from the block entity's saved `energy`.
 pub fn stored(nbt: &Compound) -> u64 {
     match nbt.get(&"energy".into()) {

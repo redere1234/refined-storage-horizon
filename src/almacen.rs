@@ -2610,6 +2610,22 @@ impl BlockPart for Panel {
                 }
                 return Some(InteractionResult::Consume);
             }
+            let block = block_id(&*host, level, click.pos).unwrap_or_default();
+            let portable = crate::rs2::is_portable(&block);
+            let creative = crate::rsnet::canon(&block) == crate::rs2::CREATIVE_PORTABLE_GRID;
+            if portable && !creative
+                && !crate::energia::drain_portable_grid(
+                    host,
+                    level,
+                    click.pos,
+                    crate::energia::PORTABLE_GRID_OPEN_COST,
+                )
+            {
+                if let Some(p) = host.player(click.player) {
+                    say(host, p, trs!("rsh.no_energy"));
+                }
+                return Some(InteractionResult::Consume);
+            }
         }
         with(&OPEN, |m| {
             m.insert(click.player, (dim, click.pos));
@@ -2676,8 +2692,10 @@ impl BlockEntityPart for Panel {
         let mut changed = false;
         // 1.15.0: restore crafting jobs after restart (once per panel cold start).
         crate::autocraft::load_jobs_from_nbt(&*host, &key, &nbt, time);
-        // 1.14.0: no battery any more (an old saved `energy` is dropped).
-        if nbt.remove(&"energy".into()).is_some() {
+        // Normal panels draw from the Controller and discard the old local buffer.
+        // The Portable Grid is the exception: its Horizon ENERGY capability owns a saved
+        // 1,000 FE buffer under this same `energy` tag.
+        if !portable && nbt.remove(&"energy".into()).is_some() {
             changed = true;
         }
         let ups = panel_ups(&*host, &event.entity.items, crafting);
@@ -2695,16 +2713,22 @@ impl BlockEntityPart for Panel {
         // Electricity: once a second the idle cost through the controller (and at once when a
         // cable or block was placed or removed). No power: nothing works.
         let redstone_active = portable || crate::rscfg::redstone_ok(&*host, level, pos, &nbt);
-        let mut power = powered(&nbt) && redstone_active;
+        let creative_portable = crate::rsnet::canon(&id) == crate::rs2::CREATIVE_PORTABLE_GRID;
+        let mut power = if portable {
+            creative_portable || crate::energia::portable_grid_stored(host, level, pos) > 0
+        } else {
+            powered(&nbt) && redstone_active
+        };
         let net_changed = crate::energia::changed(&dim, pos);
         if !redstone_active {
             power = false;
             crate::rsnet::show_active(host, level, pos, false);
         } else if portable {
-            if !power {
+            // A regular Portable Grid is active only while its own battery has charge.
+            // Its individual operations still require a complete 5 FE payment.
+            crate::rsnet::show_active(host, level, pos, power);
+            if creative_portable {
                 power = true;
-                nbt.insert("con_energia".into(), Tag::Int(1));
-                changed = true;
             }
         } else if net_changed || (time + phase).rem_euclid(20) == 0 {
             power = crate::rsnet::draw(host, level, &net, time, ups.idle_cost());
@@ -2765,6 +2789,18 @@ impl BlockEntityPart for Panel {
                 {
                     continue;
                 }
+                if portable
+                    && !creative_portable
+                    && matches!(a.op, Op::Take { .. })
+                    && !crate::energia::portable_grid_can_pay(
+                        host,
+                        level,
+                        pos,
+                        crate::energia::PORTABLE_GRID_OPERATION_COST,
+                    )
+                {
+                    continue;
+                }
                 let Some(player) = host.player(a.player) else { continue };
                 let mut cost = 0u32;
                 match a.op {
@@ -2822,6 +2858,16 @@ impl BlockEntityPart for Panel {
                         power = false;
                         nbt.insert("con_energia".into(), Tag::Int(0));
                     }
+                } else if cost > 0 && portable && !creative_portable {
+                    if !crate::energia::drain_portable_grid(
+                        host,
+                        level,
+                        pos,
+                        crate::energia::PORTABLE_GRID_OPERATION_COST,
+                    ) {
+                        power = false;
+                        nbt.insert("con_energia".into(), Tag::Int(0));
+                    }
                 } else if cost > 0 && !portable && !crate::rsnet::draw_at(host, level, &key, time, cost) {
                     power = false;
                     nbt.insert("con_energia".into(), Tag::Int(0));
@@ -2848,10 +2894,32 @@ impl BlockEntityPart for Panel {
                 changed = true;
                 continue;
             }
+            if portable
+                && !creative_portable
+                && !crate::energia::portable_grid_can_pay(
+                    host,
+                    level,
+                    pos,
+                    crate::energia::PORTABLE_GRID_OPERATION_COST,
+                )
+            {
+                give_back(host, level, &key, pos, stack);
+                changed = true;
+                continue;
+            }
             let before = stack.count();
             let left = insert(host, level, &sources, stack);
             if left.as_ref().map_or(0, ItemStack::count) != before {
-                if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
+                if portable && !creative_portable {
+                    if !crate::energia::drain_portable_grid(
+                        host,
+                        level,
+                        pos,
+                        crate::energia::PORTABLE_GRID_OPERATION_COST,
+                    ) {
+                        power = false;
+                    }
+                } else if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
                     power = false;
                 }
                 changed = true;
@@ -2871,10 +2939,32 @@ impl BlockEntityPart for Panel {
                 changed = true;
                 continue;
             }
+            if portable
+                && !creative_portable
+                && !crate::energia::portable_grid_can_pay(
+                    host,
+                    level,
+                    pos,
+                    crate::energia::PORTABLE_GRID_OPERATION_COST,
+                )
+            {
+                give_back(host, level, &key, pos, stack);
+                changed = true;
+                continue;
+            }
             let before = stack.count();
             let left = insert(host, level, &sources, stack);
             if left.as_ref().map_or(0, ItemStack::count) != before {
-                if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
+                if portable && !creative_portable {
+                    if !crate::energia::drain_portable_grid(
+                        host,
+                        level,
+                        pos,
+                        crate::energia::PORTABLE_GRID_OPERATION_COST,
+                    ) {
+                        power = false;
+                    }
+                } else if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
                     power = false;
                 }
                 changed = true;
@@ -3030,6 +3120,14 @@ impl BlockEntityPart for Panel {
         if nbt.get(&crate::autocraft::JOBS_NBT.into()).cloned() != jobs_before {
             changed = true;
         }
+        if portable && !creative_portable {
+            let stored = crate::energia::portable_grid_stored(host, level, pos);
+            let tag = Tag::Int(stored.min(i32::MAX as u32) as i32);
+            if nbt.get(&"energy".into()) != Some(&tag) {
+                nbt.insert("energy".into(), tag);
+                changed = true;
+            }
+        }
         event.entity.nbt = nbt;
         if !changed {
             *event.reply = BlockEntityTickReply::Unchanged;
@@ -3092,10 +3190,23 @@ impl BlockEntityPart for Panel {
         // An inactive grid (no power, a wireless grid out of reach) or no «Insertar»
         // permission: nothing moves, as in RS 2.
         let wireless = with(&WIRELESS, |m| m.contains_key(&who));
+        let portable = crate::rs2::is_portable(&block);
+        let creative_portable = crate::rsnet::canon(&block) == crate::rs2::CREATIVE_PORTABLE_GRID;
         if out_of_reach(who) || !powered(&event.entity.nbt) || !crate::rs2::check_at(host, who, &key.0, pos, crate::rs2::PERM_INSERT) {
             return Flow::Cancel;
         }
         if wireless && !crate::item_energy::wireless_grid_can_pay(host, who, crate::item_energy::OPERATION_COST) {
+            return Flow::Cancel;
+        }
+        if portable
+            && !creative_portable
+            && !crate::energia::portable_grid_can_pay(
+                host,
+                level,
+                pos,
+                crate::energia::PORTABLE_GRID_OPERATION_COST,
+            )
+        {
             return Flow::Cancel;
         }
         let stack = event.stack.clone();
@@ -3124,7 +3235,14 @@ impl BlockEntityPart for Panel {
         let left_n = left.as_ref().map_or(0, ItemStack::count);
         if left_n != count && wireless {
             let _ = crate::item_energy::drain_wireless_grid(host, who, crate::item_energy::OPERATION_COST);
-        } else if left_n != count && !crate::rs2::is_portable(&block) {
+        } else if left_n != count && portable && !creative_portable {
+            let _ = crate::energia::drain_portable_grid(
+                host,
+                level,
+                pos,
+                crate::energia::PORTABLE_GRID_OPERATION_COST,
+            );
+        } else if left_n != count && !portable {
             let time = level.game_time(&*host).unwrap_or(0);
             let ups = panel_ups(&*host, &event.entity.items, crafting);
             if !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
@@ -3354,6 +3472,18 @@ impl BlockEntityPart for Panel {
             return;
         }
         // Carrying something: into the input slot (left all, right one); the tick stores it.
+        if event.carried.is_some()
+            && portable
+            && !creative_portable
+            && !crate::energia::portable_grid_can_pay(
+                host,
+                level,
+                pos,
+                crate::energia::PORTABLE_GRID_OPERATION_COST,
+            )
+        {
+            return;
+        }
         if let Some(carried) = event.carried.take() {
             let put = if mode == MODE_HALF { 1 } else { carried.count() };
             let max = host.max_stack_size(carried.item()).unwrap_or(64);
@@ -3382,6 +3512,17 @@ impl BlockEntityPart for Panel {
             *event.carried = keep_count(carried, rest);
             return;
         }
+        if portable
+            && !creative_portable
+            && !crate::energia::portable_grid_can_pay(
+                host,
+                level,
+                pos,
+                crate::energia::PORTABLE_GRID_OPERATION_COST,
+            )
+        {
+            return;
+        }
         let time = level.game_time(&*host).unwrap_or(0);
         let sources = read_sources(&event.entity.nbt);
         let ups = panel_ups(&*host, &event.entity.items, crafting);
@@ -3391,7 +3532,17 @@ impl BlockEntityPart for Panel {
             }
             let listing = full_listing(host, level, &key, &sources, ups, time).0;
             if let Some(stack) = run_take(host, level, &sources, &listing, version, mode, index) {
-                if !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
+                if portable && !creative_portable {
+                    if !crate::energia::drain_portable_grid(
+                        host,
+                        level,
+                        pos,
+                        crate::energia::PORTABLE_GRID_OPERATION_COST,
+                    ) {
+                        let _ = insert(host, level, &sources, stack);
+                        return;
+                    }
+                } else if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
                     event.entity.nbt.insert("con_energia".into(), Tag::Int(0));
                 }
                 if mode == MODE_SHIFT {
