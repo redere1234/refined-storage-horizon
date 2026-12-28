@@ -3365,6 +3365,8 @@ impl BlockEntityPart for Panel {
         });
         let block = block_id(&*host, level, pos).unwrap_or_default();
         let crafting = is_crafting(&block);
+        let portable = crate::rs2::is_portable(&block);
+        let creative_portable = crate::rsnet::canon(&block) == crate::rs2::CREATIVE_PORTABLE_GRID;
         let who = event.context.player;
         // 2.1.4: a wireless grid out of every transmitter's reach is inactive (RS 2): no click
         // reaches the network; the item on the cursor stays there.
