@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.4.3-3b82f6?style=for-the-badge" alt="version 2.4.3">
-  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--25-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-25">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.5.0-3b82f6?style=for-the-badge" alt="version 2.5.0">
+  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
 </p>
@@ -41,6 +41,7 @@
 | 📡 | **Relay, Emisor y Receptor de red, Transmisor inalámbrico** | Lleva la red lejos o enciéndela y apágala con redstone. |
 | 🔒 | **Gestor de seguridad** | Tarjetas y permisos por jugador. |
 | 📊 | **Detector, Monitor de almacenamiento, Interfaz de discos** | Vigila cantidades y gestiona discos. |
+| 🖥️ | **Monitor de red** (y su versión inalámbrica) | Todos los dispositivos de la red con su consumo, prioridades y ajustes, y la energía y el almacenamiento de la red. |
 | ⬆️ | **Mejoras y logros** | Velocidad, stack, fortuna, toque de seda y regulador. |
 
 ### 📥 Instalar
@@ -60,6 +61,16 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.5.0**
+- Comparado a fondo con **Refined Storage 3.5.0** (Fabric): todas sus pantallas, texturas, recetas y mecánicas (ver `GAP_ANALYSIS.md` en la rama).
+- **Monitor de red** nuevo (en 16 colores), el de RS 3.5.0: a la izquierda la lista de dispositivos (agrupada por tipo, por categoría o sin agrupar; filtrada por categoría; ordenada por nombre, uso de energía o prioridad de meter/sacar; buscador) y a la derecha los detalles: la página «Red» con la energía (almacenada, uso por tick, dispositivos) y los discos y bloques de almacenamiento, o el consumo, el estado y los ajustes de cada dispositivo o grupo (redstone, filtro, difuso, acceso, prioridades, mejoras, modo del Detector, alcance del Transmisor, patrones…). Con las texturas y botones laterales originales de RS. Receta y logro de RS.
+- **Monitor de red inalámbrico** (y creativo): Mayús + clic derecho en un bloque de la red lo enlaza; clic derecho o su tecla (*Controles*) abre el Monitor de red de esa red al alcance de un Transmisor inalámbrico.
+- **Controlador** con la pantalla de RS 3.5.0: una barra de energía centrada (con su tooltip «Almacenado: … (… %)», uso y dispositivos) y el botón lateral de **modo redstone** (inactivo, no da energía a la red). La lista de dispositivos se fue al Monitor de red, como en RS 3.
+- **Prioridad de meter y de sacar por separado**, como RS 3.5.0, en la Unidad de disco, los bloques de almacenamiento y el Almacenamiento externo: clic cambia las dos, **CTRL + clic** solo la de meter y **ALT + clic** solo la de sacar. La red mete por una y saca por la otra. Los mundos anteriores usan su prioridad para las dos.
+- **Rejillas**: el tipo de vista tiene los cuatro de RS 3.5.0 (Todo, Autofabricable, No autofabricable y **Almacenado**); «No autofabricable» ya no muestra también lo autofabricable.
+- **Consumo de energía de RS 2** (opcional, *Opciones › Mods*): el Controlador gasta el consumo por tick de cada dispositivo de RS 3.5.0 (Rejilla 10, Unidad de disco 10 + 4 por disco, mejoras…). Desactivado por defecto para que las redes de tus mundos sigan igual.
+- Compilado para la **Nightly 32847fd (27 de diciembre)**.
 
 **2.4.3**
 - Compilado para la **Nightly 32847fd (27 de diciembre)**, la del juego actual: los bloques vuelven a soltarse al romperlos. El `.hmod` sin sufijo es para esa Nightly; el de sufijo `-nightly-2026-12-25` es para la anterior.
@@ -172,6 +183,7 @@ SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 - El Monitor de autofabricación inalámbrico comprueba el alcance al abrirlo y en cada acción, pero no se cierra solo al salir del alcance (queda abierto e inactivo).
 - La búsqueda de texto normal mira el nombre y también el id del ítem; `$` busca en el tooltip del cliente.
 - El modo exacto del filtro lo tienen las pantallas con botón de modo de filtro; el Detector y la Interfaz no tienen ese botón (el Detector cuenta en exacto solo si una Tarjeta de configuración le copia ese modo). Los filtros de fluidos comparan solo el fluido.
+- El Monitor de red inalámbrico abre el Monitor de red colocado en la red (en RS funciona sin bloque). La Rejilla portátil y los objetos inalámbricos no gastan batería.
 - La Rejilla de patrones usa ranuras reales para la matriz de fabricación (los ítems se ponen de verdad, como en la Rejilla de fabricación), no ranuras fantasma como RS 2; tampoco tiene los modos de patrón de cortapiedras y mesa de herrería.
 - El **+** de JEI solo pasa recetas de fabricación y de cocción (horno, alto horno, ahumador, fogata); otras categorías no tienen transferencia.
 - Las barras de desplazamiento usan el sprite del inventario creativo del juego en vez de la textura propia de RS (la política del registro de Horizon no permite texturas de Minecraft en un paquete).
@@ -197,6 +209,7 @@ SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 | 📡 | **Relay, Network Transmitter and Receiver, Wireless Transmitter** | Take the network far away, or switch it with redstone. |
 | 🔒 | **Security Manager** | Cards and per-player permissions. |
 | 📊 | **Detector, Storage Monitor, Disk Interface** | Watch amounts and manage disks. |
+| 🖥️ | **Network Monitor** (and its wireless version) | Every device on the network with its energy use, priorities and settings, plus the network's energy and storage. |
 | ⬆️ | **Upgrades and advancements** | Speed, stack, fortune, silk touch and regulator. |
 
 ### 📥 Install
@@ -216,6 +229,16 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.5.0**
+- Thoroughly compared with **Refined Storage 3.5.0** (Fabric): every screen, texture, recipe and mechanic (see `GAP_ANALYSIS.md` on the branch).
+- New **Network Monitor** (in 16 colours), RS 3.5.0's: the device list on the left (grouped by type, by category or not at all; filtered by category; sorted by name, energy usage or insert/extract priority; search field) and the details on the right: the «Network» page with the energy (stored, usage per tick, devices) and the storage disks and blocks, or each device's or group's usage, state and settings (redstone, filter, fuzzy, access, priorities, upgrades, Detector mode, transmitter range, patterns…). With RS's original textures and side buttons. RS's recipe and advancement.
+- **Wireless Network Monitor** (and creative): Shift + right click on a network block binds it; right click or its key (*Controls*) opens that network's Network Monitor within a Wireless Transmitter's range.
+- **Controller** with RS 3.5.0's screen: one centred energy bar (its tooltip reads «Stored: … (…%)», usage and devices) and the **redstone mode** side button (inactive, it gives the network no energy). The device list moved to the Network Monitor, as in RS 3.
+- **Separate insert and extract priority**, as RS 3.5.0, on the Disk Drive, storage blocks and External Storage: click changes both, **CTRL + click** only insert, **ALT + click** only extract. The network inserts by one and extracts by the other. Older worlds use their priority for both.
+- **Grids**: the view type has RS 3.5.0's four (All, Autocraftable, Not autocraftable and **Stored**); «Not autocraftable» no longer shows autocraftable ones too.
+- **RS 2 energy usage** (optional, *Options › Mods*): the Controller spends RS 3.5.0's per-tick usage of every device (Grid 10, Disk Drive 10 + 4 per disk, upgrades…). Off by default so the networks in your worlds stay as they are.
+- Built for **Nightly 32847fd (December 27)**.
 
 **2.4.3**
 - Built for **Nightly 32847fd (December 27)**, the current game: blocks drop again when broken. The `.hmod` without a suffix is for that Nightly; the `-nightly-2026-12-25` one is for the previous.
@@ -328,6 +351,7 @@ SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 - The Wireless Autocrafting Monitor checks the range when it opens and on every action, but doesn't close itself when you leave the range (it stays open and inactive).
 - Plain text search matches the item's name and also its id; `$` searches the client tooltip.
 - Exact filter mode is on the screens with a filter mode button; the Detector and the Interface have no such button (the Detector counts exactly only if a Configuration Card copies that mode to it). Fluid filters compare the fluid only.
+- The Wireless Network Monitor opens the Network Monitor placed on the network (RS's works without a block). The Portable Grid and wireless items use no battery.
 - The Pattern Grid uses real slots for its crafting matrix (items really go in, as in the Crafting Grid), not RS 2's ghost slots; it also lacks the stonecutter and smithing table pattern modes.
 - JEI's **+** only moves crafting and cooking recipes (furnace, blast furnace, smoker, campfire); other categories have no transfer.
 - Scrollbars use the game's creative inventory sprite instead of RS's own texture (the Horizon registry policy doesn't allow Minecraft textures in a package).

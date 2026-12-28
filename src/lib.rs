@@ -24,6 +24,7 @@ mod extras;
 mod fluidos;
 mod logic;
 mod menu;
+mod nmonitor;
 mod recetas;
 mod red;
 mod rscfg;
@@ -49,7 +50,8 @@ struct Mod;
 impl Hooks for Mod {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         // 1.46.0: keys (Opciones → Controles → Refined Storage 2).
-        for (id, default) in [("abrir_panel_inalambrico", "key.keyboard.g"), ("abrir_monitor_inalambrico", "key.keyboard.unknown")] {
+        // 2.5.0: + RS 2's «Open Wireless Network Monitor».
+        for (id, default) in [("abrir_panel_inalambrico", "key.keyboard.g"), ("abrir_monitor_inalambrico", "key.keyboard.unknown"), ("abrir_monitor_red_inalambrico", "key.keyboard.unknown")] {
             let mut k = KeyRegistration::new(id, default);
             k.label = format!("key.{MOD_ID}.{id}");
             k.category = format!("key.category.{MOD_ID}");
@@ -200,6 +202,15 @@ impl Hooks for Mod {
         let _ = r.block_entity_part(&ty, rs2::DiskInterface);
         let ty = reg(r, rs2::AUTOCRAFTER_MANAGER, "gestor_autocrafteo", rs2::manager_container);
         let _ = r.block_entity_part(&ty, rs2::AutocrafterManager);
+        // 2.5.0: RS 3.5.0's Network Monitor (16 colours) and the Wireless Network Monitor. Only
+        // block_entity_part (it attaches the BlockPart too).
+        let ty = reg(r, nmonitor::BLOCK, nmonitor::ENTITY, nmonitor::container);
+        let _ = r.block_entity_part(&ty, nmonitor::NetworkMonitor);
+        r.menu_part(nmonitor::MENU, almacen::PanelMenu);
+        for m in [nmonitor::WIRELESS, nmonitor::CREATIVE_WIRELESS] {
+            let k = r.item_key(m);
+            r.item_part(k, nmonitor::WirelessNetworkMonitor);
+        }
         for (b, e) in [(rs2::STORAGE_MONITOR, "monitor_almacen")] {
             let k = r.block_key(b);
             r.block_container(&k, rs2::monitor_container());
@@ -290,6 +301,7 @@ impl Hooks for Mod {
         recetas::register(r);
         almacen::register_payloads(r);
         let _ = r.register_setting(energia::setting_spec());
+        let _ = r.register_setting(nmonitor::setting_spec());
     }
 
     fn server_starting(&self, _host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
@@ -323,6 +335,9 @@ impl Hooks for Mod {
         if host.consume_click(MOD_ID, "abrir_monitor_inalambrico") && host.mod_screen().is_none() {
             almacen::send_key_open(host, 1);
         }
+        if host.consume_click(MOD_ID, "abrir_monitor_red_inalambrico") && host.mod_screen().is_none() {
+            almacen::send_key_open(host, 2);
+        }
         almacen::client_tick(host);
         autocraft::flush_name(host);
     }
@@ -332,6 +347,9 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         if event.screen.menu == Some(rs2::MANAGER_MENU) && rs2::manager_char(event.c) {
+            return Flow::Cancel;
+        }
+        if event.screen.menu == Some(nmonitor::MENU) && nmonitor::on_char(event.c) {
             return Flow::Cancel;
         }
         if almacen::our_screen(event.screen) && almacen::on_char(event.c) { Flow::Cancel } else { Flow::Continue }
@@ -344,11 +362,17 @@ impl Hooks for Mod {
         if event.screen.menu == Some(rs2::MANAGER_MENU) && rs2::manager_key(event.key) {
             return Flow::Cancel;
         }
+        if event.screen.menu == Some(nmonitor::MENU) && nmonitor::on_key(event.key) {
+            return Flow::Cancel;
+        }
         if almacen::our_screen(event.screen) && almacen::on_key(event.key) { Flow::Cancel } else { Flow::Continue }
     }
 
     // 1.43.0: RS 2's autocrafting preview over the panel: drawn last, takes every press.
     fn screen_render_post(&self, _host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        if event.screen.menu == Some(nmonitor::MENU) {
+            nmonitor::set_mouse(event.screen);
+        }
         if almacen::our_screen(event.screen) && almacen::dialog_open() {
             almacen::draw_dialog(&mut *event.draw, event.screen);
         }
@@ -361,6 +385,9 @@ impl Hooks for Mod {
     fn screen_mouse_scrolled_pre(&self, _host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
         if event.screen.menu == Some(rs2::MANAGER_MENU) {
             return if rs2::manager_scroll(_host, event.scroll[1]) { Flow::Cancel } else { Flow::Continue };
+        }
+        if event.screen.menu == Some(nmonitor::MENU) {
+            return if nmonitor::scroll(_host, event.screen, event.scroll[1]) { Flow::Cancel } else { Flow::Continue };
         }
         if event.screen.menu == Some(autocraft::CONTROLLER_MENU) {
             let n = autocraft::controller_count();
@@ -378,6 +405,10 @@ impl Hooks for Mod {
             almacen::on_close();
             rs2::manager_closed();
         }
+        if event.screen.menu == Some(nmonitor::MENU) {
+            almacen::on_close();
+            nmonitor::closed();
+        }
     }
 
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
@@ -387,6 +418,7 @@ impl Hooks for Mod {
         lines.extend(autocraft::tooltip(host, event.stack, &id));
         lines.extend(red::tooltip(event.stack, &id));
         lines.extend(rs2::tooltip(event.stack, &id));
+        lines.extend(nmonitor::tooltip(event.stack, &id));
         // 1.19.1: two short lines under the item's name; Shift shows the rest.
         let shift = host.is_key_down("key.keyboard.left.shift") || host.is_key_down("key.keyboard.right.shift");
         for line in almacen::compact_lines(lines, shift, false) {

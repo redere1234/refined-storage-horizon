@@ -34,9 +34,10 @@ fn sorting_types_and_direction() {
 #[test]
 fn view_and_resource_filters() {
     let r = rows();
-    // Stored only (not just craftable), craftable only.
-    assert_eq!(order_rows(&r, "", 1, false, 1, 0), vec![2, 3, 0]);
+    // 2.5.0, RS 3.5.0's view types: not autocraftable, autocraftable, stored.
+    assert_eq!(order_rows(&r, "", 1, false, 1, 0), vec![2, 0]);
     assert_eq!(order_rows(&r, "", 1, false, 2, 0), vec![1, 3]);
+    assert_eq!(order_rows(&r, "", 1, false, 3, 0), vec![2, 3, 0]);
     // Items only, fluids only.
     assert_eq!(order_rows(&r, "", 1, false, 0, 1), vec![1, 3, 0]);
     assert_eq!(order_rows(&r, "", 1, false, 0, 2), vec![2]);

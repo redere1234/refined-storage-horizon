@@ -361,6 +361,8 @@ pub const P_ACCESS: usize = 15;
 pub const P_VOID: usize = 16;
 pub const P_DET_HI: usize = 17;
 pub const P_DET_LO: usize = 18;
+/// 2.5.0: the External Storage's extract priority (RS 2 keeps it apart from the insert one).
+pub const P_PRIO_EXT: usize = 19;
 
 /// Menu buttons of the Detector.
 pub const B_DET_MINUS: i32 = 20;
@@ -718,11 +720,12 @@ impl BlockEntityPart for Port {
                     K_DETECTOR => crate::rscfg::det_mode(&nbt),
                     _ => 0,
                 },
-                almacen::read_int(&nbt, crate::rscfg::K_PRIO),
+                crate::rscfg::prio_insert(&nbt),
                 almacen::read_int(&nbt, crate::rscfg::K_ACCESS).clamp(0, 2),
                 almacen::read_int(&nbt, crate::rscfg::K_VOID).clamp(0, 1),
                 (crate::rscfg::det_amount(&nbt) >> 15) as i32,
                 (crate::rscfg::det_amount(&nbt) & 0x7FFF) as i32,
+                crate::rscfg::prio_extract(&nbt),
             ];
             if event.entity.data != data {
                 event.entity.data = data;
@@ -771,7 +774,7 @@ impl BlockEntityPart for Port {
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        port_click(event.block, event.data, event.at, event.right)
+        port_click(event.block, event.data, event.at, event.right, crate::rscfg::prio_target(_host))
     }
 
     fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
@@ -1398,7 +1401,8 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
         }
     }
     if kind == Some(K_EXTERNAL) {
-        crate::rscfg::stepper(draw, o, P_PRIO_ROW, &tr!("rsh.priority_2", get(data, P_PRIO)));
+        let ext = data.get(P_PRIO_EXT).copied().unwrap_or_else(|| get(data, P_PRIO));
+        crate::rscfg::stepper(draw, o, P_PRIO_ROW, &tr!("rsh.priority_2", crate::rscfg::prio_label(get(data, P_PRIO), ext)));
     }
     if kind == Some(K_DETECTOR) {
         crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_DET[get(data, P_MODE2).clamp(0, 2) as usize]);
@@ -1450,8 +1454,8 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
     draw.text(tr!("rsh.inventory"), at(7.0, 43.0 + P_BAND), 0xFF40_4040, false);
 }
 
-fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
-    use crate::rscfg::{with_right, B_DET_MINUS as DM, B_DET_PLUS as DP, B_DET_MODE, B_PRIO_MINUS, B_PRIO_PLUS};
+fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool, target: u8) -> Option<i32> {
+    use crate::rscfg::{with_right, B_DET_MINUS as DM, B_DET_PLUS as DP, B_DET_MODE};
     let kind = port_kind(block);
     for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
         if inside(side_rect(i), at) {
@@ -1463,8 +1467,8 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i3
     }
     if kind == Some(K_EXTERNAL) {
         match crate::rscfg::step_hit(P_PRIO_ROW, at) {
-            Some(-1) => return Some(with_right(B_PRIO_MINUS, right)),
-            Some(1) => return Some(with_right(B_PRIO_PLUS, right)),
+            Some(-1) => return Some(crate::rscfg::prio_button(false, target, right)),
+            Some(1) => return Some(crate::rscfg::prio_button(true, target, right)),
             _ => {}
         }
     }
@@ -1542,7 +1546,8 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
         }
     }
     if kind == Some(K_EXTERNAL) && inside(P_PRIO_ROW, at) {
-        return crate::rscfg::prio_tip(get(data, P_PRIO));
+        let ext = data.get(P_PRIO_EXT).copied().unwrap_or_else(|| get(data, P_PRIO));
+        return crate::rscfg::storage_prio_tip(get(data, P_PRIO), ext);
     }
     if kind == Some(K_DETECTOR) && inside(P_MODE, at) {
         return vec![

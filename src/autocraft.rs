@@ -2731,9 +2731,13 @@ impl BlockPart for Controller {
 /// Controller data slots (menu/controlador_red.json, 8).
 pub const CD_POWER: usize = 0;
 pub const CD_STORED_K: usize = 1;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_PANELS: usize = 2;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_DRIVES: usize = 3;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_CRAFTERS: usize = 4;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_STORAGES: usize = 5;
 pub const CD_JOBS: usize = 6;
 /// 1.16.0: blocks on the network (was the radius); CD_POWER is 2 with two controllers.
@@ -2742,45 +2746,62 @@ pub const CD_DEVICES: usize = 7;
 pub const CD_CAP_K: usize = 8;
 pub const CD_USE: usize = 9;
 /// 1.41.0: more kinds for the screen (each with its own usage).
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_MONITORS: usize = 10;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_PORTS: usize = 11;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_EXTERNALS: usize = 12;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_TRANSMITTERS: usize = 13;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_SECURITY: usize = 14;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_LINKS: usize = 15;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_OTHERS: usize = 16;
+#[allow(dead_code)] // slot kept in the menu layout
 pub const CD_CONTROLLERS: usize = 17;
 /// 1.19.0: Refined Storage's Controller screen (textures/gui/rs/controller.png, MIT): the energy
 /// bar on the left, the four info cells, the inventory at y 99.
 const CT_W: f32 = 176.0;
-const CT_H: f32 = 181.0;
+/// 2.5.0: RS 3.5.0's Controller screen is 189 high, the inventory at 107 (label at 94).
+const CT_H: f32 = 189.0;
+const CT_INV_Y: f32 = 107.0;
+/// The side buttons' column left of the screen.
+const CT_X: f32 = 24.0;
+const CT_RS_BTN: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
+const CT_FILL: &str = "refined_storage_horizon:gui/rs/progress_vertical";
+const CT_FRAME: &str = "refined_storage_horizon:gui/rs/progress_container";
+/// 2.5.0: redstone mode, RS 3.5.0 usage per tick and whether the Controller spends it.
+pub const CD_RS: usize = 18;
+pub const CD_RS_TICK: usize = 19;
+pub const CD_RS_MODE: usize = 20;
 // 1.25.1: RS's own controller screen (the one the user showed): the energy bar on the left,
 // a 2 × 2 grid of device cells (name, icon, count) and the scrollbar on the right.
-const CT_INFO: [f32; 4] = [30.0, 20.0, 122.0, 60.0];
-const CT_BAR: [f32; 4] = [8.0, 20.0, 16.0, 59.0];
-const CT_CELL0: [f32; 2] = [31.0, 21.0];
-const CT_CELL: [f32; 2] = [60.0, 29.0];
-const CT_SCROLL: [f32; 4] = [157.0, 20.0, 12.0, 59.0];
-/// First row of device cells shown (mouse wheel over the cells).
-static CT_ROW: Mutex<usize> = Mutex::new(0);
+const CT_BAR: [f32; 4] = [79.0, 19.0, 18.0, 72.0];
 
-fn ct_rows(n: usize) -> usize {
-    n.div_ceil(2).saturating_sub(2)
+/// RS 2's progress bar container (a 3 × 3 nine-slice sprite).
+fn progress_container(draw: &mut dyn DrawContext, r: [f32; 4]) {
+    let ok = draw.sprite(CT_FRAME, [0.0, 0.0, 1.0, 1.0], [r[0], r[1], 1.0, 1.0], None);
+    if ok {
+        draw.sprite(CT_FRAME, [1.0, 0.0, 1.0, 1.0], [r[0] + 1.0, r[1], r[2] - 2.0, 1.0], None);
+        draw.sprite(CT_FRAME, [2.0, 0.0, 1.0, 1.0], [r[0] + r[2] - 1.0, r[1], 1.0, 1.0], None);
+        draw.sprite(CT_FRAME, [0.0, 1.0, 1.0, 1.0], [r[0], r[1] + 1.0, 1.0, r[3] - 2.0], None);
+        draw.sprite(CT_FRAME, [1.0, 1.0, 1.0, 1.0], [r[0] + 1.0, r[1] + 1.0, r[2] - 2.0, r[3] - 2.0], None);
+        draw.sprite(CT_FRAME, [2.0, 1.0, 1.0, 1.0], [r[0] + r[2] - 1.0, r[1] + 1.0, 1.0, r[3] - 2.0], None);
+        draw.sprite(CT_FRAME, [0.0, 2.0, 1.0, 1.0], [r[0], r[1] + r[3] - 1.0, 1.0, 1.0], None);
+        draw.sprite(CT_FRAME, [1.0, 2.0, 1.0, 1.0], [r[0] + 1.0, r[1] + r[3] - 1.0, r[2] - 2.0, 1.0], None);
+        draw.sprite(CT_FRAME, [2.0, 2.0, 1.0, 1.0], [r[0] + r[2] - 1.0, r[1] + r[3] - 1.0, 1.0, 1.0], None);
+    } else {
+        almacen::draw_inset(draw, r, 0xFF8B_8B8B);
+    }
 }
 
-/// Mouse wheel over the controller's cells: scroll a row.
-pub fn controller_scroll(screen: &ScreenView<'_>, amount: f64, n: usize) -> bool {
-    let at = [screen.mouse[0] - screen.rect[0], screen.mouse[1] - screen.rect[1]];
-    if !almacen::inside_rect([CT_INFO[0], CT_INFO[1], 140.0, CT_INFO[3]], at) {
-        return false;
-    }
-    let mut r = CT_ROW.lock().unwrap();
-    if amount > 0.0 {
-        *r = r.saturating_sub(1);
-    } else if amount < 0.0 {
-        *r = (*r + 1).min(ct_rows(n));
-    }
-    true
+/// 2.5.0: RS 3.5.0's Controller screen has no device cells (the Network Monitor lists the
+/// devices), so the mouse wheel has nothing to scroll there.
+pub fn controller_scroll(_screen: &ScreenView<'_>, _amount: f64, _n: usize) -> bool {
+    false
 }
 
 static CT_COUNT: Mutex<usize> = Mutex::new(0);
@@ -2788,34 +2809,6 @@ pub fn controller_count() -> usize {
     *CT_COUNT.lock().unwrap()
 }
 const CT_TEX: &str = "refined_storage_horizon:gui/rs/controller";
-
-/// 1.24.0: the network's blocks for the Controller screen, as RS lists them: name, the item
-/// shown, how many. Only kinds that are there.
-/// 1.41.0: with each one's usage per second (RS 2 shows it on hover).
-fn controller_devices(d: &[i32]) -> Vec<(&'static str, &'static str, i32, u32)> {
-    use crate::rsnet as r;
-    let g = |i: usize| d.get(i).copied().unwrap_or(0).max(0);
-    // An older server (no per-kind slots): everything not listed is «Otros».
-    let old = d.len() <= CD_OTHERS;
-    let rest = if old { (g(CD_DEVICES) - g(CD_PANELS) - g(CD_DRIVES) - g(CD_CRAFTERS) - g(CD_STORAGES) - 1).max(0) } else { g(CD_OTHERS) };
-    [
-        (tr!("rsh.controller"), CONTROLLER, if old { 1 } else { g(CD_CONTROLLERS).max(1) }, CONTROLLER_IDLE),
-        (tr!("rsh.grid"), "refined_storage_horizon:panel_almacen_1", g(CD_PANELS), r::COST_PANEL),
-        (tr!("rsh.disk_drive"), "refined_storage_horizon:drive_almacen", g(CD_DRIVES), r::COST_DRIVE),
-        (tr!("rsh.autocrafter"), "refined_storage_horizon:autocrafteador", g(CD_CRAFTERS), r::COST_CRAFTER),
-        (tr!("rsh.patterns"), "refined_storage_horizon:almacen_patrones", g(CD_STORAGES), r::COST_PATTERNS),
-        (tr!("rsh.monitor"), "refined_storage_horizon:monitor_almacen", g(CD_MONITORS), r::COST_MONITOR),
-        (tr!("rsh.ports"), "refined_storage_horizon:importador", g(CD_PORTS), r::COST_PORT),
-        (tr!("rsh.external"), "refined_storage_horizon:almacenamiento_externo", g(CD_EXTERNALS), r::COST_EXTERNAL),
-        (tr!("rsh.transmitter"), "refined_storage_horizon:transmisor_red", g(CD_TRANSMITTERS), r::COST_TRANSMITTER),
-        (tr!("rsh.security"), "refined_storage_horizon:gestor_seguridad", g(CD_SECURITY), r::COST_SECURITY),
-        (tr!("rsh.links"), "refined_storage_horizon:emisor_red", g(CD_LINKS), r::COST_LINK),
-        (tr!("rsh.other_blocks"), "refined_storage_horizon:cable_red", rest, r::COST_PER_DEVICE),
-    ]
-    .into_iter()
-    .filter(|e| e.2 > 0)
-    .collect()
-}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Controller {
@@ -2848,11 +2841,18 @@ impl BlockEntityPart for Controller {
             .is_some_and(|b| crate::rsnet::canon(&b.id(&*host)) == crate::rs2::CREATIVE_CONTROLLER);
         let sharing = shape.controllers.len().max(1) as u32;
         // 1.41.0: each kind of block has its own usage (RS 2), no longer 1/s for all.
-        let cost = (CONTROLLER_IDLE + shape.upkeep()).div_ceil(sharing);
+        let legacy_cost = (CONTROLLER_IDLE + shape.upkeep()).div_ceil(sharing);
+        // 2.5.0: RS 3.5.0's energy usage per tick of every device (Options > Mods > «RS 2
+        // energy usage»); the controller pays a second's worth (× 20) at a time.
+        let rs_mode = crate::nmonitor::rs_energy(&*host);
+        let rs_tick = crate::nmonitor::network_usage_rs(&*host, level, &net, time);
+        let cost = if rs_mode { (rs_tick.saturating_mul(20).min(u32::MAX as u64) as u32).div_ceil(sharing) } else { legacy_cost };
+        // 2.5.0: RS 2's redstone mode: an inactive controller gives the network no energy.
+        let rs_ok = crate::rscfg::redstone_ok(&*host, level, pos, &event.entity.nbt);
         // RS 2: the controller's own buffer pays the network's upkeep (filled by other mods).
         let free = creative || !crate::energia::required(&*host);
         let before = crate::energia::stored(&event.entity.nbt);
-        let drew = free || crate::energia::draw(&mut event.entity.nbt, cost);
+        let drew = rs_ok && (free || crate::energia::draw(&mut event.entity.nbt, cost));
         // The draw edits the saved buffer: the tick must then be applied, never discarded.
         let spent = crate::energia::stored(&event.entity.nbt) != before;
         // 1.22.0: a missed draw only switches the network off after 3 checks in a row.
@@ -2863,7 +2863,7 @@ impl BlockEntityPart for Controller {
         event.entity.nbt.insert("fallos_energia".into(), Tag::Int(misses));
         let stored = crate::energia::stored(&event.entity.nbt);
         let capacity = crate::energia::CONTROLLER_CAPACITY as u64;
-        let powered = alone && (drew || misses < 3 && stored > 0);
+        let powered = alone && rs_ok && (drew || misses < 3 && stored > 0);
         register_controller(key.clone(), time, powered);
         crate::rsnet::show_active(host, level, pos, powered);
         let (stored_k, cap_k) = if free {
@@ -2903,6 +2903,9 @@ impl BlockEntityPart for Controller {
             n(shape.emitters.len() + shape.receivers.len()),
             n(shape.others.len()),
             n(shape.controllers.len()),
+            crate::almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2),
+            rs_tick.min(32767) as i32,
+            rs_mode as i32,
         ];
         if event.entity.data != data {
             event.entity.data = data;
@@ -2919,93 +2922,90 @@ impl BlockEntityPart for Controller {
         crate::visual::draw_controller(event);
     }
 
+    fn menu_button(&self, _host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        // 2.5.0: RS 2's redstone mode side button.
+        let _ = crate::rscfg::handle(event.context.id, &mut event.entity.nbt);
+    }
+
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        // 2.5.0: RS 3.5.0's Controller screen (176 × 189, inventory at 107), with the side
+        // buttons left of it.
         Some(Screen {
-            width: CT_W,
+            width: CT_X + CT_W,
             height: CT_H,
             slots: vec![None],
-            inventory_y: 99.0,
-            inventory_x: 8.0,
+            inventory_y: CT_INV_Y,
+            inventory_x: CT_X + 8.0,
             own_labels: true,
             own_background: true,
             recipe_book: None,
             recipe_book_toggle: None, ..Default::default() })
     }
 
-    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let o = [event.origin[0] + CT_X, event.origin[1]];
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
+        crate::rscfg::button(draw, o, CT_RS_BTN, crate::rscfg::IC_RS[g(CD_RS).clamp(0, 2) as usize]);
         if !draw.sprite(CT_TEX, [0.0, 0.0, CT_W, CT_H], [o[0], o[1], CT_W, CT_H], None) {
             almacen::machine_frame(draw, o, CT_W, CT_H, "");
-            almacen::draw_inset(draw, [o[0] + CT_BAR[0] - 1.0, o[1] + CT_BAR[1] - 1.0, CT_BAR[2] + 2.0, CT_BAR[3] + 2.0], 0xFFC6_C6C6);
-            almacen::draw_inset(draw, [o[0] + CT_INFO[0] - 1.0, o[1] + CT_INFO[1] - 1.0, CT_INFO[2] + 2.0, CT_INFO[3] + 2.0], 0xFFDD_DDDD);
             for r in 0..3 {
                 for c in 0..9 {
-                    almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 99.0 + r as f32 * 18.0);
+                    almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + CT_INV_Y + r as f32 * 18.0);
                 }
             }
             for c in 0..9 {
-                almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 157.0);
+                almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + CT_INV_Y + 58.0);
             }
         }
         let title = if crate::rsnet::canon(event.block) == crate::rs2::CREATIVE_CONTROLLER { tr!("rsh.creative_controller") } else { tr!("rsh.controller") };
-        almacen::text_fit(draw, title, [o[0] + 7.0, o[1] + 7.0], CT_W - 14.0, 0xFF40_4040, false);
-        // RS's energy bar (controller.png at 178, 0), filled from the bottom.
+        almacen::text_fit(draw, title, [o[0] + 8.0, o[1] + 6.0], CT_W - 16.0, 0xFF40_4040, false);
+        // RS 2's ProgressBarWidget (18 × 72 at 79, 19): its container and the vertical fill.
         let stored = g(CD_STORED_K).max(0) as f32;
         let cap = (g(CD_CAP_K).max(0) as f32).max(stored).max(1.0);
-        let h = (CT_BAR[3] * stored / cap).round().clamp(0.0, CT_BAR[3]);
+        let bar = [o[0] + CT_BAR[0], o[1] + CT_BAR[1], CT_BAR[2], CT_BAR[3]];
+        progress_container(draw, bar);
+        let h = ((CT_BAR[3] - 2.0) * stored / cap).floor().clamp(0.0, CT_BAR[3] - 2.0);
         if h > 0.0 {
-            let dst = [o[0] + CT_BAR[0], o[1] + CT_BAR[1] + CT_BAR[3] - h, CT_BAR[2], h];
-            if !draw.sprite(CT_TEX, [178.0, CT_BAR[3] - h, 16.0, h], dst, None) {
+            let dst = [bar[0] + 1.0, bar[1] + bar[3] - 1.0 - h, bar[2] - 2.0, h];
+            if !draw.sprite(CT_FILL, [0.0, CT_BAR[3] - 2.0 - h, 16.0, h], dst, None) {
                 draw.fill(dst, 0xFF1B_B4C8);
             }
         }
-        // Device cells, as RS: the name small at the top, the icon and «N×» under it.
-        let devs = controller_devices(d);
-        *CT_COUNT.lock().unwrap() = devs.len();
-        let max_row = ct_rows(devs.len());
-        let row = {
-            let mut r = CT_ROW.lock().unwrap();
-            *r = (*r).min(max_row);
-            *r
-        };
-        for k in 0..4 {
-            let Some((name, id, n, _)) = devs.get(row * 2 + k) else { break };
-            let x = o[0] + CT_CELL0[0] + (k % 2) as f32 * CT_CELL[0];
-            let y = o[1] + CT_CELL0[1] + (k / 2) as f32 * CT_CELL[1];
-            let label = almacen::fit_text(draw, name, 56.0);
-            draw.text(&label, [x + 2.0, y + 2.0], 0xFF40_4040, false);
-            if let Some(key) = Identifier::parse(id).ok().and_then(|i| host.item_key(&i)) {
-                draw.item(key, [x + 3.0, y + 11.0], 16.0);
-            }
-            draw.text(&format!("{n}×"), [x + 23.0, y + 16.0], 0xFF40_4040, false);
-        }
-        // The game's creative inventory scroll knob (12 x 15), greyed when there is nothing to scroll.
-        let track = CT_SCROLL[3] - 15.0;
-        let ky = if max_row == 0 { 0.0 } else { track * row as f32 / max_row as f32 };
-        let knob = if max_row == 0 { "minecraft:container/creative_inventory/scroller_disabled" } else { "minecraft:container/creative_inventory/scroller" };
-        let kd = [o[0] + CT_SCROLL[0], o[1] + CT_SCROLL[1] + ky, 12.0, 15.0];
-        if !draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], kd, None) {
-            draw.fill(kd, 0xFFC6_C6C6);
-        }
-        draw.text(tr!("rsh.inventory"), [o[0] + 7.0, o[1] + 87.0], 0xFF40_4040, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 94.0], 0xFF40_4040, false);
     }
 
-    fn screen_click(&self, _host: &dyn ClientHost, _event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+    fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        let at = [event.at[0] - CT_X, event.at[1]];
+        if almacen::inside_rect(CT_RS_BTN, at) {
+            return Some(crate::rscfg::with_right(crate::rscfg::B_RS, event.right));
+        }
         None
     }
 
     fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
         let start = event.lines.len();
-        #[allow(clippy::redundant_closure_call)]
-        (|| {
-        if almacen::inside_rect(CT_BAR, event.at) {
-            let d = event.data;
-            let g = |i: usize| d.get(i).copied().unwrap_or(0);
-            event.lines.push(tr!("rsh.usage_s", g(CD_USE)));
-            event.lines.push(format!("§7{}k / {}k", g(CD_STORED_K), g(CD_CAP_K)));
+        let at = [event.at[0] - CT_X, event.at[1]];
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        if almacen::inside_rect(CT_RS_BTN, at) {
+            let mut v = crate::rscfg::redstone_tip(g(CD_RS));
+            v.push(format!("§8{}", tr!("rsh.controller_redstone_help")));
+            event.lines.extend(v);
+            return;
+        }
+        if almacen::inside_rect(CT_BAR, at) {
+            let stored = g(CD_STORED_K).max(0) as u64 * 1000;
+            let cap = g(CD_CAP_K).max(0) as u64 * 1000;
+            let pct = if cap == 0 { 0 } else { stored * 100 / cap };
+            event.lines.push(tr!("rsh.stored_of", almacen::thousands(stored), almacen::thousands(cap), pct));
+            if d.len() > CD_RS_TICK && g(CD_RS_MODE) != 0 {
+                event.lines.push(format!("§7{}", tr!("rsh.nm_usage_per_tick", g(CD_RS_TICK))));
+            } else {
+                event.lines.push(format!("§7{}", tr!("rsh.usage_s", g(CD_USE))));
+            }
+            event.lines.push(format!("§7{}", tr!("rsh.nm_devices", g(CD_DEVICES))));
             event.lines.push(match g(CD_POWER) {
                 1 => tr!("rsh.network_active").to_string(),
                 2 => tr!("rsh.more_than_one_controller").to_string(),
@@ -3014,36 +3014,8 @@ impl BlockEntityPart for Controller {
             if g(CD_JOBS) > 0 {
                 event.lines.push(tr!("rsh.crafting_jobs", g(CD_JOBS)));
             }
-            for (name, _, n, each) in controller_devices(d) {
-                event.lines.push(format!("§7{name}: {n} · {}/s", n as u32 * each));
-            }
-            return;
+            event.lines.push(format!("§8{}", tr!("rsh.controller_monitor_hint")));
         }
-        if almacen::inside_rect(CT_INFO, event.at) {
-            let devs = controller_devices(event.data);
-            let row = *CT_ROW.lock().unwrap();
-            let cx = ((event.at[0] - CT_CELL0[0]) / CT_CELL[0]).floor();
-            let cy = ((event.at[1] - CT_CELL0[1]) / CT_CELL[1]).floor();
-            if (0.0..2.0).contains(&cx) && (0.0..2.0).contains(&cy) {
-                if let Some((name, _, n, each)) = devs.get(row * 2 + cy as usize * 2 + cx as usize) {
-                    event.lines.push(format!("{name}: {n}"));
-                    event.lines.push(tr!("rsh.uses_s", *n as u32 * each));
-                    if *n > 1 {
-                        event.lines.push(tr!("rsh.s_each", each));
-                    }
-                    return;
-                }
-            }
-            event.lines.push(tr!("rsh.controller").into());
-            event.lines.push(tr!("rsh.stores_fe_given_by_any", crate::energia::CONTROLLER_CAPACITY));
-            event.lines.push(tr!("rsh.energy_mod_and_shares_it_through_the_cab").into());
-            event.lines.push(tr!("rsh.with_everything_joined_to_it").into());
-            event.lines.push(tr!("rsh.grids_disk_drives_autocrafters_monitor").into());
-            event.lines.push(tr!("rsh.uses_s_plus_each_block_s_cost", CONTROLLER_IDLE));
-            event.lines.push(tr!("rsh.no_radius_what_the_cable_doesn_t_touch_i").into());
-            event.lines.push(tr!("rsh.not_on_the_network_several_per_network_s").into());
-        }
-    })();
         crate::almacen::compact_tip(_host, &mut event.lines, start);
     }
 }

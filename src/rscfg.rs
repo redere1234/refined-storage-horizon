@@ -40,9 +40,32 @@ pub const K_PICKUP: &str = "rs_recoger";
 pub const K_DET_MODE: &str = "det_modo";
 pub const K_DET_N: &str = "det_cantidad";
 pub const K_TRANSFER: &str = "rs_transferencia";
+/// 2.5.0: RS 2's separate insert and extract priorities of a storage. A storage saved before
+/// 2.5.0 has only `K_PRIO`, which then counts for both.
+pub const K_PRIO_INS: &str = "rs_prio_meter";
+pub const K_PRIO_EXT: &str = "rs_prio_sacar";
+
+fn read_opt(nbt: &Compound, key: &str) -> Option<i32> {
+    match nbt.get(&key.into()) {
+        Some(Tag::Int(v)) => Some(*v),
+        Some(Tag::Short(v)) => Some(*v as i32),
+        Some(Tag::Long(v)) => Some((*v).clamp(i32::MIN as i64, i32::MAX as i64) as i32),
+        _ => None,
+    }
+}
+
+/// The priority the network inserts by (highest first).
+pub fn prio_insert(nbt: &Compound) -> i32 {
+    read_opt(nbt, K_PRIO_INS).unwrap_or_else(|| read_int(nbt, K_PRIO))
+}
+
+/// The priority the network extracts by (highest first).
+pub fn prio_extract(nbt: &Compound) -> i32 {
+    read_opt(nbt, K_PRIO_EXT).unwrap_or_else(|| read_int(nbt, K_PRIO))
+}
 
 /// The settings the Tarjeta de configuración copies.
-pub const CONFIG_FIELDS: [&str; 12] = [K_RS, K_PRIO, K_ACCESS, K_VOID, K_SCHED, K_DROP, K_PICKUP, K_DET_MODE, K_DET_N, K_TRANSFER, "filtro_gen_modo", almacen::FILTER_EXACT_KEY];
+pub const CONFIG_FIELDS: [&str; 14] = [K_RS, K_PRIO, K_PRIO_INS, K_PRIO_EXT, K_ACCESS, K_VOID, K_SCHED, K_DROP, K_PICKUP, K_DET_MODE, K_DET_N, K_TRANSFER, "filtro_gen_modo", almacen::FILTER_EXACT_KEY];
 
 // Buttons. A right click sends the id + RIGHT (backwards, or the big step).
 pub const B_RS: i32 = 900;
@@ -57,6 +80,11 @@ pub const B_DET_MODE: i32 = 908;
 pub const B_TRANSFER: i32 = 909;
 pub const B_DET_MINUS: i32 = 910;
 pub const B_DET_PLUS: i32 = 911;
+/// 2.5.0: only the insert / only the extract priority (RS 2: CTRL + click / ALT + click).
+pub const B_PRIO_INS_MINUS: i32 = 912;
+pub const B_PRIO_INS_PLUS: i32 = 913;
+pub const B_PRIO_EXT_MINUS: i32 = 914;
+pub const B_PRIO_EXT_PLUS: i32 = 915;
 pub const RIGHT: i32 = 50;
 
 pub const PRIO_MAX: i32 = 9999;
@@ -107,7 +135,7 @@ pub fn det_on(count: u64, amount: i64, mode: i32) -> bool {
 
 /// Handles the buttons of this module. Whether it was one of them.
 pub fn handle(id: i32, nbt: &mut Compound) -> bool {
-    let (base, right) = if (B_RS + RIGHT..=B_DET_PLUS + RIGHT).contains(&id) { (id - RIGHT, true) } else { (id, false) };
+    let (base, right) = if (B_RS + RIGHT..=B_PRIO_EXT_PLUS + RIGHT).contains(&id) { (id - RIGHT, true) } else { (id, false) };
     match base {
         B_RS => cycle(nbt, K_RS, 3, right),
         B_ACCESS => cycle(nbt, K_ACCESS, 3, right),
@@ -122,10 +150,28 @@ pub fn handle(id: i32, nbt: &mut Compound) -> bool {
             nbt.insert(K_DET_MODE.into(), Tag::Int(next));
         }
         B_PRIO_MINUS | B_PRIO_PLUS => {
+            // RS 2: a plain click sets the insert and the extract priority together.
             let step = if right { 10 } else { 1 };
             let d = if base == B_PRIO_PLUS { step } else { -step };
-            let v = (read_int(nbt, K_PRIO) + d).clamp(-PRIO_MAX, PRIO_MAX);
+            let v = (prio_insert(nbt) + d).clamp(-PRIO_MAX, PRIO_MAX);
             nbt.insert(K_PRIO.into(), Tag::Int(v));
+            nbt.insert(K_PRIO_INS.into(), Tag::Int(v));
+            nbt.insert(K_PRIO_EXT.into(), Tag::Int(v));
+        }
+        B_PRIO_INS_MINUS | B_PRIO_INS_PLUS | B_PRIO_EXT_MINUS | B_PRIO_EXT_PLUS => {
+            let step = if right { 10 } else { 1 };
+            let d = if base == B_PRIO_INS_PLUS || base == B_PRIO_EXT_PLUS { step } else { -step };
+            let (ins, ext) = (prio_insert(nbt), prio_extract(nbt));
+            let (ins, ext) = if base == B_PRIO_INS_MINUS || base == B_PRIO_INS_PLUS {
+                ((ins + d).clamp(-PRIO_MAX, PRIO_MAX), ext)
+            } else {
+                (ins, (ext + d).clamp(-PRIO_MAX, PRIO_MAX))
+            };
+            nbt.insert(K_PRIO_INS.into(), Tag::Int(ins));
+            nbt.insert(K_PRIO_EXT.into(), Tag::Int(ext));
+            if ins == ext {
+                nbt.insert(K_PRIO.into(), Tag::Int(ins));
+            }
         }
         B_DET_MINUS | B_DET_PLUS => {
             let step = if right { 64 } else { 1 };
@@ -179,7 +225,9 @@ pub fn redstone_ok(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compou
 /// A storage's settings, as the network reads them.
 #[derive(Clone, Default)]
 pub struct StoreCfg {
+    /// The insert priority (2.5.0: RS 2 keeps it apart from the extract one).
     pub prio: i32,
+    pub prio_out: i32,
     pub access: i32,
     pub void: bool,
     pub filter: Filter,
@@ -190,7 +238,8 @@ impl StoreCfg {
     pub fn read(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Self {
         let nbt = host.block_entity(level, pos).and_then(|e| e.data(host)).unwrap_or_default();
         StoreCfg {
-            prio: read_int(&nbt, K_PRIO),
+            prio: prio_insert(&nbt),
+            prio_out: prio_extract(&nbt),
             access: read_int(&nbt, K_ACCESS).clamp(crate::adaptadores::ACCESS_BOTH, crate::adaptadores::ACCESS_EXTRACT),
             void: read_int(&nbt, K_VOID) != 0,
             filter: Filter::read(&nbt),
@@ -221,11 +270,38 @@ impl StoreCfg {
     }
 }
 
-/// The sources with their settings, highest priority first (equal: the network's order).
+/// The sources with their settings, highest extract priority first (equal: the network's
+/// order). Inserting re-sorts them by the insert priority.
 pub fn ordered(host: &dyn Host, level: LevelRef, sources: &[Source]) -> Vec<(Source, StoreCfg)> {
     let mut v: Vec<(Source, StoreCfg)> = sources.iter().map(|s| (s.clone(), StoreCfg::read(host, level, s.pos))).collect();
-    v.sort_by_key(|(_, c)| std::cmp::Reverse(c.prio));
+    v.sort_by_key(|(_, c)| std::cmp::Reverse(c.prio_out));
     v
+}
+
+/// 2.5.0: which priority a click on the priority row changes: 0 both, 1 insert (CTRL), 2
+/// extract (ALT), as RS 2.
+pub fn prio_target(host: &dyn ClientHost) -> u8 {
+    let down = |k: &str| host.is_key_down(k);
+    if down("key.keyboard.left.control") || down("key.keyboard.right.control") {
+        1
+    } else if down("key.keyboard.left.alt") || down("key.keyboard.right.alt") {
+        2
+    } else {
+        0
+    }
+}
+
+/// The button of a click on the priority row's «−» / «+» for a target ([`prio_target`]).
+pub fn prio_button(plus: bool, target: u8, right: bool) -> i32 {
+    let id = match (target, plus) {
+        (1, false) => B_PRIO_INS_MINUS,
+        (1, true) => B_PRIO_INS_PLUS,
+        (2, false) => B_PRIO_EXT_MINUS,
+        (2, true) => B_PRIO_EXT_PLUS,
+        (_, false) => B_PRIO_MINUS,
+        (_, true) => B_PRIO_PLUS,
+    };
+    with_right(id, right)
 }
 
 /// The filter list of a screen with a filter row, for the open menu (as the ports).
@@ -384,6 +460,24 @@ pub fn exact_mark(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], packed: 
     }
 }
 
+/// 2.5.0: RS 2's storage priority tooltip: insert and extract apart, CTRL / ALT to change one.
+pub fn storage_prio_tip(ins: i32, ext: i32) -> Vec<String> {
+    let mut v = vec![tr!("rsh.insert_extract_priority").into()];
+    if ins == ext {
+        v.push(format!("§7{}", tr!("rsh.prio_insert_extract", ins)));
+    } else {
+        v.push(format!("§7{}", tr!("rsh.prio_insert", ins)));
+        v.push(format!("§7{}", tr!("rsh.prio_extract", ext)));
+    }
+    v.push(tr!("rsh.the_network_inserts_into_and_extracts_fr").into());
+    v.push(tr!("rsh.the_highest_priority_first").into());
+    v.push(format!("§8{}", tr!("rsh.prio_click_both")));
+    v.push(format!("§8{}", tr!("rsh.prio_ctrl_insert")));
+    v.push(format!("§8{}", tr!("rsh.prio_alt_extract")));
+    v
+}
+
+#[allow(dead_code)] // single-priority tooltip, superseded by storage_prio_tip
 pub fn prio_tip(p: i32) -> Vec<String> {
     vec![
         tr!("rsh.priority", p),
@@ -396,15 +490,22 @@ pub fn prio_tip(p: i32) -> Vec<String> {
 // ------------------------------------------------------- storage screens (Drive, blocks)
 
 /// The storage settings as menu data: redstone, access, void, priority, black list, off.
-pub fn store_data(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compound) -> [i32; 6] {
+pub fn store_data(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compound) -> [i32; 7] {
     [
         read_int(nbt, K_RS).clamp(0, 2),
         read_int(nbt, K_ACCESS).clamp(0, 2),
         read_int(nbt, K_VOID).clamp(0, 1),
-        read_int(nbt, K_PRIO),
+        prio_insert(nbt),
         filter_mode_packed(nbt),
         (!redstone_ok(host, level, pos, nbt)) as i32,
+        // 2.5.0: the extract priority (RS 2 keeps it apart).
+        prio_extract(nbt),
     ]
+}
+
+/// The priority row's label: one number, or «insert / extract» when they differ.
+pub fn prio_label(ins: i32, ext: i32) -> String {
+    if ins == ext { ins.to_string() } else { format!("{ins}/{ext}") }
 }
 
 const ST_FILTER: [f32; 4] = [7.0, 19.0, 162.0, 18.0];
@@ -416,6 +517,11 @@ const ST_PRIO: [f32; 4] = [6.0, 97.0, 50.0, 13.0];
 
 fn g(data: &[i32], i: usize) -> i32 {
     data.get(i).copied().unwrap_or(0)
+}
+
+/// The extract priority in a storage screen's data (an older server: the insert one).
+fn ext_or(data: &[i32], b: usize) -> i32 {
+    data.get(b + 6).copied().unwrap_or_else(|| g(data, b + 3))
 }
 
 /// The filter row's items, the four buttons and the priority (RS 2's Drive and storage block).
@@ -431,13 +537,13 @@ pub fn store_draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2]
     button(draw, o, ST_MODE, IC_FILTER[(g(data, b + 4) & 1) as usize]);
     exact_mark(draw, o, ST_MODE, g(data, b + 4));
     button(draw, o, ST_VOID, IC_VOID[g(data, b + 2).clamp(0, 1) as usize]);
-    stepper(draw, o, ST_PRIO, &g(data, b + 3).to_string());
+    stepper(draw, o, ST_PRIO, &prio_label(g(data, b + 3), ext_or(data, b)));
     if g(data, b + 5) != 0 {
         draw.text(tr!("rsh.off_2"), [o[0] + 8.0, o[1] + 114.0], 0xFFC0_3030, false);
     }
 }
 
-pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool) -> Option<i32> {
+pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool, target: u8) -> Option<i32> {
     let _ = (data, b);
     if almacen::inside_rect(ST_FILTER, at) {
         return Some(almacen::B_FILTER);
@@ -451,8 +557,8 @@ pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool) -> Option<
         return Some(if right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
     }
     match step_hit(ST_PRIO, at) {
-        Some(-1) => Some(with_right(B_PRIO_MINUS, right)),
-        Some(1) => Some(with_right(B_PRIO_PLUS, right)),
+        Some(-1) => Some(prio_button(false, target, right)),
+        Some(1) => Some(prio_button(true, target, right)),
         _ => None,
     }
 }
@@ -482,7 +588,7 @@ pub fn store_tooltip(data: &[i32], b: usize, at: [f32; 2]) -> Vec<String> {
         return filter_mode_tip_packed(g(data, b + 4));
     }
     if almacen::inside_rect(ST_PRIO, at) {
-        return prio_tip(g(data, b + 3));
+        return storage_prio_tip(g(data, b + 3), ext_or(data, b));
     }
     Vec::new()
 }

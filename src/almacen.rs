@@ -772,7 +772,9 @@ fn serve_key_open(req: KeyOpenRequest, cx: &mut dyn IPayloadContext) -> Result<(
     let player = cx.player().map_err(|e| format!("{e:?}"))?;
     let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
     let who = player.uuid();
-    let wanted: &[&str] = if req.which.0 == 1 {
+    let wanted: &[&str] = if req.which.0 == 2 {
+        &[crate::nmonitor::WIRELESS, crate::nmonitor::CREATIVE_WIRELESS]
+    } else if req.which.0 == 1 {
         &[crate::rs2::WIRELESS_MONITOR, crate::rs2::CREATIVE_WIRELESS_MONITOR]
     } else {
         &[crate::red::TERMINAL, crate::rs2::CREATIVE_TERMINAL]
@@ -785,7 +787,9 @@ fn serve_key_open(req: KeyOpenRequest, cx: &mut dyn IPayloadContext) -> Result<(
         if !wanted.contains(&id.as_str()) {
             continue;
         }
-        if req.which.0 == 1 {
+        if req.which.0 == 2 {
+            crate::nmonitor::open_wireless(host, who, &stack);
+        } else if req.which.0 == 1 {
             crate::rs2::open_wireless_monitor(host, who, &stack);
         } else {
             crate::red::open_terminal(host, who, &stack);
@@ -1138,6 +1142,7 @@ fn serve_request(req: PanelRequest, cx: &mut dyn IPayloadContext) -> Result<(), 
             && kind != crate::red::MENU_INTERFACE
             && kind != crate::autocraft::MONITOR_MENU
             && kind != crate::rs2::MANAGER_MENU
+            && kind != crate::nmonitor::MENU
             && kind != DRIVE_MENU
             && kind != crate::rsextra::STORAGE_MENU
             && kind != crate::rs2::DISK_IF_MENU
@@ -1743,6 +1748,7 @@ pub(crate) fn insert(host: &mut dyn ServerHost, level: LevelRef, sources: &[Sour
     // where the access mode, the filter and the redstone mode let it; a storage that voids
     // its excess destroys what of its items it can't take.
     let mut order = crate::rscfg::ordered(&*host, level, sources);
+    // 2.5.0: by the insert priority (RS 2 keeps it apart from the extract one).
     order.sort_by_key(|(s, c)| (std::cmp::Reverse(c.prio), crate::rsextra::is_external(s)));
     for (s, cfg) in order {
         if left == 0 {
@@ -2282,7 +2288,7 @@ impl BlockEntityPart for Drive {
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        crate::rscfg::store_click(event.data, DD_RS, event.at, event.right)
+        crate::rscfg::store_click(event.data, DD_RS, event.at, event.right, crate::rscfg::prio_target(_host))
     }
 
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
@@ -3833,7 +3839,7 @@ pub const ICON_SHEET: &str = "refined_storage_horizon:gui/ayudantes/iconos_rs";
 pub const I_SORT: [u8; 4] = [0, 1, 2, 100];
 /// 1.46.0: icons of `iconos_rs3.png` (RS 2's sprites, MIT), numbered from 100.
 pub const ICON_SHEET3: &str = "refined_storage_horizon:gui/ayudantes/iconos_rs3";
-pub const I_VIEW: [u8; 3] = [101, 102, 103];
+pub const I_VIEW: [u8; 4] = [101, 102, 103, 121];
 pub const I_RESOURCE: [u8; 3] = [104, 105, 106];
 pub const I_STRETCH: u8 = 107;
 pub const I_DESC: u8 = 3;
@@ -4037,9 +4043,12 @@ pub struct Row<'a> {
 
 /// 1.46.0: RS 2's view type and resource type: whether a row is shown.
 pub fn shown(r: &Row<'_>, view: u8, rtype: u8) -> bool {
+    // 2.5.0: RS 3.5.0's four view types: all, autocraftable, not autocraftable, stored. (1 was
+    // «not autocraftable» but showed everything stored.)
     let view_ok = match view {
-        1 => r.count > 0,
+        1 => !r.craft,
         2 => r.craft,
+        3 => r.count > 0,
         _ => true,
     };
     let type_ok = match rtype {
@@ -4577,7 +4586,7 @@ fn side_button(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], i: u8, on: 
 
 fn side_icon(s: &ClientState, b: Side, flags: i32) -> (u8, bool) {
     match b {
-        Side::View => (I_VIEW[(s.view as usize).min(2)], false),
+        Side::View => (I_VIEW[(s.view as usize).min(3)], false),
         Side::Resource => (I_RESOURCE[(s.rtype as usize).min(2)], false),
         Side::Sort => (I_SORT[(s.sort as usize).min(3)], false),
         Side::Direction => (if s.reverse { I_ASC } else { I_DESC }, false),
@@ -4844,7 +4853,7 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
             s.focused = false;
             return match b {
                 Side::View => {
-                    s.view = if right { (s.view + 2) % 3 } else { (s.view + 1) % 3 };
+                    s.view = if right { (s.view + 3) % 4 } else { (s.view + 1) % 4 };
                     s.scroll = 0;
                     None
                 }
@@ -4987,7 +4996,7 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             }
             return match b {
                 Side::View => vec![
-                    tr!("rsh.view_type", [tr!("rsh.all"), tr!("rsh.not_autocraftable"), tr!("rsh.autocraftable")][(s.view as usize).min(2)]),
+                    tr!("rsh.view_type", [tr!("rsh.all"), tr!("rsh.not_autocraftable"), tr!("rsh.autocraftable"), tr!("rsh.view_stored")][(s.view as usize).min(3)]),
                     tr!("rsh.click_change_2").into(),
                 ],
                 Side::Resource => vec![

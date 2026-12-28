@@ -461,7 +461,25 @@
       "refined_storage_horizon:transmisor_red_rojo_tinte",
       "refined_storage_horizon:transmisor_red_rosa_tinte",
       "refined_storage_horizon:transmisor_red_tinte",
-      "refined_storage_horizon:transmisor_red_verde_tinte"
+      "refined_storage_horizon:transmisor_red_verde_tinte",
+      "refined_storage_horizon:monitor_red",
+      "refined_storage_horizon:monitor_red_amarillo_tinte",
+      "refined_storage_horizon:monitor_red_azul_tinte",
+      "refined_storage_horizon:monitor_red_blanco_tinte",
+      "refined_storage_horizon:monitor_red_cian_tinte",
+      "refined_storage_horizon:monitor_red_gris_claro_tinte",
+      "refined_storage_horizon:monitor_red_gris_tinte",
+      "refined_storage_horizon:monitor_red_inalambrico",
+      "refined_storage_horizon:monitor_red_lima_tinte",
+      "refined_storage_horizon:monitor_red_magenta_tinte",
+      "refined_storage_horizon:monitor_red_marron_tinte",
+      "refined_storage_horizon:monitor_red_morado_tinte",
+      "refined_storage_horizon:monitor_red_naranja_tinte",
+      "refined_storage_horizon:monitor_red_negro_tinte",
+      "refined_storage_horizon:monitor_red_rojo_tinte",
+      "refined_storage_horizon:monitor_red_rosa_tinte",
+      "refined_storage_horizon:monitor_red_tinte",
+      "refined_storage_horizon:monitor_red_verde_tinte"
     ]
   }
 }

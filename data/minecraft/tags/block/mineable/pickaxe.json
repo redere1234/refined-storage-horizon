@@ -370,6 +370,22 @@
     "refined_storage_horizon:bloque_fluido_creativo",
     "refined_storage_horizon:monitor_almacen",
     "refined_storage_horizon:panel_portatil",
-    "refined_storage_horizon:panel_portatil_creativo"
+    "refined_storage_horizon:panel_portatil_creativo",
+    "refined_storage_horizon:monitor_red",
+    "refined_storage_horizon:monitor_red_blanco",
+    "refined_storage_horizon:monitor_red_naranja",
+    "refined_storage_horizon:monitor_red_magenta",
+    "refined_storage_horizon:monitor_red_amarillo",
+    "refined_storage_horizon:monitor_red_lima",
+    "refined_storage_horizon:monitor_red_rosa",
+    "refined_storage_horizon:monitor_red_gris",
+    "refined_storage_horizon:monitor_red_gris_claro",
+    "refined_storage_horizon:monitor_red_cian",
+    "refined_storage_horizon:monitor_red_morado",
+    "refined_storage_horizon:monitor_red_azul",
+    "refined_storage_horizon:monitor_red_marron",
+    "refined_storage_horizon:monitor_red_verde",
+    "refined_storage_horizon:monitor_red_rojo",
+    "refined_storage_horizon:monitor_red_negro"
   ]
 }

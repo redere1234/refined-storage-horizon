@@ -100,7 +100,7 @@ pub const COLORS: [&str; 16] = [
     "gris_claro", "cian", "morado", "azul", "marron", "verde", "rojo", "negro",
 ];
 /// The blocks that come in every colour (`<block>_<colour>`, light blue being `<block>`).
-pub const COLORABLE: [&str; 16] = [
+pub const COLORABLE: [&str; 17] = [
     "refined_storage_horizon:controlador_red",
     "refined_storage_horizon:panel_almacen_1",
     "refined_storage_horizon:panel_crafteo",
@@ -118,6 +118,8 @@ pub const COLORABLE: [&str; 16] = [
     "refined_storage_horizon:gestor_seguridad",
     "refined_storage_horizon:detector_red",
     "refined_storage_horizon:transmisor_red",
+    // 2.5.0: RS 3.5.0's Network Monitor.
+    "refined_storage_horizon:monitor_red",
 ];
 /// 1.27.0: the cable-type blocks, whose plain block is gray as in RS 2 (`<block>_azul_claro`
 /// exists, `<block>_gris` does not).
@@ -192,7 +194,7 @@ pub fn node_of(id: &str) -> Option<Node> {
         crate::rs2::SECURITY_MANAGER => Node::Security,
         crate::rs2::EMITTER => Node::Emitter,
         crate::rs2::RECEIVER => Node::Receiver,
-        crate::rs2::DISK_INTERFACE | crate::rs2::AUTOCRAFTER_MANAGER | crate::rs2::STORAGE_MONITOR => Node::Device,
+        crate::rs2::DISK_INTERFACE | crate::rs2::AUTOCRAFTER_MANAGER | crate::rs2::STORAGE_MONITOR | crate::nmonitor::BLOCK => Node::Device,
         almacen::DRIVE_BLOCK => Node::Drive,
         // 1.30.0: the Rejilla portátil is not part of a network (as in RS 2).
         crate::autocraft::BLOCK => Node::Crafter,

@@ -431,7 +431,7 @@ impl BlockEntityPart for StorageBlock {
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        crate::rscfg::store_click(event.data, almacen::DD_RS, event.at, event.right)
+        crate::rscfg::store_click(event.data, almacen::DD_RS, event.at, event.right, crate::rscfg::prio_target(_host))
     }
 
     fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
