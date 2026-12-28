@@ -2304,12 +2304,9 @@ impl BlockEntityPart for Drive {
             let g = |i: usize| d.get(i).copied().unwrap_or(0);
             let used = join15(g(DD_USED_HI), g(DD_USED_LO));
             let cap = join15(g(DD_CAP_HI), g(DD_CAP_LO));
-            event.lines.push(tr!("rsh.disk_drive").into());
-            event.lines.push(tr!("rsh.items", used, cap));
-            event.lines.push(tr!("rsh.types_max_per_disk", g(DD_TYPES), DISK_MAX_TYPES));
-            event.lines.push(tr!("rsh.grids_in_its_radius_or_in").into());
-            event.lines.push(tr!("rsh.a_controller_s_radius_store").into());
-            event.lines.push(tr!("rsh.and_take_items_from_these_disks").into());
+            // 2.4.2: RS 2's one line: «Stored: 468 / 65,536 (0%)».
+            let pct = if cap > 0 { (used as u128 * 100 / cap as u128) as u64 } else { 0 };
+            event.lines.push(tr!("rsh.stored_of", thousands(used as u64), thousands(cap as u64), pct));
         } else if inside(DRIVE_SLOTS_RECT, at) {
             event.lines.push(tr!("rsh.1k_4k_16k_64k_storage_disks").into());
         }
@@ -2956,7 +2953,13 @@ impl BlockEntityPart for Panel {
             event.entity.items[crate::rs2::PORTABLE_DISK] = be_slot(&*host, e, crate::rs2::PORTABLE_DISK);
         }
         // 1.15.0: persist job queue into the panel NBT.
+        // 2.4.1: a queue that changed counts as a change (before, a tick with nothing else new
+        // answered «Unchanged», the saved queue never updated, and leaving the world lost it).
+        let jobs_before = nbt.get(&crate::autocraft::JOBS_NBT.into()).cloned();
         crate::autocraft::save_jobs_to_nbt(&key, &mut nbt);
+        if nbt.get(&crate::autocraft::JOBS_NBT.into()).cloned() != jobs_before {
+            changed = true;
+        }
         event.entity.nbt = nbt;
         if !changed {
             *event.reply = BlockEntityTickReply::Unchanged;
@@ -3677,6 +3680,29 @@ pub struct Layout {
     pub proc_out: [f32; 2],
     pub inv_label_y: f32,
     pub inv_y: f32,
+}
+
+/// 2.4.2: 65536 → «65,536», as RS 2 writes amounts in tooltips.
+pub fn thousands(n: u64) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// 2.4.1: the clear button. In processing mode RS 2 puts it right of the outputs, beside
+/// their scroll bar (before it stayed where the crafting mode has it, over the outputs).
+pub fn clear_rect(l: &Layout, proc: bool) -> [f32; 4] {
+    if proc && l.proc_out[0] > 0.0 {
+        [l.proc_out[0] + 3.0 * CELL + 2.0, l.proc_out[1] + 1.0, 7.0, 7.0]
+    } else {
+        l.clear
+    }
 }
 
 pub fn layout(kind: Kind, size: u8) -> Layout {
@@ -4773,7 +4799,7 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
                 draw.fill([edst[0] + 1.0, edst[1] + 1.0, 14.0, 14.0], 0xFFA8_A8A8);
                 draw.text("↓", [edst[0] + 5.0, edst[1] + 4.0], 0xFF20_2020, false);
             }
-            let c = l.clear;
+            let c = clear_rect(&l, proc);
             if !draw.sprite("refined_storage_horizon:gui/rs/clear", [0.0, 0.0, 7.0, 7.0], [o[0] + c[0], o[1] + c[1], 7.0, 7.0], None) {
                 draw.text("x", at(c[0], c[1]), 0xFF40_4040, false);
             }
@@ -4868,7 +4894,7 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
                 s.focused = false;
                 return Some(B_ENCODE);
             }
-            if inside(l.clear, at) {
+            if inside(clear_rect(&l, proc), at) {
                 s.focused = false;
                 return Some(B_CLEAR);
             }
@@ -5039,7 +5065,7 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             ];
         }
         if kind == Kind::Crafting {
-            if inside(l.clear, at) {
+            if inside(clear_rect(&l, proc), at) {
                 return vec![tr!("rsh.clear_the_grid").into(), tr!("rsh.returns_the_items_to_storage").into()];
             }
             if !proc && inside(l.output, at) {
@@ -5057,13 +5083,12 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             return vec![tr!("rsh.portable_grid").into(), tr!("rsh.portable_disk_slot").into()];
         }
         if inside(l.search, at) {
-            // 2.3.0: RS 2's search language.
+            // 2.4.2: RS 2's search tooltip, word for word.
             return vec![
-                tr!("rsh.search_by_name_mod_by_mod").into(),
-                tr!("rsh.search_help_ops").into(),
-                tr!("rsh.search_help_amount").into(),
-                tr!("rsh.search_help_history").into(),
-                tr!("rsh.right_click_clear").into(),
+                tr!("rsh.search_rs2_title").into(),
+                format!("§7{}", tr!("rsh.search_rs2_mod")),
+                format!("§7{}", tr!("rsh.search_rs2_tag")),
+                format!("§7{}", tr!("rsh.search_rs2_tooltip")),
             ];
         }
         let Some(cell) = cell_at(&l, at) else { return Vec::new() };
@@ -5077,14 +5102,13 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
                 tr!("rsh.empty_bucket_takes_1000_mb_full_bucket_p").into(),
             ];
         }
-        let mut v = vec![e.name.clone(), tr!("rsh.in_storage", crate::extras::thousands(e.count.min(u32::MAX as u64) as u32))];
+        // 2.4.2: RS 2's lines: the name, «64 total», and «Click / CTRL + click to autocraft».
+        let mut v = vec![e.name.clone()];
         if e.count > 0 {
-            v.push(tr!("rsh.left_stack_right_half_shift_to_inventory").into());
+            v.push(format!("§7{}", tr!("rsh.n_total", thousands(e.count))));
         }
         if e.craft {
-            v.push(tr!("rsh.can_be_crafted_pattern").into());
-            let pre = if e.count == 0 { "" } else { tr!("rsh.ctrl") };
-            v.push(tr!("rsh.click_1_right_16_shift_64", pre));
+            v.push(if e.count == 0 { format!("§6{}", tr!("rsh.click_to_autocraft")) } else { format!("§6{}", tr!("rsh.ctrl_click_to_autocraft")) });
         }
         v
     })

@@ -613,7 +613,9 @@ fn crafter_facing(level: &dyn LevelHost, ctx: &mod_api::PlacementContext) -> &'s
     if machine {
         return toward;
     }
-    looking_direction(crate::placer_yaw_pitch(ctx).0, 0.0)
+    // 2.4.1: on the floor or against a wall it stands upright, top up, as in RS 2 (2.1.5 laid
+    // it on its side toward where the player looked).
+    "up"
 }
 
 /// 2.1.5: blocks an Autocrafter would serve: vanilla blocks with an inventory, and any other

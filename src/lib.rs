@@ -151,6 +151,13 @@ impl Hooks for Mod {
             // RS 2: the controller's own energy buffer, filled by other mods from any face.
             r.block_energy(&key, energia::controller_buffer());
         }
+        for n in &names {
+            let k = r.item_key(&format!("{MOD_ID}:{n}"));
+            if let Ok(mut v) = autocraft::CTRL_ITEMS.lock() {
+                v.push(k);
+            }
+            r.item_part(k, autocraft::ControllerItem);
+        }
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let ty = r.block_entity_type(autocraft::CONTROLLER_ENTITY).blocks(&refs).build();
         let _ = r.block_entity_part(&ty, autocraft::Controller);
@@ -285,6 +292,10 @@ impl Hooks for Mod {
         let _ = r.register_setting(energia::setting_spec());
     }
 
+    fn server_starting(&self, _host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
+        autocraft::reset_world();
+    }
+
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
             almacen::server_tick(host);
@@ -294,6 +305,7 @@ impl Hooks for Mod {
     /// 2.1.3: a storage block's item takes its disc with it.
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
         rsextra::storage_block_drops(level, event);
+        autocraft::controller_drops(level, event);
         Flow::Continue
     }
 

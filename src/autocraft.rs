@@ -819,7 +819,7 @@ static JOBS: Mutex<Option<HashMap<Key, VecDeque<Job>>>> = Mutex::new(None);
 /// before the job is cancelled (fuel or electricity missing, wrong machine…).
 const PROCESS_TIMEOUT: i64 = 1200;
 
-const JOBS_NBT: &str = "ayudantes_jobs";
+pub const JOBS_NBT: &str = "ayudantes_jobs";
 
 /// Save this panel's job queue into its block-entity NBT (persist across restarts).
 pub fn save_jobs_to_nbt(panel: &Key, nbt: &mut Compound) {
@@ -837,6 +837,15 @@ pub fn save_jobs_to_nbt(panel: &Key, nbt: &mut Compound) {
     } else {
         nbt.insert(JOBS_NBT.into(), Tag::List(list));
     }
+}
+
+/// 2.4.1: a world that starts begins with no queues in memory, so each panel reads its saved
+/// queue again (before, leaving a single-player world and coming back kept the old session's
+/// «already read» marks and the saved jobs were never restored).
+pub fn reset_world() {
+    with(&JOBS, |m| m.clear());
+    with(&LOADED, |l| l.clear());
+    with(&FIRST_TRY, |m| m.clear());
 }
 
 /// Panels whose saved queue was read back (or had none), with when the first try was.
@@ -2603,11 +2612,121 @@ pub fn controller_powered(dim: &str, pos: [i32; 3], now: i64) -> bool {
 
 pub struct Controller;
 
+/// 2.4.2: Controllers being broken → the energy their item takes.
+static CTRL_CARRY: Mutex<Option<HashMap<[i32; 3], u64>>> = Mutex::new(None);
+const K_ITEM_ENERGY: &str = "rs_energia";
+/// 2.4.2: the Controller items (registration), to find the Controller among a break's drops.
+pub static CTRL_ITEMS: Mutex<Vec<ItemKey>> = Mutex::new(Vec::new());
+
+/// 2.4.2: a Controller's drop carries its energy (`block_drops`).
+pub fn controller_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) {
+    let Some(block) = level.state_block(event.state) else { return };
+    if !is_controller_id(block) {
+        return;
+    }
+    let pos = [event.pos.x, event.pos.y, event.pos.z];
+    let Some(energy) = with(&CTRL_CARRY, |m| m.remove(&pos)) else { return };
+    for d in event.drops.iter_mut() {
+        if !CTRL_ITEMS.lock().map(|v| v.contains(&d.stack.item())).unwrap_or(false) {
+            continue;
+        }
+        let mut data = custom_data(&d.stack).unwrap_or_default();
+        if energy == 0 {
+            data.remove(&K_ITEM_ENERGY.into());
+        } else {
+            data.insert(K_ITEM_ENERGY.into(), Tag::Int(energy.min(i32::MAX as u64) as i32));
+        }
+        let mut patch = Compound::new();
+        patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+        let mut st = d.stack.clone();
+        if st.apply_components(&patch).is_ok() {
+            d.stack = st;
+        }
+        break;
+    }
+}
+
+fn is_controller_id(id: &str) -> bool {
+    let n = id.strip_prefix("refined_storage_horizon:").unwrap_or("");
+    n.starts_with("controlador_red") || n.starts_with("controlador_creativo")
+}
+
+/// 2.4.2: the Controller item: the energy bar under it (RS 2) and its energy back in the block.
+pub struct ControllerItem;
+
+#[mod_api::horizon_part]
+impl ItemPart for ControllerItem {
+    fn item_bar(&self, host: &dyn ClientHost, event: &mut ItemBarEvent<'_>) {
+        let id = event.stack.item().id(host);
+        let frac = if id.contains("controlador_creativo") {
+            1.0
+        } else {
+            let e = custom_data(event.stack)
+                .and_then(|d| match d.get(&K_ITEM_ENERGY.into()) {
+                    Some(Tag::Int(v)) => Some((*v).max(0) as f64),
+                    Some(Tag::Long(v)) => Some((*v).max(0) as f64),
+                    _ => None,
+                })
+                .unwrap_or(0.0);
+            (e / crate::energia::CONTROLLER_CAPACITY as f64).clamp(0.0, 1.0)
+        };
+        let width = (frac * 13.0).round() as i32;
+        // Vanilla's bar colour: red when empty through green when full.
+        let hue = (frac / 3.0) as f32;
+        *event.bar = Some((width, hsv_rgb(hue)));
+    }
+
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        let Some(Tag::Int(energy)) = custom_data(event.stack).and_then(|d| d.get(&K_ITEM_ENERGY.into()).cloned()) else { return };
+        let dim = event.placer.and_then(|p| p.dimension(&*host)).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+        let Some(level) = host.level(&dim) else { return };
+        let Some(entity) = host.block_entity(level, event.pos) else { return };
+        let mut c = Compound::new();
+        c.insert("energy".into(), Tag::Int(energy.clamp(0, crate::energia::CONTROLLER_CAPACITY)));
+        let _ = entity.merge_data(host, c);
+        crate::energia::bump();
+    }
+}
+
+fn hsv_rgb(h: f32) -> u32 {
+    let h6 = (h.rem_euclid(1.0)) * 6.0;
+    let x = 1.0 - (h6 % 2.0 - 1.0).abs();
+    let (r, g, b) = match h6 as i32 {
+        0 => (1.0, x, 0.0),
+        1 => (x, 1.0, 0.0),
+        2 => (0.0, 1.0, x),
+        3 => (0.0, x, 1.0),
+        4 => (x, 0.0, 1.0),
+        _ => (1.0, 0.0, x),
+    };
+    (((r * 255.0) as u32) << 16) | (((g * 255.0) as u32) << 8) | ((b * 255.0) as u32)
+}
+
 #[mod_api::horizon_part]
 impl BlockPart for Controller {
     /// 2.1.3: RS 2's «Construir» when a player breaks it.
     fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
-        crate::rs2::guard_break(host, event.player, event.pos)
+        if let Some(keep) = crate::rs2::guard_break(host, event.player, event.pos) {
+            return Some(keep);
+        }
+        // 2.4.2: as in RS 2, the Controller's item keeps the energy it had.
+        if event.will_harvest
+            && let Some(player) = host.player(event.player)
+        {
+            let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+            if let Some(level) = host.level(&dim)
+                && let Some(entity) = host.block_entity(level, event.pos)
+            {
+                let nbt = entity.data(&*host).unwrap_or_default();
+                with(&CTRL_CARRY, |m| {
+                    if m.len() > 64 {
+                        m.clear();
+                    }
+                    m.insert(event.pos, crate::energia::stored(&nbt));
+                });
+            }
+        }
+        None
     }
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         crate::rs2::guard_open(host, event.click)

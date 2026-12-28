@@ -1402,5 +1402,13 @@
   "rsh.filter_exact_components_must_match": "Exact: components must match (enchantments, damage, names...)",
   "rsh.filter_fuzzy_components_ignored": "Fuzzy: only the item counts, components are ignored",
   "rsh.right_click_exact_fuzzy": "Right click: exact / fuzzy",
-  "rsh.filter_components": "Filter: compare components"
+  "rsh.filter_components": "Filter: compare components",
+  "rsh.stored_of": "Stored: %s / %s (%s%%)",
+  "rsh.n_total": "%s total",
+  "rsh.click_to_autocraft": "Click to autocraft",
+  "rsh.ctrl_click_to_autocraft": "CTRL + click to autocraft",
+  "rsh.search_rs2_title": "Search through resources in storage.",
+  "rsh.search_rs2_mod": "Use '@' to filter for resources from a specific mod",
+  "rsh.search_rs2_tag": "Use '#' to filter for resources with a specific tag",
+  "rsh.search_rs2_tooltip": "Use '$' to filter for resources with a specific tooltip"
 }

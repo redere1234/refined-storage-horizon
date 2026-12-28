@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.4.0-3b82f6?style=for-the-badge" alt="version 2.4.0">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.4.1-3b82f6?style=for-the-badge" alt="version 2.4.1">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--25-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-25">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -60,6 +60,17 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.4.1**
+- **Autofabricación que sobrevive al salir del mundo**: los trabajos en curso se guardan siempre en la Rejilla que los lanzó y se reanudan al volver (antes, si no cambiaba nada más, la cola no se guardaba y al salir y entrar se perdía).
+- **Autofabricador**: en el suelo o contra una pared queda de pie, con la parte de arriba hacia arriba; contra un horno, cofre u otra máquina pone su parte de arriba hacia ella para meterle los ítems, como en RS 2.
+- **Unidad de disco**: los discos vuelven a tener su color; la luz se toma bien del bloque de enfrente.
+- **Interfaz de disco**: el texto de estado ya no se monta sobre «Filtro».
+- **Rejilla de patrones (procesado)**: el botón de borrar la receta se mueve a la derecha de las salidas, como en RS 2, en vez de quedar encima de ellas.
+- **Controlador**: como en RS 2, su ítem muestra la barra de energía y guarda la energía al romperlo y volverlo a poner (el creativo siempre lleno).
+- **Rejilla**: la descripción de cada recurso es la de RS 2 («64 en total», «Clic / CTRL + clic para autofabricar») y la de la búsqueda explica `@`, `#` y `$` como RS 2.
+- **Unidad de disco**: la barra de capacidad dice «Almacenado: 468 / 65,536 (0 %)» como RS 2.
+- **Ajustes**: quitada la opción «Requerir energía»; la red siempre usa energía y cualquier mod de energía la carga con FE.
 
 **2.4.0**
 - **Controlador con poca energía**: las texturas de casi apagado (rojo) y casi encendido (naranja) eran solo la capa brillante de RS con huecos transparentes, y en el juego el bloque se veía como un marco de cristal. Ahora llevan el controlador debajo, como en RS 2.
@@ -194,6 +205,17 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.4.1**
+- **Autocrafting survives leaving the world**: running jobs are always saved in the Grid that started them and resume when you come back (before, if nothing else changed, the queue wasn't saved and was lost on rejoin).
+- **Autocrafter**: on the floor or against a wall it stands upright, top up; against a furnace, chest or other machine it turns its top toward it to feed it, as in RS 2.
+- **Disk Drive**: discs show their colors again; light is taken correctly from the block in front.
+- **Disk Interface**: the status text no longer overlaps «Filter».
+- **Pattern Grid (processing)**: the clear button moves right of the outputs, as in RS 2, instead of sitting on top of them.
+- **Controller**: as in RS 2, its item shows the energy bar and keeps its energy when broken and placed again (the creative one is always full).
+- **Grid**: each resource's tooltip is RS 2's («64 total», «Click / CTRL + click to autocraft») and the search tooltip explains `@`, `#` and `$` like RS 2.
+- **Disk Drive**: the capacity bar reads «Stored: 468 / 65,536 (0%)» like RS 2.
+- **Settings**: removed the «Require energy» option; the network always uses energy and any energy mod charges it with FE.
 
 **2.4.0**
 - **Low-energy Controller**: the nearly-off (red) and nearly-on (orange) textures were only RS's glowing layer with transparent holes, so in game the block looked like a glass frame. They now have the controller under them, as in RS 2.

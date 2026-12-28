@@ -1402,5 +1402,13 @@
   "rsh.filter_exact_components_must_match": "Exacto: los componentes deben coincidir (encantamientos, daño, nombres...)",
   "rsh.filter_fuzzy_components_ignored": "Difuso: solo cuenta el ítem, se ignoran los componentes",
   "rsh.right_click_exact_fuzzy": "Clic derecho: exacto / difuso",
-  "rsh.filter_components": "Filtro: comparar componentes"
+  "rsh.filter_components": "Filtro: comparar componentes",
+  "rsh.stored_of": "Almacenado: %s / %s (%s%%)",
+  "rsh.n_total": "%s en total",
+  "rsh.click_to_autocraft": "Clic para autofabricar",
+  "rsh.ctrl_click_to_autocraft": "CTRL + clic para autofabricar",
+  "rsh.search_rs2_title": "Busca entre los recursos del almacenamiento.",
+  "rsh.search_rs2_mod": "Usa '@' para filtrar recursos de un mod concreto",
+  "rsh.search_rs2_tag": "Usa '#' para filtrar recursos con una etiqueta concreta",
+  "rsh.search_rs2_tooltip": "Usa '$' para filtrar recursos con un texto de descripción concreto"
 }

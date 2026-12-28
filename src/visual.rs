@@ -141,9 +141,10 @@ pub fn draw_drive(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>)
         .and_then(|lv| {
             let sky = lv.brightness(host, LightLayer::Sky, front)?.clamp(0, 15) as u32;
             let blk = lv.brightness(host, LightLayer::Block, front)?.clamp(0, 15) as u32;
-            Some((blk * 16) | ((sky * 16) << 16))
+            // The helpers read 16 x sky light in bits 0..8 and 16 x block light in bits 8..16.
+            Some((sky * 16) | ((blk * 16) << 8))
         })
-        .unwrap_or(0x00F0_0000 | (own & 0xFFFF));
+        .unwrap_or(0x0000_00F0 | (own & 0xFF00));
     event.draw.set_light(lit);
     event.draw.push();
     face_pose(host, event);

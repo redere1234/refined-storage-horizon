@@ -1158,7 +1158,7 @@ impl BlockEntityPart for DiskInterface {
         } else {
             (tr!("rsh.put_disks_on_the_left").to_string(), 0xFF80_8080)
         };
-        text_fit(draw, &line.0, [o[0] + 8.0, o[1] + 62.0], 160.0, line.1, false);
+        text_fit(draw, &line.0, [o[0] + 8.0, o[1] + 57.0], 160.0, line.1, false);
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
         use crate::rscfg::{B_RS, B_TRANSFER, with_right};
