@@ -133,6 +133,27 @@ fn fits(host: &dyn Host, ing: &Ingredient, stack: &ItemStack) -> bool {
     ing.test(host, stack)
 }
 
+/// A representative item for a Pattern Grid ghost input. Prefer what the network actually
+/// stores and otherwise fall back to the ingredient's first advertised item id. No item is taken.
+fn ghost_stack(host: &dyn Host, listing: &[Listed], ing: &Ingredient) -> Option<ItemStack> {
+    let mut found: Vec<&Listed> = listing
+        .iter()
+        .filter(|entry| entry.count > 0 && fits(host, ing, &entry.proto))
+        .collect();
+    found.sort_by(|a, b| b.count.cmp(&a.count));
+    if let Some(entry) = found.first() {
+        return almacen::keep_count(entry.proto.clone(), 1);
+    }
+    for id in &ing.items {
+        let Some(identifier) = Identifier::parse(id).ok() else { continue };
+        let Some(item) = host.item_key(&identifier) else { continue };
+        if let Some(stack) = ItemStack::new(item, 1) {
+            return Some(stack);
+        }
+    }
+    None
+}
+
 /// One item for `ing`: the network's (the one it holds most of), else the player's inventory.
 fn take_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], listing: &[Listed], ing: &Ingredient, player: PlayerRef) -> Option<ItemStack> {
     let mut found: Vec<&Listed> = listing.iter().filter(|l| l.count > 0 && fits(&*host, ing, &l.proto)).collect();
@@ -258,6 +279,7 @@ pub(crate) fn apply(
         nbt.insert("modo_proc".into(), Tag::Int(plan.processing.is_some() as i32));
         for i in 0..9 {
             nbt.remove(&format!("proc_salida_{i}").as_str().into());
+            nbt.remove(&format!("patron_entrada_{i}").as_str().into());
         }
         if let Some(out) = plan.processing.as_ref().and_then(|o| o.to_nbt(&*host)) {
             nbt.insert("proc_salida_0".into(), Tag::Compound(out));
@@ -269,7 +291,14 @@ pub(crate) fn apply(
         if items[slot].is_some() {
             continue;
         }
-        if let Some(one) = take_one(host, level, sources, listing, &ing, player) {
+        if pattern {
+            if let Some(one) = ghost_stack(&*host, listing, &ing)
+                && let Some(tag) = one.to_nbt(&*host)
+            {
+                nbt.insert(format!("patron_entrada_{k}").as_str().into(), Tag::Compound(tag));
+                filled += 1;
+            }
+        } else if let Some(one) = take_one(host, level, sources, listing, &ing, player) {
             items[slot] = Some(one);
             filled += 1;
         }

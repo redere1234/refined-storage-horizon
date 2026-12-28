@@ -90,6 +90,9 @@ pub fn proc_mode(nbt: &Compound) -> bool {
 pub const F_PATTERN_MODE_SHIFT: u32 = 16;
 pub const F_PATTERN_MODE_MASK: i32 = 0b11 << F_PATTERN_MODE_SHIFT;
 pub const B_PATTERN_MODE_BASE: i32 = 960;
+/// Client clicks on the nine Pattern Grid ghost inputs (set with left click, clear with right).
+pub const B_PATTERN_INPUT_SET_BASE: i32 = 1020;
+pub const B_PATTERN_INPUT_CLEAR_BASE: i32 = 1030;
 
 fn client_pattern_mode(flags: i32) -> u8 {
     let mode = ((flags & F_PATTERN_MODE_MASK) >> F_PATTERN_MODE_SHIFT) as u8;
@@ -99,6 +102,16 @@ fn client_pattern_mode(flags: i32) -> u8 {
     } else {
         mode
     }
+}
+
+/// The 9 ghost inputs of a Pattern Grid. Their NBT lives on the panel, not in its inventory.
+pub fn pattern_inputs(host: &dyn Host, nbt: &Compound) -> Vec<Option<ItemStack>> {
+    (0..9)
+        .map(|i| match nbt.get(&format!("patron_entrada_{i}").as_str().into()) {
+            Some(Tag::Compound(c)) => ItemStack::from_nbt(host, c),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The 9 outputs of a processing pattern being written (ghost cells, as RS 2).
@@ -111,9 +124,44 @@ pub fn proc_outputs(host: &dyn Host, nbt: &Compound) -> Vec<Option<ItemStack>> {
         .collect()
 }
 
-/// What the client gets in place of the crafting result while in processing mode.
+/// What the client gets for a Pattern Grid: result SNBT, 9 input ghosts and 9 output ghosts.
+pub const PATTERN_MARK: char = '\u{3}';
 pub const PROC_MARK: char = '\u{2}';
 pub const PROC_SEP: char = '\u{1}';
+
+/// Builds a client snapshot from the saved ghost slots. In crafting mode the result is computed
+/// against a temporary matrix, so no real inventory stack is needed or consumed.
+pub fn pattern_listing(
+    host: &dyn Host,
+    level: LevelRef,
+    items: &[Option<ItemStack>],
+    nbt: &Compound,
+) -> String {
+    let inputs = pattern_inputs(host, nbt);
+    let mut preview_items = items.to_vec();
+    if preview_items.len() < CRAFT_SLOTS {
+        preview_items.resize(CRAFT_SLOTS, None);
+    }
+    for (i, slot) in MATRIX.enumerate() {
+        preview_items[slot] = inputs.get(i).cloned().flatten();
+    }
+    let result = if pattern_mode(nbt) == crate::transferencia::MODE_CRAFTING {
+        output_snbt(host, level, &preview_items)
+    } else {
+        String::new()
+    };
+    let outputs = proc_outputs(host, nbt);
+    let mut out = String::new();
+    out.push(PATTERN_MARK);
+    out.push_str(&result);
+    for stack in inputs.iter().chain(outputs.iter()) {
+        out.push(PROC_SEP);
+        if let Some(tag) = stack.as_ref().and_then(|s| s.to_nbt(host)) {
+            snbt_compound(&tag, &mut out);
+        }
+    }
+    out
+}
 
 fn proc_listing(host: &dyn Host, nbt: &Compound) -> String {
     let mut out = String::new();
@@ -2041,6 +2089,7 @@ fn encode(
     items: &mut [Option<ItemStack>],
     proc_out: Option<Vec<Option<ItemStack>>>,
     selected_mode: u8,
+    ghost_inputs: Option<Vec<Option<ItemStack>>>,
 ) -> bool {
     if items.len() < CRAFT_SLOTS || items[SLOT_ENCODED].is_some() {
         return false;
@@ -2055,8 +2104,19 @@ fn encode(
     if !blank_ok || blank.count() == 0 {
         return false;
     }
-    let inputs: Vec<Option<ItemStack>> = MATRIX.map(|i| items[i].clone().and_then(|st| keep_count(st, 1))).collect();
-    let recipe = if force_processing { None } else { craft_match(&*host, level, items) };
+    let mut preview_items = items.to_vec();
+    let inputs: Vec<Option<ItemStack>> = if let Some(ghosts) = ghost_inputs {
+        let mut inputs = Vec::with_capacity(9);
+        for (i, slot) in MATRIX.enumerate() {
+            let stack = ghosts.get(i).cloned().flatten().and_then(|st| keep_count(st, 1));
+            preview_items[slot] = stack.clone();
+            inputs.push(stack);
+        }
+        inputs
+    } else {
+        MATRIX.map(|i| items[i].clone().and_then(|st| keep_count(st, 1))).collect()
+    };
+    let recipe = if force_processing { None } else { craft_match(&*host, level, &preview_items) };
     // 1.39.0: in processing mode the outputs are the ghost cells (the first one is the result).
     let chosen = proc_out.as_ref().and_then(|v| v.iter().flatten().next().cloned());
     if proc_out.is_some() && chosen.is_none() {
@@ -2824,12 +2884,18 @@ impl BlockEntityPart for Panel {
                     }
                     Op::Clear if crafting => {
                         clear_matrix(host, level, &sources, &mut event.entity.items, Some(player));
+                        if is_pattern_grid(&id) {
+                            for i in 0..9 {
+                                nbt.remove(&format!("patron_entrada_{i}").as_str().into());
+                            }
+                        }
                         cost = ups.cost(COST_PLAYER);
                         crafted = true;
                     }
                     Op::Encode if crafting => {
                         let po = (is_pattern_grid(&id) && proc_mode(&nbt)).then(|| proc_outputs(&*host, &nbt));
-                        if encode(host, level, &mut event.entity.items, po, pattern_mode(&nbt)) {
+                        let ghost_inputs = is_pattern_grid(&id).then(|| pattern_inputs(&*host, &nbt));
+                        if encode(host, level, &mut event.entity.items, po, pattern_mode(&nbt), ghost_inputs) {
                             cost = ups.cost(COST_PLAYER);
                             set_status(&key, trs!("rsh.pattern_encoded").into());
                         } else {
@@ -3024,8 +3090,8 @@ impl BlockEntityPart for Panel {
             nbt.insert("truncado".into(), Tag::Int(truncated as i32));
             nbt.insert("patrones".into(), Tag::Int(patterns));
             let version = version_of(items.iter().map(|i| i.key.as_str()));
-            let output = if is_pattern_grid(&id) && proc_mode(&nbt) {
-                proc_listing(&*host, &nbt)
+            let output = if is_pattern_grid(&id) {
+                pattern_listing(&*host, level, &event.entity.items, &nbt)
             } else if crafting {
                 output_snbt(&*host, level, &event.entity.items)
             } else {
@@ -3037,7 +3103,11 @@ impl BlockEntityPart for Panel {
             });
         } else if watched && crafting && (crafted || (time + phase).rem_euclid(4) == 0) {
             // The result follows the matrix faster than the list.
-            let output = if is_pattern_grid(&id) && proc_mode(&nbt) { proc_listing(&*host, &nbt) } else { output_snbt(&*host, level, &event.entity.items) };
+            let output = if is_pattern_grid(&id) {
+                pattern_listing(&*host, level, &event.entity.items, &nbt)
+            } else {
+                output_snbt(&*host, level, &event.entity.items)
+            };
             with(&LISTINGS, |l| {
                 if let Some(x) = l.get_mut(&key) {
                     x.output = output;
@@ -3329,7 +3399,7 @@ impl BlockEntityPart for Panel {
                 let mode = if proc_mode(&event.entity.nbt) { crate::transferencia::MODE_CRAFTING } else { crate::transferencia::MODE_PROCESSING };
                 event.entity.nbt.insert("modo_patron".into(), Tag::Int(mode as i32));
                 event.entity.nbt.insert("modo_proc".into(), Tag::Int((mode != 0) as i32));
-                let output = if mode != 0 { proc_listing(&*host, &event.entity.nbt) } else { String::new() };
+                let output = pattern_listing(&*host, level, &event.entity.items, &event.entity.nbt);
                 with(&LISTINGS, |l| {
                     if let Some(x) = l.get_mut(&key) {
                         x.output = output;
@@ -3341,7 +3411,35 @@ impl BlockEntityPart for Panel {
                 let mode = (n - B_PATTERN_MODE_BASE) as u8;
                 event.entity.nbt.insert("modo_patron".into(), Tag::Int(mode as i32));
                 event.entity.nbt.insert("modo_proc".into(), Tag::Int((mode != 0) as i32));
-                let output = if mode != crate::transferencia::MODE_CRAFTING { proc_listing(&*host, &event.entity.nbt) } else { String::new() };
+                let output = pattern_listing(&*host, level, &event.entity.items, &event.entity.nbt);
+                with(&LISTINGS, |l| {
+                    if let Some(x) = l.get_mut(&key) {
+                        x.output = output;
+                    }
+                });
+                return;
+            }
+            n if is_pattern_grid(&block)
+                && ((B_PATTERN_INPUT_SET_BASE..B_PATTERN_INPUT_SET_BASE + 9).contains(&n)
+                    || (B_PATTERN_INPUT_CLEAR_BASE..B_PATTERN_INPUT_CLEAR_BASE + 9).contains(&n)) =>
+            {
+                let (i, set) = if n >= B_PATTERN_INPUT_CLEAR_BASE {
+                    (n - B_PATTERN_INPUT_CLEAR_BASE, false)
+                } else {
+                    (n - B_PATTERN_INPUT_SET_BASE, true)
+                };
+                let k = format!("patron_entrada_{i}");
+                let stack = event.carried.as_ref().filter(|s| s.count() > 0);
+                if set {
+                    if let Some(tag) = stack.and_then(|s| s.to_nbt(&*host)) {
+                        event.entity.nbt.insert(k.as_str().into(), Tag::Compound(tag));
+                    } else {
+                        return;
+                    }
+                } else {
+                    event.entity.nbt.remove(&k.as_str().into());
+                }
+                let output = pattern_listing(&*host, level, &event.entity.items, &event.entity.nbt);
                 with(&LISTINGS, |l| {
                     if let Some(x) = l.get_mut(&key) {
                         x.output = output;
@@ -3361,7 +3459,7 @@ impl BlockEntityPart for Panel {
                         event.entity.nbt.remove(&k.as_str().into());
                     }
                 }
-                let output = proc_listing(&*host, &event.entity.nbt);
+                let output = pattern_listing(&*host, level, &event.entity.items, &event.entity.nbt);
                 with(&LISTINGS, |l| {
                     if let Some(x) = l.get_mut(&key) {
                         x.output = output;
@@ -3825,7 +3923,10 @@ pub fn screen_for(block: &str) -> Screen {
         }
         Kind::Crafting => {
             for i in 0..9 {
-                slots.push(Some([l.matrix[0] + (i % 3) as f32 * CELL, l.matrix[1] + (i / 3) as f32 * CELL]));
+                let position = [l.matrix[0] + (i % 3) as f32 * CELL, l.matrix[1] + (i / 3) as f32 * CELL];
+                // The Pattern Grid uses nine non-consuming ghost inputs; only the ordinary
+                // Crafting Grid exposes real inventory slots.
+                slots.push(if is_pattern_grid(block) { None } else { Some(position) });
             }
             if plain_craft() {
                 slots.push(None);
@@ -4150,7 +4251,9 @@ struct ClientState {
     fresh: bool,
     kind: Kind,
     output: Option<(ItemStack, String)>,
-    /// 1.39.0: the processing outputs of the Panel de patrones.
+    /// Pattern Grid's non-consuming input placeholders.
+    pattern_inputs: Vec<Option<ItemStack>>,
+    /// Processing-pattern output placeholders.
     proc_out: Vec<Option<ItemStack>>,
     status: String,
     /// 1.43.0: RS 2's autocrafting preview window, open over the panel.
@@ -4250,6 +4353,7 @@ impl Default for ClientState {
             fresh: true,
             kind: Kind::Storage,
             output: None,
+            pattern_inputs: Vec::new(),
             proc_out: Vec::new(),
             status: String::new(),
             dlg: None,
@@ -4598,10 +4702,28 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                     entries.push(CEntry { changed: stamp(&key, count), name: fluid_name(&f.id), id: f.id.clone(), fluid: Some(f.id), key, stack, count, index: i as u32, craft: false });
                 }
             }
-            if let Some(rest) = r.output.strip_prefix(PROC_MARK) {
+            if let Some(rest) = r.output.strip_prefix(PATTERN_MARK) {
+                let fields: Vec<&str> = rest.split(PROC_SEP).collect();
+                let result = fields.first().copied().unwrap_or_default();
+                s.output = if result.is_empty() {
+                    None
+                } else {
+                    cached(&*host, &mut s.cache, result).map(|(st, name, _)| (st, name))
+                };
+                let inputs = (0..9)
+                    .map(|i| fields.get(i + 1).filter(|v| !v.is_empty()).and_then(|v| cached(&*host, &mut s.cache, v).map(|c| c.0)))
+                    .collect();
+                let outputs = (0..9)
+                    .map(|i| fields.get(i + 10).filter(|v| !v.is_empty()).and_then(|v| cached(&*host, &mut s.cache, v).map(|c| c.0)))
+                    .collect();
+                s.pattern_inputs = inputs;
+                s.proc_out = outputs;
+            } else if let Some(rest) = r.output.strip_prefix(PROC_MARK) {
                 s.output = None;
+                s.pattern_inputs.clear();
                 s.proc_out = rest.split(PROC_SEP).map(|t| if t.is_empty() { None } else { cached(&*host, &mut s.cache, t).map(|c| c.0) }).collect();
             } else {
+                s.pattern_inputs.clear();
                 s.proc_out.clear();
                 s.output = if r.output.is_empty() { None } else { cached(&*host, &mut s.cache, &r.output).map(|(st, name, _)| (st, name)) };
             }
@@ -4725,6 +4847,8 @@ pub fn on_close() {
         s.scroll = 0;
         s.version = 0;
         s.output = None;
+        s.pattern_inputs.clear();
+        s.proc_out.clear();
         s.status.clear();
         s.filter.clear();
         s.fresh = true;
@@ -5014,6 +5138,18 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
         }
 
         if kind == Kind::Crafting {
+            if !plain {
+                // Ghost inputs are a visual recipe preview, never inventory stacks.
+                for (i, stack) in s.pattern_inputs.iter().enumerate().take(9) {
+                    let Some(stack) = stack else { continue };
+                    let x = o[0] + l.matrix[0] + (i % 3) as f32 * CELL;
+                    let y = o[1] + l.matrix[1] + (i / 3) as f32 * CELL;
+                    if !draw.item_stack(stack, [x, y], 16.0) {
+                        draw.gui_draw_item_with(stack, [x, y], Some(""));
+                    }
+                    draw.fill([x + 1.0, y + 1.0, 2.0, 2.0], 0x8080_8080);
+                }
+            }
             // The output (RS's 24 × 24 box) and, on the pattern side, RS's «create pattern» button.
             let r = l.output;
             if proc {
@@ -5157,6 +5293,22 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
                     return (selected != pattern_mode).then_some(B_PATTERN_MODE_BASE + row);
                 }
                 return None;
+            }
+            if is_pattern_grid(block)
+                && at[0] >= l.matrix[0]
+                && at[0] < l.matrix[0] + 3.0 * CELL
+                && at[1] >= l.matrix[1]
+                && at[1] < l.matrix[1] + 3.0 * CELL
+            {
+                s.focused = false;
+                let col = ((at[0] - l.matrix[0]) / CELL) as i32;
+                let row = ((at[1] - l.matrix[1]) / CELL) as i32;
+                let index = row * 3 + col;
+                return Some(if right {
+                    B_PATTERN_INPUT_CLEAR_BASE + index
+                } else {
+                    B_PATTERN_INPUT_SET_BASE + index
+                });
             }
             if proc {
                 let p = l.proc_out;
@@ -5328,6 +5480,18 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
                 _ => String::new(),
             };
             return if label.is_empty() { Vec::new() } else { vec![label, tr!("rsh.click_to_change").into()] };
+        }
+        if is_pattern_grid(block)
+            && at[0] >= l.matrix[0]
+            && at[0] < l.matrix[0] + 3.0 * CELL
+            && at[1] >= l.matrix[1]
+            && at[1] < l.matrix[1] + 3.0 * CELL
+        {
+            return vec![
+                tr!("rsh.pattern_input").into(),
+                tr!("rsh.click_with_an_item_to_set_the_ghost_input").into(),
+                tr!("rsh.right_click_to_clear_the_ghost_input").into(),
+            ];
         }
         if kind == Kind::Crafting && proc {
             let p = l.proc_out;
