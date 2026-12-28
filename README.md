@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.5.0-3b82f6?style=for-the-badge" alt="version 2.5.0">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.5.0-3b82f6?style=for-the-badge" alt="version 2.5.1">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,11 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.5.1**
+- Pattern Grid: Crafting, Processing, Stonecutter y Smithing Table.
+- JEI: transferencia de recetas de cortapiedras y herrería con subtipo persistente.
+- Portable Grid: textura original propia.
 
 **2.5.0**
 - Comparado a fondo con **Refined Storage 3.5.0** (Fabric): todas sus pantallas, texturas, recetas y mecánicas (ver `GAP_ANALYSIS.md` en la rama).

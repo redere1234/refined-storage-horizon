@@ -1560,5 +1560,7 @@
   "item.refined_storage_horizon.monitor_red_negro": "Black Network Monitor",
   "rsh.nm_help": "Monitors your network's devices, energy usage and storage. Shows connected devices, energy use, storage capacity, filters, priorities and the details of each device or group.",
   "rsh.nm_wireless_help": "Right click opens the network's Network Monitor (within range of a Wireless Transmitter).",
-  "rsh.view_stored": "Stored"
+  "rsh.view_stored": "Stored",
+  "rsh.mode_stonecutter": "Mode: stonecutter",
+  "rsh.mode_smithing_table": "Mode: smithing table"
 }

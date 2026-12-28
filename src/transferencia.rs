@@ -10,9 +10,9 @@
 //! - the matrix goes back to the network (what doesn't fit, to the player), as the Clear button;
 //! - each cell takes one item that fits the recipe's ingredient: from the network first (the
 //!   one it holds most of, as RS 2), else from the player's inventory;
-//! - in the Pattern Grid a cooking recipe (furnace, blast furnace, smoker, campfire) switches to
-//!   processing mode with its result as the pattern's output; a crafting recipe back to
-//!   crafting mode.
+//! - in the Pattern Grid a cooking recipe switches to processing mode; stonecutting and
+//!   smithing recipes switch to their own pattern modes while retaining their ordered inputs.
+//!   Crafting recipes always switch back to crafting mode.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -22,8 +22,17 @@ use mod_api::*;
 
 use crate::almacen::{self, Key, Listed, Source};
 
-/// The cooking recipe types the Pattern Grid takes as processing patterns.
+/// Recipe types accepted as processing patterns by the Pattern Grid.
 pub const COOKING: [&str; 4] = ["minecraft:smelting", "minecraft:blasting", "minecraft:smoking", "minecraft:campfire_cooking"];
+pub const STONECUTTING: &str = "minecraft:stonecutting";
+pub const SMITHING: [&str; 2] = ["minecraft:smithing_transform", "minecraft:smithing_trim"];
+
+/// Pattern Grid modes persisted in the block entity. Non-crafting modes are encoded as
+/// processing patterns for the autocrafter, while the mode number is retained for the editor.
+pub const MODE_CRAFTING: u8 = 0;
+pub const MODE_PROCESSING: u8 = 1;
+pub const MODE_STONECUTTER: u8 = 2;
+pub const MODE_SMITHING_TABLE: u8 = 3;
 
 /// What a transfer puts in the grid: an ingredient per matrix cell (row by row), and for a
 /// processing recipe its result.
@@ -31,6 +40,8 @@ pub const COOKING: [&str; 4] = ["minecraft:smelting", "minecraft:blasting", "min
 pub struct Plan {
     pub cells: Vec<Option<Ingredient>>,
     pub processing: Option<ItemStack>,
+    /// 0 crafting, 1 processing, 2 stonecutter, 3 smithing table.
+    pub mode: u8,
     /// 2.3.1: Shift + "+" (the viewer's max transfer): the Crafting Grid gets as many full
     /// sets as the network and the inventory give, up to each item's stack size.
     pub max: bool,
@@ -60,6 +71,18 @@ pub fn shaped_cells(pattern: &[String], n: usize) -> Option<Vec<usize>> {
 /// The plan for recipe `id` in a Crafting Grid (`pattern` false) or a Pattern Grid. None when
 /// the grid can't take it (unknown recipe, a type it doesn't take, a special recipe, larger
 /// than 3×3).
+fn processing_plan(ingredients: &[Ingredient], results: &[ItemStack], mode: u8, expected_inputs: usize) -> Option<Plan> {
+    if ingredients.len() != expected_inputs || ingredients.len() > 9 {
+        return None;
+    }
+    let output = results.first()?.clone();
+    let mut cells: Vec<Option<Ingredient>> = vec![None; 9];
+    for (cell, ingredient) in ingredients.iter().enumerate() {
+        cells[cell] = Some(ingredient.clone());
+    }
+    Some(Plan { cells, processing: Some(output), mode, max: false })
+}
+
 pub fn plan(host: &dyn ServerHost, id: &str, pattern: bool) -> Option<Plan> {
     if let Some(r) = host.recipes_of_type("minecraft:crafting").iter().find(|r| r.id == id) {
         if r.ingredients.is_empty() || r.ingredients.len() > 9 {
@@ -80,18 +103,22 @@ pub fn plan(host: &dyn ServerHost, id: &str, pattern: bool) -> Option<Plan> {
                 }
             }
         }
-        return Some(Plan { cells, processing: None, max: false });
+        return Some(Plan { cells, processing: None, mode: MODE_CRAFTING, max: false });
     }
     if !pattern {
         return None;
     }
     for kind in COOKING {
         if let Some(r) = host.recipes_of_type(kind).iter().find(|r| r.id == id) {
-            let ing = r.ingredients.first()?.clone();
-            let out = r.results.first()?.clone();
-            let mut cells: Vec<Option<Ingredient>> = vec![None; 9];
-            cells[0] = Some(ing);
-            return Some(Plan { cells, processing: Some(out), max: false });
+            return processing_plan(&r.ingredients, &r.results, MODE_PROCESSING, 1);
+        }
+    }
+    if let Some(r) = host.recipes_of_type(STONECUTTING).iter().find(|r| r.id == id) {
+        return processing_plan(&r.ingredients, &r.results, MODE_STONECUTTER, 1);
+    }
+    for kind in SMITHING {
+        if let Some(r) = host.recipes_of_type(kind).iter().find(|r| r.id == id) {
+            return processing_plan(&r.ingredients, &r.results, MODE_SMITHING_TABLE, 3);
         }
     }
     None
@@ -226,6 +253,8 @@ pub(crate) fn apply(
     }
     almacen::clear_matrix(host, level, sources, items, Some(player));
     if pattern {
+        nbt.insert("modo_patron".into(), Tag::Int(plan.mode as i32));
+        // Keep the legacy flag so existing code and saved-world readers remain compatible.
         nbt.insert("modo_proc".into(), Tag::Int(plan.processing.is_some() as i32));
         for i in 0..9 {
             nbt.remove(&format!("proc_salida_{i}").as_str().into());

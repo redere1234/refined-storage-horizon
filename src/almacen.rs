@@ -72,8 +72,33 @@ pub fn is_pattern_grid(block: &str) -> bool {
     crate::rsnet::canon(block) == crate::rs2::PATTERN_GRID
 }
 
+/// Pattern Grid mode: 0 crafting, 1 processing, 2 stonecutter, 3 smithing table.
+/// Older worlds only have `modo_proc`; keep reading that format as mode 0/1.
+pub fn pattern_mode(nbt: &Compound) -> u8 {
+    match nbt.get(&"modo_patron".into()) {
+        Some(Tag::Int(mode)) => (*mode).clamp(0, 3) as u8,
+        _ if read_int(nbt, "modo_proc") != 0 => crate::transferencia::MODE_PROCESSING,
+        _ => crate::transferencia::MODE_CRAFTING,
+    }
+}
+
 pub fn proc_mode(nbt: &Compound) -> bool {
-    read_int(nbt, "modo_proc") != 0
+    pattern_mode(nbt) != crate::transferencia::MODE_CRAFTING
+}
+
+/// Mode sent to the client in the upper, previously unused bits of D_FLAGS.
+pub const F_PATTERN_MODE_SHIFT: u32 = 16;
+pub const F_PATTERN_MODE_MASK: i32 = 0b11 << F_PATTERN_MODE_SHIFT;
+pub const B_PATTERN_MODE_BASE: i32 = 960;
+
+fn client_pattern_mode(flags: i32) -> u8 {
+    let mode = ((flags & F_PATTERN_MODE_MASK) >> F_PATTERN_MODE_SHIFT) as u8;
+    // Compatibility with a client payload produced before the four-mode field existed.
+    if mode == crate::transferencia::MODE_CRAFTING && flags & F_PROC != 0 {
+        crate::transferencia::MODE_PROCESSING
+    } else {
+        mode
+    }
 }
 
 /// The 9 outputs of a processing pattern being written (ghost cells, as RS 2).
@@ -2003,7 +2028,13 @@ fn craft_max(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ite
 
 /// 1.14.0: the «Codificar» button: the matrix's recipe written into one blank pattern
 /// (slot 14), the encoded pattern put in slot 15. The matrix keeps its items. Whether it did.
-fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemStack>], proc_out: Option<Vec<Option<ItemStack>>>) -> bool {
+fn encode(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    items: &mut [Option<ItemStack>],
+    proc_out: Option<Vec<Option<ItemStack>>>,
+    selected_mode: u8,
+) -> bool {
     if items.len() < CRAFT_SLOTS || items[SLOT_ENCODED].is_some() {
         return false;
     }
@@ -2025,11 +2056,15 @@ fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemSt
         return false;
     }
     let encoded = match recipe {
-        _ if chosen.is_some() => chosen.as_ref().and_then(|out| crate::autocraft::encode_processing_pattern(&*host, &inputs, out)),
+        _ if chosen.is_some() => chosen.as_ref().and_then(|out| {
+            crate::autocraft::encode_processing_pattern_mode(&*host, &inputs, out, selected_mode.max(1))
+        }),
         Some(m) => crate::autocraft::encode_pattern(&*host, &inputs, &m.output),
         // 1.15.3: no crafting recipe: a processing pattern when the matrix is one item the
         // fundidor or triturador can process (before, processing patterns could not be made).
-        None => processing_output(&*host, &inputs).and_then(|out| crate::autocraft::encode_processing_pattern(&*host, &inputs, &out)),
+        None => processing_output(&*host, &inputs).and_then(|out| {
+            crate::autocraft::encode_processing_pattern_mode(&*host, &inputs, &out, selected_mode.max(1))
+        }),
     };
     let Some(encoded) = encoded else { return false };
     if to_disk {
@@ -2740,7 +2775,7 @@ impl BlockEntityPart for Panel {
                     }
                     Op::Encode if crafting => {
                         let po = (is_pattern_grid(&id) && proc_mode(&nbt)).then(|| proc_outputs(&*host, &nbt));
-                        if encode(host, level, &mut event.entity.items, po) {
+                        if encode(host, level, &mut event.entity.items, po, pattern_mode(&nbt)) {
                             cost = ups.cost(COST_PLAYER);
                             set_status(&key, trs!("rsh.pattern_encoded").into());
                         } else {
@@ -2927,8 +2962,12 @@ impl BlockEntityPart for Panel {
             if truncated {
                 flags |= F_TRUNC;
             }
-            if is_pattern_grid(&id) && proc_mode(&nbt) {
-                flags |= F_PROC;
+            if is_pattern_grid(&id) {
+                let mode = pattern_mode(&nbt);
+                flags |= (mode as i32) << F_PATTERN_MODE_SHIFT;
+                if mode != crate::transferencia::MODE_CRAFTING {
+                    flags |= F_PROC;
+                }
             }
             let [ua, ub] = ups.pack();
             let data = vec![
@@ -3132,9 +3171,22 @@ impl BlockEntityPart for Panel {
                 return;
             }
             B_MODE if is_pattern_grid(&block) => {
-                let on = !proc_mode(&event.entity.nbt);
-                event.entity.nbt.insert("modo_proc".into(), Tag::Int(on as i32));
-                let output = if on { proc_listing(&*host, &event.entity.nbt) } else { String::new() };
+                let mode = if proc_mode(&event.entity.nbt) { crate::transferencia::MODE_CRAFTING } else { crate::transferencia::MODE_PROCESSING };
+                event.entity.nbt.insert("modo_patron".into(), Tag::Int(mode as i32));
+                event.entity.nbt.insert("modo_proc".into(), Tag::Int((mode != 0) as i32));
+                let output = if mode != 0 { proc_listing(&*host, &event.entity.nbt) } else { String::new() };
+                with(&LISTINGS, |l| {
+                    if let Some(x) = l.get_mut(&key) {
+                        x.output = output;
+                    }
+                });
+                return;
+            }
+            n if is_pattern_grid(&block) && (B_PATTERN_MODE_BASE..B_PATTERN_MODE_BASE + 4).contains(&n) => {
+                let mode = (n - B_PATTERN_MODE_BASE) as u8;
+                event.entity.nbt.insert("modo_patron".into(), Tag::Int(mode as i32));
+                event.entity.nbt.insert("modo_proc".into(), Tag::Int((mode != 0) as i32));
+                let output = if mode != crate::transferencia::MODE_CRAFTING { proc_listing(&*host, &event.entity.nbt) } else { String::new() };
                 with(&LISTINGS, |l| {
                     if let Some(x) = l.get_mut(&key) {
                         x.output = output;
@@ -3682,7 +3734,7 @@ pub struct Layout {
     pub blank: [f32; 2],
     pub encoded: [f32; 2],
     pub encode: [f32; 4],
-    /// 1.39.0: the Panel de patrones' mode button and its processing outputs' first cell.
+    /// Pattern Grid's four mode buttons and the processing-pattern output matrix's first cell.
     pub mode: [f32; 4],
     pub proc_out: [f32; 2],
     pub inv_label_y: f32,
@@ -3761,8 +3813,8 @@ pub fn layout(kind: Kind, size: u8) -> Layout {
             l.h = grid_end + RS_BOTTOM_CRAFT;
         }
         Kind::Crafting => {
-            // 2.4.2: RS 2's pattern type tabs at the right: crafting, then processing.
-            l.mode = [MX + 171.0, grid_end + 5.0, 18.0, 37.0];
+            // RS 3.5.0 has four PatternType buttons (crafting, processing, stonecutter, smithing).
+            l.mode = [MX + 171.0, grid_end + 5.0, 18.0, 75.0];
             l.proc_out = [MX + 69.0, grid_end + 13.0];
             // 1.25.0: Refined Storage 2's pattern grid: its crafting sprite at (12, 12) in the
             // big box, the pattern slots at 152, 87 / 152, 123, the inventory at 168.
@@ -3796,6 +3848,7 @@ pub const RS_CRAFT_TEX: &str = "refined_storage_horizon:gui/rs/crafting_grid";
 pub const RS_PROCESSING: &str = "refined_storage_horizon:gui/rs/pattern_processing";
 pub const RS_PROCESSING_MATRIX: &str = "refined_storage_horizon:gui/rs/processing_matrix";
 pub const RS_GRID_TEX: &str = "refined_storage_horizon:gui/rs/grid";
+pub const RS_PORTABLE_TEX: &str = "refined_storage_horizon:gui/rs/portable_grid";
 pub const RS_PATTERN_TEX: &str = "refined_storage_horizon:gui/rs/pattern_grid";
 /// 1.25.0: Refined Storage 2's sprites.
 pub const RS_ROW: &str = "refined_storage_horizon:gui/rs/grid_row";
@@ -4616,7 +4669,13 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
         let l = layout(kind, s.size);
         let power = flags & F_POWER != 0;
         // 1.19.0: Refined Storage's own textures, cut the way RS's GridScreen cuts them.
-        let tex = if kind == Kind::Crafting { if plain { RS_CRAFT_TEX } else { RS_PATTERN_TEX } } else { RS_GRID_TEX };
+        let tex = if kind == Kind::Crafting {
+            if plain { RS_CRAFT_TEX } else { RS_PATTERN_TEX }
+        } else if crate::rs2::is_portable(block) {
+            RS_PORTABLE_TEX
+        } else {
+            RS_GRID_TEX
+        };
         let bottom_h = if kind == Kind::Crafting { if plain { RS_BOTTOM_CRAFT } else { RS_BOTTOM_PATTERN } } else { RS_BOTTOM_STORAGE };
         let drawn = draw.sprite(tex, [0.0, 0.0, MW, RS_TOP], [o[0] + MX, o[1], MW, RS_TOP], None);
         if drawn {
@@ -4793,11 +4852,17 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             let e = l.encode;
             let edst = [o[0] + e[0], o[1] + e[1], 16.0, 16.0];
             if !plain {
-                // 2.4.2: RS 2's pattern type tabs (crafting table, furnace), the chosen one lit.
-                for (i, icon_id) in ["minecraft:crafting_table", "minecraft:furnace"].iter().enumerate() {
+                // RS 3.5.0's four PatternType buttons, using its own vanilla item icons.
+                let mode = client_pattern_mode(flags);
+                for (i, icon_id) in [
+                    "minecraft:crafting_table",
+                    "minecraft:furnace",
+                    "minecraft:stonecutter",
+                    "minecraft:smithing_table",
+                ].iter().enumerate() {
                     let m = l.mode;
                     let mdst = [o[0] + m[0], o[1] + m[1] + i as f32 * 19.0, 18.0, 18.0];
-                    let on = (i == 1) == proc;
+                    let on = i == mode as usize;
                     let tex = if on { RS_SIDE_BUTTON_ON } else { RS_SIDE_BUTTON };
                     if !draw.sprite(tex, [0.0, 0.0, 18.0, 18.0], mdst, None) {
                         draw.fill(mdst, if on { 0xFF8F_A8D8 } else { 0xFFA8_A8A8 });
@@ -4841,7 +4906,8 @@ fn cell_at(l: &Layout, at: [f32; 2]) -> Option<usize> {
 fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
     set_plain(block);
     let plain = plain_craft();
-    let proc = !plain && get(data, D_FLAGS) & F_PROC != 0;
+    let pattern_mode = client_pattern_mode(get(data, D_FLAGS));
+    let proc = !plain && pattern_mode != crate::transferencia::MODE_CRAFTING;
     let kind = kind_of_block(block);
     let shift = host.is_key_down("key.keyboard.left.shift") || host.is_key_down("key.keyboard.right.shift");
     with_client(|s| {
@@ -4892,9 +4958,12 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
         if kind == Kind::Crafting && !plain {
             if inside(l.mode, at) {
                 s.focused = false;
-                // Only the other tab changes the type.
-                let second = at[1] >= l.mode[1] + 19.0;
-                return if second != proc { Some(B_MODE) } else { None };
+                let row = ((at[1] - l.mode[1]) / 19.0).floor() as i32;
+                if (0..4).contains(&row) && (at[1] - l.mode[1] - row as f32 * 19.0) < 16.0 {
+                    let selected = row as u8;
+                    return (selected != pattern_mode).then_some(B_PATTERN_MODE_BASE + row);
+                }
+                return None;
             }
             if proc {
                 let p = l.proc_out;
@@ -5048,12 +5117,18 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             return vec![tr!("rsh.autocrafting").into(), format!("§7{}", s.status)];
         }
         let plain = plain_craft();
-        let proc = !plain && get(data, D_FLAGS) & F_PROC != 0;
+        let mode = client_pattern_mode(flags);
+        let proc = !plain && mode != crate::transferencia::MODE_CRAFTING;
         if kind == Kind::Crafting && !plain && inside(l.mode, at) {
-            return vec![
-                if proc { tr!("rsh.mode_processing").into() } else { tr!("rsh.mode_crafting").into() },
-                tr!("rsh.click_to_change").into(),
-            ];
+            let row = ((at[1] - l.mode[1]) / 19.0).floor() as i32;
+            let label = match row {
+                0 => tr!("rsh.mode_crafting").into(),
+                1 => tr!("rsh.mode_processing").into(),
+                2 => tr!("rsh.mode_stonecutter").into(),
+                3 => tr!("rsh.mode_smithing_table").into(),
+                _ => String::new(),
+            };
+            return if label.is_empty() { Vec::new() } else { vec![label, tr!("rsh.click_to_change").into()] };
         }
         if kind == Kind::Crafting && proc {
             let p = l.proc_out;
@@ -5505,6 +5580,34 @@ pub fn craft_button(version: u8, qty_code: u32, index: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pattern_modes_read_new_and_legacy_world_data() {
+        let mut nbt = Compound::new();
+        assert_eq!(pattern_mode(&nbt), crate::transferencia::MODE_CRAFTING);
+
+        for mode in 0..=3 {
+            nbt.insert("modo_patron".into(), Tag::Int(mode));
+            assert_eq!(pattern_mode(&nbt), mode as u8);
+        }
+
+        nbt.remove(&"modo_patron".into());
+        nbt.insert("modo_proc".into(), Tag::Int(1));
+        assert_eq!(pattern_mode(&nbt), crate::transferencia::MODE_PROCESSING);
+
+        nbt.insert("modo_proc".into(), Tag::Int(0));
+        assert_eq!(pattern_mode(&nbt), crate::transferencia::MODE_CRAFTING);
+    }
+
+    #[test]
+    fn client_pattern_mode_keeps_legacy_processing_flag() {
+        assert_eq!(client_pattern_mode(0), crate::transferencia::MODE_CRAFTING);
+        assert_eq!(client_pattern_mode(F_PROC), crate::transferencia::MODE_PROCESSING);
+        assert_eq!(
+            client_pattern_mode((crate::transferencia::MODE_SMITHING_TABLE as i32) << F_PATTERN_MODE_SHIFT),
+            crate::transferencia::MODE_SMITHING_TABLE
+        );
+    }
 
     #[test]
     fn short_tooltips_keep_whole_sentences() {

@@ -7,7 +7,11 @@
         "minecraft:smelting",
         "minecraft:blasting",
         "minecraft:smoking",
-        "minecraft:campfire_cooking"
+        "minecraft:campfire_cooking",
+        "minecraft:stonecutting",
+        "minecraft:smithing",
+        "minecraft:smithing_transform",
+        "minecraft:smithing_trim"
       ]
     }
   ]

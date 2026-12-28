@@ -80,6 +80,9 @@ pub struct Pattern {
     pub out_key: String,
     /// 1.15.0: processing pattern (external machine: fundidor, triturador…).
     pub is_processing: bool,
+    /// Pattern Grid type: 0 crafting, 1 processing, 2 stonecutter, 3 smithing table.
+    /// Legacy processing patterns without this field are treated as mode 1.
+    pub mode: u8,
 }
 
 impl Pattern {
@@ -112,15 +115,31 @@ pub(crate) fn has_pattern(stack: &ItemStack) -> bool {
 
 /// The encoded pattern for `inputs` (9 cells, stacks of one) making `output`.
 pub fn encode_pattern(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack) -> Option<ItemStack> {
-    encode_pattern_ex(host, inputs, output, false)
+    encode_pattern_ex(host, inputs, output, false, 0)
 }
 
-/// Encode a processing pattern (external machine).
+/// Encode a standard processing pattern (external machine).
 pub fn encode_processing_pattern(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack) -> Option<ItemStack> {
-    encode_pattern_ex(host, inputs, output, true)
+    encode_processing_pattern_mode(host, inputs, output, 1)
 }
 
-fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack, processing: bool) -> Option<ItemStack> {
+/// Encode a processing pattern retaining the selected Pattern Grid subtype.
+pub fn encode_processing_pattern_mode(
+    host: &dyn Host,
+    inputs: &[Option<ItemStack>],
+    output: &ItemStack,
+    mode: u8,
+) -> Option<ItemStack> {
+    encode_pattern_ex(host, inputs, output, true, mode.clamp(1, 3))
+}
+
+fn encode_pattern_ex(
+    host: &dyn Host,
+    inputs: &[Option<ItemStack>],
+    output: &ItemStack,
+    processing: bool,
+    mode: u8,
+) -> Option<ItemStack> {
     let mut list = Vec::new();
     for cell in inputs.iter().take(9) {
         let c = match cell {
@@ -137,6 +156,8 @@ fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &Ite
     pat.insert("out".into(), Tag::Compound(output.to_nbt(host)?));
     if processing {
         pat.insert("proc".into(), Tag::Byte(1));
+        // 2.5.1: retain the exact Pattern Grid mode inside the encoded item and Pattern Disk.
+        pat.insert("modo_patron".into(), Tag::Int(mode.clamp(1, 3) as i32));
     }
     let mut data = Compound::new();
     data.insert(PAT_KEY.into(), Tag::Compound(pat));
@@ -179,6 +200,17 @@ impl ItemPart for PatternIcon {
     }
 }
 
+/// Decode a pattern subtype while keeping legacy processing patterns as mode 1.
+fn pattern_mode_from_nbt(nbt: &Compound, is_processing: bool) -> u8 {
+    if !is_processing {
+        return 0;
+    }
+    match nbt.get(&"modo_patron".into()) {
+        Some(Tag::Int(mode)) => (*mode).clamp(1, 3) as u8,
+        _ => 1,
+    }
+}
+
 pub fn read_pattern(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
     // 1.15.4: processing patterns (their own item) are patterns too (before, the autocrafter
     // and the pattern disks ignored them).
@@ -208,14 +240,12 @@ pub fn read_pattern(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
     if in_keys.iter().all(Option::is_none) {
         return None;
     }
-    let is_processing = custom_data(stack)
+    let pattern_data = custom_data(stack)
         .and_then(|d| d.get(&PAT_KEY.into()).cloned())
-        .and_then(|t| match t {
-            Tag::Compound(c) => c.get(&"proc".into()).map(|_| true),
-            _ => None,
-        })
-        .unwrap_or(false);
-    Some(Pattern { inputs, in_keys, output, out_key, is_processing })
+        .and_then(|t| match t { Tag::Compound(c) => Some(c), _ => None });
+    let is_processing = pattern_data.as_ref().is_some_and(|c| c.get(&"proc".into()).is_some());
+    let mode = pattern_data.as_ref().map_or(if is_processing { 1 } else { 0 }, |c| pattern_mode_from_nbt(c, is_processing));
+    Some(Pattern { inputs, in_keys, output, out_key, is_processing, mode })
 }
 
 fn compound_snbt(c: &Compound) -> String {
@@ -239,6 +269,18 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
         PATTERN_ENCODED | PATTERN_PROCESSING if pattern_nbt(stack).is_some() => {
             let Some((cells, out)) = pattern_nbt(stack) else { return vec![tr!("rsh.empty_pattern").into()] };
             let mut v = Vec::new();
+            let mode = custom_data(stack)
+                .and_then(|d| d.get(&PAT_KEY.into()).cloned())
+                .and_then(|t| match t {
+                    Tag::Compound(c) => Some(pattern_mode_from_nbt(&c, c.get(&"proc".into()).is_some())),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            match mode {
+                2 => v.push(tr!("rsh.mode_stonecutter").into()),
+                3 => v.push(tr!("rsh.mode_smithing_table").into()),
+                _ => {}
+            }
             match host.item_from_snbt(&compound_snbt(&out)) {
                 Some(st) => v.push(tr!("rsh.makes_x", host.hover_name(&st), st.count())),
                 None => v.push(tr!("rsh.unknown_result").into()),
@@ -554,7 +596,7 @@ pub fn net_patterns(net: &crate::rsnet::Net, now: i64) -> Vec<(Key, Pattern)> {
             // skipped; another recipe for the same item stays, so the planner can try it
             // (oak or birch planks), as RS 2 does. Before, only the first pattern per item
             // ever reached the planner.
-            if !out.iter().any(|(_, q)| q.out_key == p.out_key && q.in_keys == p.in_keys && q.is_processing == p.is_processing) {
+            if !out.iter().any(|(_, q)| q.out_key == p.out_key && q.in_keys == p.in_keys && q.is_processing == p.is_processing && q.mode == p.mode) {
                 out.push((k.clone(), p));
             }
         }
@@ -918,6 +960,7 @@ fn job_to_nbt(j: &Job) -> Option<Tag> {
         sc.insert("cd".into(), Tag::String(s.crafter.0.as_str().into()));
         sc.insert("out".into(), Tag::String(s.pattern.out_key.as_str().into()));
         sc.insert("proc".into(), Tag::Byte(if s.pattern.is_processing { 1 } else { 0 }));
+        sc.insert("pattern_mode".into(), Tag::Int(s.pattern.mode as i32));
         if let Some(w) = s.waiting_at {
             sc.insert("wx".into(), Tag::Int(w[0]));
             sc.insert("wy".into(), Tag::Int(w[1]));
@@ -976,6 +1019,11 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
                 _ => String::new(),
             };
             let is_processing = matches!(sc.get(&"proc".into()), Some(Tag::Byte(1)));
+            let pattern_mode = match sc.get(&"pattern_mode".into()) {
+                Some(Tag::Int(v)) if is_processing => (*v).clamp(1, 3) as u8,
+                _ if is_processing => 1,
+                _ => 0,
+            };
             let waiting_at = match (sc.get(&"wx".into()), sc.get(&"wy".into()), sc.get(&"wz".into())) {
                 (Some(Tag::Int(x)), Some(Tag::Int(y)), Some(Tag::Int(z))) => Some([*x, *y, *z]),
                 _ => None,
@@ -989,7 +1037,7 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
                 _ => 1,
             };
             // Try to restore a live pattern from nearby autocrafters/storages by out_key.
-            let Some((crafter, pattern)) = restore_pattern(host, &cd, [cx, cy, cz], &out_key, is_processing, now) else {
+            let Some((crafter, pattern)) = restore_pattern(host, &cd, [cx, cy, cz], &out_key, is_processing, pattern_mode, now) else {
                 all = false;
                 continue;
             };
@@ -1006,11 +1054,20 @@ fn job_from_nbt(host: &dyn Host, c: &Compound, now: i64) -> Option<(Job, bool)> 
 
 /// Re-bind a saved step to a live pattern still present on an autocrafter / pattern storage
 /// (1.15.4: with the real game time, and the crafter it now comes from).
-fn restore_pattern(host: &dyn Host, dim: &str, pos: [i32; 3], out_key: &str, is_processing: bool, now: i64) -> Option<(Key, Pattern)> {
+fn restore_pattern(
+    host: &dyn Host,
+    dim: &str,
+    pos: [i32; 3],
+    out_key: &str,
+    is_processing: bool,
+    mode: u8,
+    now: i64,
+) -> Option<(Key, Pattern)> {
     let _ = host;
     let pats = known_patterns(dim, pos, now);
     pats.iter()
-        .find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing)
+        .find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing && p.mode == mode)
+        .or_else(|| pats.iter().find(|(_, p)| p.out_key == out_key && p.is_processing == is_processing))
         .or_else(|| pats.iter().find(|(_, p)| p.out_key == out_key))
         .cloned()
 }
@@ -1942,7 +1999,9 @@ fn pattern_from_compound(host: &dyn Host, c: &Compound) -> Option<Pattern> {
         inputs.push(None);
         in_keys.push(None);
     }
-    Some(Pattern { inputs, in_keys, output, out_key, is_processing: c.get(&"proc".into()).is_some() })
+    let is_processing = c.get(&"proc".into()).is_some();
+    let mode = pattern_mode_from_nbt(c, is_processing);
+    Some(Pattern { inputs, in_keys, output, out_key, is_processing, mode })
 }
 
 /// Write a list of patterns into a blank (or existing) disk. Returns the new stack.
@@ -1964,6 +2023,7 @@ pub fn write_disk_patterns(host: &dyn Host, mut disk: ItemStack, patterns: &[Pat
         pat.insert("out".into(), Tag::Compound(p.output.to_nbt(host)?));
         if p.is_processing {
             pat.insert("proc".into(), Tag::Byte(1));
+            pat.insert("modo_patron".into(), Tag::Int(p.mode.clamp(1, 3) as i32));
         }
         list.push(Tag::Compound(pat));
     }
@@ -3023,6 +3083,20 @@ impl BlockEntityPart for Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pattern_subtypes_are_compatible_with_legacy_processing_patterns() {
+        let mut nbt = Compound::new();
+        assert_eq!(pattern_mode_from_nbt(&nbt, false), 0);
+        assert_eq!(pattern_mode_from_nbt(&nbt, true), 1);
+
+        for mode in 1..=3 {
+            nbt.insert("modo_patron".into(), Tag::Int(mode));
+            assert_eq!(pattern_mode_from_nbt(&nbt, true), mode as u8);
+        }
+        nbt.insert("modo_patron".into(), Tag::Int(99));
+        assert_eq!(pattern_mode_from_nbt(&nbt, true), 3);
+    }
 
     fn r(out: &str, n: u64, ins: &[(&str, u64)]) -> Recipe {
         Recipe { output: out.into(), out_count: n, inputs: ins.iter().map(|(k, c)| (k.to_string(), *c)).collect() }
