@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.4.2-3b82f6?style=for-the-badge" alt="version 2.4.2">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.4.3-3b82f6?style=for-the-badge" alt="version 2.4.3">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--25-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-25">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -60,6 +60,9 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.4.3**
+- Compilado para la **Nightly 32847fd (27 de diciembre)**, la del juego actual: los bloques vuelven a soltarse al romperlos. El `.hmod` sin sufijo es para esa Nightly; el de sufijo `-nightly-2026-12-25` es para la anterior.
 
 **2.4.2**
 - **Pantallas como RS 2**:
@@ -213,6 +216,9 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.4.3**
+- Built for **Nightly 32847fd (December 27)**, the current game: blocks drop again when broken. The `.hmod` without a suffix is for that Nightly; the `-nightly-2026-12-25` one is for the previous.
 
 **2.4.2**
 - **Screens like RS 2**:
