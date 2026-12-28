@@ -66,6 +66,7 @@ SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 - Pattern Grid: Crafting, Processing, Stonecutter y Smithing Table.
 - JEI: transferencia de recetas de cortapiedras y herrería con subtipo persistente.
 - Portable Grid: textura original propia.
+- Traducciones completas para los seis locales regionales de español (Cortapiedras y Mesa de herrería).
 
 **2.5.0**
 - Comparado a fondo con **Refined Storage 3.5.0** (Fabric): todas sus pantallas, texturas, recetas y mecánicas (ver `GAP_ANALYSIS.md` en la rama).
