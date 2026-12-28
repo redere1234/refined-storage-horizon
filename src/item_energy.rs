@@ -78,7 +78,7 @@ pub fn drain(host: &mut dyn ServerHost, place: &ItemPlace, amount: u32) -> bool 
 /// leave a stale fixed inventory index in the wireless-menu state.
 pub fn wireless_grid_place(host: &dyn Host, player_id: u128) -> Option<ItemPlace> {
     let player = host.player(player_id)?;
-    let mut slots = player.inventory_slots(host).ok()?;
+    let mut slots = player.inventory_slots(host)?;
     slots.sort_by_key(|(slot, _)| if *slot < 9 { *slot } else { 100 + *slot });
 
     for (slot, stack) in slots {
