@@ -60,8 +60,8 @@ jobs:
         run: |
           set -euo pipefail
           if ! grep -q "panel_redstone_draw" src/almacen.rs; then
-            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --check
-            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --check --unidiff-zero
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --unidiff-zero
           fi
       - uses: actions/setup-python@v5
         with:
@@ -146,8 +146,8 @@ jobs:
         run: |
           set -euo pipefail
           if ! grep -q "panel_redstone_draw" src/almacen.rs; then
-            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --check
-            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --check --unidiff-zero
+            base64 -d .github/patches/grid-redstone.patch.gz.b64 | gzip -dc | git apply --unidiff-zero
           fi
 
       - name: Rust ${{ env.RUST_TOOLCHAIN }}
