@@ -41,7 +41,8 @@ pub const CONTROLLER_ENTITY: &str = "controlador_red";
 pub const CONTROLLER_MENU: &str = "refined_storage_horizon:controlador_red";
 pub const SLOTS: usize = 9;
 /// 1.19.0: the Crafter screen's status band, and its height.
-const CR_BAND: f32 = 14.0;
+/// 2.4.2: no status band: RS 2's Autocrafter has the inventory right under the patterns.
+const CR_BAND: f32 = 0.0;
 const CR_H: f32 = 137.0 + CR_BAND;
 /// 2.1.5: the side buttons live in 0..22 of the screen so their clicks land inside it; the
 /// panel itself starts here.
@@ -1711,38 +1712,48 @@ impl BlockEntityPart for Autocrafter {
                 almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 113.0 + CR_BAND);
             }
         }
-        // The name, or the one being typed; «Editar» at the right.
-        let edit = with(&EDITING, |e| e.clone());
-        match edit {
-            Some(buf) => {
-                draw.fill([o[0] + 6.0, o[1] + 5.0, 128.0, 11.0], 0xFF00_0000);
-                almacen::text_fit(draw, &format!("{buf}_"), [o[0] + 8.0, o[1] + 7.0], 124.0, 0xFFFF_FFFF, false);
-            }
-            None => almacen::text_fit(draw, &title, [o[0] + 7.0, o[1] + 7.0], 126.0, 0xFF40_4040, false),
-        }
-        draw.fill([o[0] + AC_EDIT[0], o[1] + AC_EDIT[1], AC_EDIT[2], AC_EDIT[3]], 0xFF00_0000);
-        draw.fill([o[0] + AC_EDIT[0] + 1.0, o[1] + AC_EDIT[1] + 1.0, AC_EDIT[2] - 2.0, AC_EDIT[3] - 2.0], 0xFF6F_6F6F);
-        let ew = draw.text_width(tr!("rsh.edit"));
-        draw.text(tr!("rsh.edit"), [o[0] + AC_EDIT[0] + (AC_EDIT[2] - ew) / 2.0, o[1] + AC_EDIT[1] + 2.0], 0xFFFF_FFFF, true);
-        if get(1) == 0 {
-            draw.text(tr!("rsh.no_energy_2"), [o[0] + 100.0, o[1] + 41.0], 0xFFC0_3030, false);
+        // 2.4.2: RS 2's header: the name, «Edit» right after it, the chain state at the right.
+        let chain = if get(1) == 0 {
+            (tr!("rsh.no_energy_2"), 0xFFC0_3030)
         } else if get(27) != 0 {
-            draw.text(tr!("rsh.locked"), [o[0] + 110.0, o[1] + 41.0], 0xFFC0_3030, false);
-        }
-        let chain = match get(28) {
-            1 => tr!("rsh.chained"),
-            2 => tr!("rsh.chain_head"),
-            _ => "",
+            (tr!("rsh.locked"), 0xFFC0_3030)
+        } else {
+            (match get(28) {
+                1 => tr!("rsh.chained"),
+                2 => tr!("rsh.chain_head"),
+                _ => tr!("rsh.not_chained"),
+            }, 0xFF40_4040)
         };
-        if !chain.is_empty() {
-            draw.text(chain, [o[0] + 8.0, o[1] + 41.0], 0xFF40_4040, false);
+        let cw = draw.text_width(chain.0);
+        draw.text(chain.0, [o[0] + 169.0 - cw, o[1] + 6.0], chain.1, false);
+        let ew = draw.text_width(tr!("rsh.edit"));
+        let bw = ew + 6.0;
+        let edit = with(&EDITING, |e| e.clone());
+        let name_room = (169.0 - cw - 6.0 - bw - 7.0).max(20.0);
+        let name_end = match edit {
+            Some(buf) => {
+                draw.fill([o[0] + 6.0, o[1] + 4.0, name_room + 2.0, 12.0], 0xFF00_0000);
+                almacen::text_fit(draw, &format!("{buf}_"), [o[0] + 8.0, o[1] + 6.0], name_room - 2.0, 0xFFFF_FFFF, false);
+                7.0 + name_room + 3.0
+            }
+            None => {
+                almacen::text_fit(draw, &title, [o[0] + 7.0, o[1] + 6.0], name_room, 0xFF40_4040, false);
+                7.0 + draw.text_width(&title).min(name_room) + 3.0
+            }
+        };
+        let r = [name_end, 4.0, bw, 13.0];
+        if let Ok(mut a) = AC_EDIT_AT.lock() {
+            *a = r;
         }
-        draw.text(tr!("rsh.inventory"), [o[0] + 7.0, o[1] + 43.0 + CR_BAND], 0xFF40_4040, false);
+        draw.fill([o[0] + r[0], o[1] + r[1], r[2], r[3]], 0xFF00_0000);
+        draw.fill([o[0] + r[0] + 1.0, o[1] + r[1] + 1.0, r[2] - 2.0, r[3] - 2.0], 0xFF6F_6F6F);
+        draw.text(tr!("rsh.edit"), [o[0] + r[0] + 3.0, o[1] + r[1] + 3.0], 0xFFFF_FFFF, true);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 43.0 + CR_BAND], 0xFF40_4040, false);
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
         let at = [event.at[0] - CR_X, event.at[1]];
-        if almacen::inside_rect(AC_EDIT, at) {
+        if almacen::inside_rect(ac_edit(), at) {
             let current = unpack_name(event.data.get(29..).unwrap_or(&[]));
             with(&EDITING, |e| *e = Some(current));
             return None;
@@ -1807,7 +1818,7 @@ impl BlockEntityPart for Autocrafter {
             event.lines.push(tr!("rsh.click_1_right_click_1").into());
             return;
         }
-        if almacen::inside_rect(AC_EDIT, at) {
+        if almacen::inside_rect(ac_edit(), at) {
             event.lines.push(tr!("rsh.edit_name").into());
             event.lines.push(tr!("rsh.type_and_press_enter_empty_the_machine_s").into());
             return;
@@ -1839,7 +1850,11 @@ pub fn our_screen(screen: &ScreenView<'_>) -> bool {
 const AC_LOCK: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
 const AC_VISIBLE: [f32; 4] = [-23.0, 27.0, 18.0, 18.0];
 const AC_PRIO: [f32; 4] = [-23.0, 49.0, 18.0, 18.0];
-const AC_EDIT: [f32; 4] = [136.0, 5.0, 34.0, 12.0];
+/// 2.4.2: RS 2 puts «Edit» right after the name; where it is drawn is kept for the clicks.
+static AC_EDIT_AT: Mutex<[f32; 4]> = Mutex::new([136.0, 4.0, 34.0, 13.0]);
+fn ac_edit() -> [f32; 4] {
+    AC_EDIT_AT.lock().map(|r| *r).unwrap_or([136.0, 4.0, 34.0, 13.0])
+}
 fn lock_names() -> [&'static str; 6] {
     [
     tr!("rsh.never"),
@@ -2081,11 +2096,15 @@ fn monitor_panels(host: &dyn Host, level: LevelRef, dim: &str, pos: [i32; 3], no
 static MON_SEL: Mutex<Option<HashMap<Key, usize>>> = Mutex::new(None);
 
 fn mon_selected(key: &Key, rows: &[JobRow]) -> Option<usize> {
+    // 2.4.2: as in RS 2, a task is always selected while there is one (the first by default).
+    if rows.is_empty() {
+        return None;
+    }
     with(&MON_SEL, |m| {
-        let s = m.get(key).copied()?;
+        let s = m.get(key).copied().unwrap_or(0);
         if s >= rows.len() {
             m.remove(key);
-            return None;
+            return Some(0);
         }
         Some(s)
     })
@@ -2172,25 +2191,77 @@ fn cancel_rows(rows: &[JobRow]) -> usize {
 
 /// Monitor buttons: 1 cancel all; 100 + n cancel job n of the list.
 pub const MB_CANCEL_ALL: i32 = 1;
+#[allow(dead_code)]
 pub const MB_PAGE_UP: i32 = 2;
+#[allow(dead_code)]
 pub const MB_PAGE_DOWN: i32 = 3;
 pub const MB_CANCEL: i32 = 100;
 pub const MB_BACK: i32 = 4;
 pub const MB_SELECT: i32 = 1000;
 /// Jobs shown per page.
+// 2.4.2: RS 2's Autocrafting Monitor layout (textures/gui/autocrafting_monitor.png).
+const RM_MX: f32 = 87.0;
+const RM_W: f32 = RM_MX + 254.0;
+const RM_H: f32 = 231.0;
+const RM_LEFT: [f32; 4] = [0.0, 0.0, 88.0, 182.0];
+const RM_LIST: [f32; 4] = [6.0, 6.0, 66.0, 170.0];
+const RM_LSCROLL: [f32; 4] = [73.0, 6.0, 12.0, 170.0];
+const RM_TASK_H: f32 = 22.0;
+const RM_TASKS: usize = 7;
+const RM_RSCROLL: [f32; 4] = [234.0, 19.0, 14.0, 181.0];
+const RM_CELL_W: f32 = 73.67;
+const RM_CELL_H: f32 = 30.0;
+const RM_CELL_ROWS: usize = 6;
+const RM_CANCEL: [f32; 4] = [6.0, 203.0, 47.0, 20.0];
+const RM_CANCEL_ALL: [f32; 4] = [57.0, 203.0, 63.0, 20.0];
+
+static MON_CELLS: Mutex<usize> = Mutex::new(0);
+fn mon_cell_scroll() -> usize {
+    *MON_CELLS.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn set_mon_cell_scroll(v: usize) {
+    *MON_CELLS.lock().unwrap_or_else(|e| e.into_inner()) = v;
+}
+
+/// RS 2's scroll bar: the dark track and the light handle.
+fn scrollbar(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], top: usize, total: usize, shown: usize) {
+    let (x, y) = (o[0] + r[0], o[1] + r[1]);
+    draw.fill([x, y, r[2], r[3]], 0xFF8B_8B8B);
+    let room = r[3] - 15.0;
+    let frac = if total > shown { top as f32 / (total - shown) as f32 } else { 0.0 };
+    let hy = y + 1.0 + room * frac.clamp(0.0, 1.0);
+    let on = total > shown;
+    draw.fill([x + 1.0, hy, r[2] - 2.0, 13.0], if on { 0xFFC6_C6C6 } else { 0xFFA0_A0A0 });
+    draw.fill([x + 1.0, hy, r[2] - 2.0, 1.0], 0xFFFF_FFFF);
+    draw.fill([x + 1.0, hy + 12.0, r[2] - 2.0, 1.0], 0xFF55_5555);
+    for k in 0..4 {
+        draw.fill([x + 3.0, hy + 4.0 + k as f32 * 2.0, r[2] - 6.0, 1.0], 0xFF55_5555);
+    }
+}
+
+#[allow(dead_code)]
 pub const MON_ROWS: usize = 5;
+#[allow(dead_code)]
 pub const MON_W: f32 = 176.0;
+#[allow(dead_code)]
 pub const MON_LIST: [f32; 4] = [7.0, 17.0, 162.0, 94.0];
+#[allow(dead_code)]
 pub const MON_ALL: [f32; 4] = [8.0, 115.0, 84.0, 14.0];
+#[allow(dead_code)]
 pub const MON_UP: [f32; 4] = [128.0, 115.0, 18.0, 14.0];
+#[allow(dead_code)]
 pub const MON_DOWN: [f32; 4] = [150.0, 115.0, 18.0, 14.0];
+#[allow(dead_code)]
 pub const MON_INV_Y: f32 = 144.0;
+#[allow(dead_code)]
 pub const MON_H: f32 = MON_INV_Y + 58.0 + 18.0 + 7.0;
 
+#[allow(dead_code)]
 fn mon_row_y(i: usize) -> f32 {
     MON_LIST[1] + 2.0 + i as f32 * 18.0
 }
 
+#[allow(dead_code)]
 fn mon_x_rect(i: usize) -> [f32; 4] {
     [MON_LIST[0] + MON_LIST[2] - 16.0, mon_row_y(i) + 3.0, 12.0, 12.0]
 }
@@ -2216,6 +2287,7 @@ fn button(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], label: &str, col
 }
 
 /// 1.43.0: each job's running time in seconds, in the order of [`monitor_rows_client`].
+#[allow(dead_code)]
 fn monitor_times_client() -> Vec<u64> {
     let (entries, status) = almacen::client_rows();
     let status = status.split('#').next().unwrap_or("").to_string();
@@ -2347,12 +2419,15 @@ impl BlockEntityPart for Monitor {
         }
     }
 
+    /// 2.4.2: RS 2's Autocrafting Monitor: the task list on the left, the selected task's
+    /// resources as cells on the right, «Cancel» and «Cancel all» under them; no inventory.
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
         Some(Screen {
-            width: MON_W,
-            height: MON_H,
+            width: RM_W,
+            height: RM_H,
             slots: vec![None],
-            inventory_y: MON_INV_Y,
+            // RS 2 shows no inventory: it is left far below the screen.
+            inventory_y: 4000.0,
             inventory_x: 8.0,
             own_labels: true,
             own_background: true,
@@ -2360,228 +2435,141 @@ impl BlockEntityPart for Monitor {
             recipe_book_toggle: None, ..Default::default() })
     }
 
-    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
         let _ = almacen::client_touch();
         let o = event.origin;
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        // The job count is right-aligned on the title line; the title stops before it.
-        let info = tr!("rsh.jobs", g(0));
-        let w = draw.text_width(&info);
-        almacen::machine_frame(draw, o, MON_W, MON_H, "");
-        almacen::text_fit(draw, tr!("rsh.autocrafting_monitor"), [o[0] + 8.0, o[1] + 6.0], MON_W - 16.0 - w - 4.0, 0xFF40_4040, false);
-        draw.text(&info, [o[0] + MON_W - 8.0 - w, o[1] + 6.0], 0xFF40_4040, false);
-        let l = MON_LIST;
-        // 1.26.0: RS 2's light list (autocrafting_monitor.png) instead of the dark screen.
-        almacen::draw_inset(draw, [o[0] + l[0], o[1] + l[1], l[2], l[3]], 0xFFDB_DBDB);
         let rows = monitor_rows_client();
-        let times = monitor_times_client();
-        // 1.44.0: RS 2's selected task: its resources, step by step.
-        if g(4) > 0 {
-            let sel = (g(4) - 1) as usize;
-            let steps = monitor_detail_client();
-            let pages = steps.len().div_ceil(MON_ROWS - 1).max(1);
-            let page = mon_page().min(pages - 1);
-            let title = rows.get(sel).map(|r| r.1.clone()).unwrap_or_default();
-            almacen::text_fit(draw, &tr!("rsh.resources", title), [o[0] + l[0] + 4.0, o[1] + l[1] + 4.0], l[2] - 8.0, 0xFF40_4040, false);
-            draw.fill([o[0] + l[0] + 1.0, o[1] + l[1] + 15.0, l[2] - 2.0, 1.0], 0xFF8B_8B8B);
-            for (i, (stack, name, left, state)) in steps.iter().skip(page * (MON_ROWS - 1)).take(MON_ROWS - 1).enumerate() {
-                let y = o[1] + mon_row_y(i + 1);
-                let x = o[0] + l[0] + 3.0;
-                let tint = match state {
-                    0 => 0x4040_80F0,
-                    1 => 0x40F0_C040,
-                    _ => 0,
-                };
-                if tint != 0 {
-                    draw.fill([o[0] + l[0] + 1.0, y - 1.0, l[2] - 2.0, 17.0], tint);
-                }
-                draw.fill([o[0] + l[0] + 1.0, y + 16.0, l[2] - 2.0, 1.0], 0xFF8B_8B8B);
-                let _ = draw.item_stack(stack, [x, y], 16.0);
-                almacen::text_fit(draw, name, [x + 19.0, y], 120.0, 0xFF40_4040, false);
-                let what = match state {
-                    0 => tr!("rsh.crafting_x", left),
-                    1 => tr!("rsh.processing_x", left),
-                    _ => tr!("rsh.scheduled_x", left),
-                };
-                draw.text(&what, [x + 19.0, y + 9.0], 0xFF60_6060, false);
+        let sel = (g(4) > 0).then(|| (g(4) - 1) as usize);
+        // Left: the task list (RS 2 draws it as its own panel beside the monitor).
+        almacen::machine_frame(draw, o, RM_LEFT[2], RM_LEFT[3], "");
+        let ll = RM_LIST;
+        almacen::draw_inset(draw, [o[0] + ll[0], o[1] + ll[1], ll[2], ll[3]], 0xFFDB_DBDB);
+        let lt = mon_page().min(rows.len().saturating_sub(RM_TASKS));
+        scrollbar(draw, o, RM_LSCROLL, lt, rows.len(), RM_TASKS);
+        for (i, (stack, name, done, total, _state)) in rows.iter().skip(lt).take(RM_TASKS).enumerate() {
+            let y = o[1] + ll[1] + 1.0 + i as f32 * RM_TASK_H;
+            let x = o[0] + ll[0] + 1.0;
+            let chosen = sel == Some(lt + i);
+            if chosen {
+                draw.fill([x, y, ll[2] - 2.0, RM_TASK_H], 0xFF2B_2B2B);
             }
-            if steps.is_empty() {
-                draw.text(tr!("rsh.finishing"), [o[0] + l[0] + 6.0, o[1] + l[1] + 22.0], 0xFF60_6060, false);
-            }
-            button(draw, o, MON_ALL, tr!("rsh.back"), 0xFF60_6090);
-            for (r, name, txt, dis) in [(MON_UP, "move_up", "<", page == 0), (MON_DOWN, "move_down", ">", page + 1 >= pages)] {
-                button(draw, o, r, "", 0xFFA8_A8A8);
-                let spr = format!("refined_storage_horizon:gui/rs/{name}{}", if dis { "_disabled" } else { "" });
-                let at = [o[0] + r[0] + (r[2] - 7.0) / 2.0, o[1] + r[1] + (r[3] - 7.0) / 2.0, 7.0, 7.0];
-                if !draw.sprite(&spr, [0.0, 0.0, 7.0, 7.0], at, None) {
-                    let w = draw.text_width(txt);
-                    draw.text(txt, [o[0] + r[0] + (r[2] - w) / 2.0, o[1] + r[1] + 3.0], 0xFFFF_FFFF, true);
-                }
-            }
-            let pg = format!("{}/{}", page + 1, pages);
-            let pw = draw.text_width(&pg);
-            draw.text(&pg, [o[0] + 124.0 - pw, o[1] + 118.0], 0xFF40_4040, false);
-            draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + MON_INV_Y - 11.0], 0xFF40_4040, false);
-            almacen::player_slots(draw, [o[0], o[1] + MON_INV_Y - 84.0]);
-            return;
-        }
-        let pages = rows.len().div_ceil(MON_ROWS).max(1);
-        let page = mon_page().min(pages - 1);
-        if rows.is_empty() {
-            draw.text(tr!("rsh.no_crafting_jobs"), [o[0] + l[0] + 6.0, o[1] + l[1] + 8.0], 0xFF40_4040, false);
-            almacen::text_fit(draw, &tr!("rsh.grids_on_the_network", g(3)), [o[0] + l[0] + 6.0, o[1] + l[1] + 20.0], l[2] - 12.0, 0xFF60_6060, false);
-            if g(2) != 0 {
-                draw.text(tr!("rsh.network_active_2"), [o[0] + l[0] + 6.0, o[1] + l[1] + 32.0], 0xFF2E_7D32, false);
-            } else {
-                draw.text(tr!("rsh.network_without_controller_energy"), [o[0] + l[0] + 6.0, o[1] + l[1] + 32.0], 0xFFB0_3030, false);
-            }
-        }
-        for (i, (stack, name, done, total, state)) in rows.iter().skip(page * MON_ROWS).take(MON_ROWS).enumerate() {
-            let y = o[1] + mon_row_y(i);
-            let x = o[0] + l[0] + 3.0;
-            // RS 2's row separator (autocrafting_monitor/row.png's bottom line).
-            draw.fill([o[0] + l[0] + 1.0, y + 16.0, l[2] - 2.0, 1.0], 0xFF8B_8B8B);
-            let _ = draw.item_stack(stack, [x, y], 16.0);
+            let _ = draw.item_stack(stack, [x + 2.0, y + 3.0], 16.0);
+            let col = if chosen { 0xFFFF_FFFF } else { 0xFF40_4040 };
             let mut label = name.clone();
-            while label.chars().count() > 3 && draw.text_width(&label) > 78.0 {
+            while label.chars().count() > 2 && draw.text_width(&label) * 0.6 > ll[2] - 24.0 {
                 label.pop();
             }
-            let color = match state {
-                0 => 0xFF40_4040,
-                2 => 0xFFA0_6000,
-                _ => 0xFF80_8080,
-            };
-            draw.text(&label, [x + 19.0, y], color, false);
-            let prog = format!("{done}/{total}");
-            let pw = draw.text_width(&prog);
-            draw.text(&prog, [x + 140.0 - pw, y], color, false);
-            let frac = if *total == 0 { 0.0 } else { (*done as f32 / *total as f32).clamp(0.0, 1.0) };
-            almacen::usage_bar(draw, [x + 19.0, y + 10.0, 102.0, 5.0], frac);
-            // 1.43.0: RS 2's running time (m:ss) while it runs.
-            let secs = times.get(page * MON_ROWS + i).copied().unwrap_or(0);
-            let clock = format!("{}:{:02}", secs / 60, secs % 60);
-            let tag = match state {
-                1 => "cola",
-                _ => clock.as_str(),
-            };
-            if !tag.is_empty() {
-                draw.text(tag, [x + 124.0, y + 9.0], 0xFF80_8080, false);
-            }
-            let xr = mon_x_rect(i);
-            if !draw.sprite("refined_storage_horizon:gui/rs/cancel", [0.0, 0.0, 12.0, 12.0], [o[0] + xr[0], o[1] + xr[1], 12.0, 12.0], None) {
-                button(draw, o, xr, "x", 0xFFB0_3030);
-            }
+            draw.text_scaled(&label, [x + 21.0, y + 5.0], col, false, 0.6);
+            let pct = if *total == 0 { 0 } else { (*done * 100 / *total).min(100) };
+            draw.text_scaled(&format!("{pct}%"), [x + 21.0, y + 11.0], col, false, 0.6);
         }
-        button(draw, o, MON_ALL, tr!("rsh.cancel_all"), if rows.is_empty() { 0xFF80_8080 } else { 0xFFB0_3030 });
-        for (r, name, txt, dis) in [(MON_UP, "move_up", "<", page == 0), (MON_DOWN, "move_down", ">", page + 1 >= pages)] {
-            button(draw, o, r, "", 0xFFA8_A8A8);
-            let spr = format!("refined_storage_horizon:gui/rs/{name}{}", if dis { "_disabled" } else { "" });
-            let at = [o[0] + r[0] + (r[2] - 7.0) / 2.0, o[1] + r[1] + (r[3] - 7.0) / 2.0, 7.0, 7.0];
-            if !draw.sprite(&spr, [0.0, 0.0, 7.0, 7.0], at, None) {
-                let w = draw.text_width(txt);
-                draw.text(txt, [o[0] + r[0] + (r[2] - w) / 2.0, o[1] + r[1] + 3.0], 0xFFFF_FFFF, true);
-            }
+        // Right: RS 2's monitor texture, its title and the resource cells.
+        let mx = o[0] + RM_MX;
+        if !draw.sprite("refined_storage_horizon:gui/rs/autocrafting_monitor", [0.0, 0.0, 254.0, 231.0], [mx, o[1], 254.0, 231.0], None) {
+            almacen::machine_frame(draw, [mx, o[1]], 254.0, 231.0, "");
+            almacen::draw_inset(draw, [mx + 7.0, o[1] + 19.0, 222.0, 181.0], 0xFFDB_DBDB);
         }
-        let pg = format!("{}/{}", page + 1, pages);
-        let pw = draw.text_width(&pg);
-        draw.text(&pg, [o[0] + 124.0 - pw, o[1] + 118.0], 0xFF40_4040, false);
-        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + MON_INV_Y - 11.0], 0xFF40_4040, false);
-        almacen::player_slots(draw, [o[0], o[1] + MON_INV_Y - 84.0]);
+        almacen::text_fit(draw, tr!("rsh.autocrafting_monitor"), [mx + 8.0, o[1] + 7.0], 220.0, 0xFF40_4040, false);
+        let steps = if sel.is_some() { monitor_detail_client() } else { Vec::new() };
+        let cells_top = steps.len().div_ceil(3);
+        let ct = mon_cell_scroll().min(cells_top.saturating_sub(RM_CELL_ROWS));
+        scrollbar(draw, [mx, o[1]], RM_RSCROLL, ct, cells_top, RM_CELL_ROWS);
+        if rows.is_empty() {
+            let msg = if g(2) != 0 { tr!("rsh.no_crafting_jobs") } else { tr!("rsh.network_without_controller_energy") };
+            draw.text(msg, [mx + 12.0, o[1] + 24.0], 0xFF60_6060, false);
+        }
+        for (k, (stack, _name, left, state)) in steps.iter().skip(ct * 3).take(RM_CELL_ROWS * 3).enumerate() {
+            let cx = mx + 8.0 + (k % 3) as f32 * RM_CELL_W;
+            let cy = o[1] + 20.0 + (k / 3) as f32 * RM_CELL_H;
+            let bg = match state {
+                1 => 0xFFDA_EAF6,
+                2 => 0xFFE9_E5C9,
+                _ => 0,
+            };
+            if bg != 0 {
+                draw.fill([cx, cy, RM_CELL_W - 1.0, RM_CELL_H - 1.0], bg);
+            }
+            draw.fill([cx + RM_CELL_W - 1.0, cy, 1.0, RM_CELL_H], 0xFF8B_8B8B);
+            draw.fill([cx, cy + RM_CELL_H - 1.0, RM_CELL_W, 1.0], 0xFF8B_8B8B);
+            let _ = draw.item_stack(stack, [cx + 2.0, cy + 7.0], 16.0);
+            let what = match state {
+                0 => tr!("rsh.mon_crafting", left),
+                1 => tr!("rsh.mon_processing", left),
+                _ => tr!("rsh.mon_scheduled", left),
+            };
+            draw.text_scaled(&what, [cx + 21.0, cy + 9.0], 0xFF40_4040, false, 0.6);
+        }
+        let has = sel.is_some();
+        button(draw, [mx, o[1]], RM_CANCEL, tr!("rsh.cancel"), if has { 0xFF6F_6F6F } else { 0xFF9A_9A9A });
+        button(draw, [mx, o[1]], RM_CANCEL_ALL, tr!("rsh.cancel_all"), if rows.is_empty() { 0xFF9A_9A9A } else { 0xFF6F_6F6F });
+        let _ = host;
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
         let at = event.at;
         let rows = monitor_rows_client();
-        if event.data.get(4).copied().unwrap_or(0) > 0 {
-            let steps = monitor_detail_client().len();
-            let pages = steps.div_ceil(MON_ROWS - 1).max(1);
-            let page = mon_page().min(pages - 1);
-            if almacen::inside_rect(MON_ALL, at) {
-                set_mon_page(0);
-                return Some(MB_BACK);
-            }
-            if almacen::inside_rect(MON_UP, at) {
-                set_mon_page(page.saturating_sub(1));
-            } else if almacen::inside_rect(MON_DOWN, at) {
-                set_mon_page((page + 1).min(pages - 1));
-            }
-            return None;
+        let sel = event.data.get(4).copied().unwrap_or(0);
+        let rel = [at[0] - RM_MX, at[1]];
+        if almacen::inside_rect(RM_CANCEL, rel) {
+            return (sel > 0).then(|| MB_CANCEL + sel - 1);
         }
-        let pages = rows.len().div_ceil(MON_ROWS).max(1);
-        let page = mon_page().min(pages - 1);
-        if almacen::inside_rect(MON_ALL, at) {
+        if almacen::inside_rect(RM_CANCEL_ALL, rel) {
             return Some(MB_CANCEL_ALL);
         }
-        if almacen::inside_rect(MON_UP, at) {
-            set_mon_page(page.saturating_sub(1));
-            return Some(MB_PAGE_UP);
+        // The scroll bars: the upper half goes up, the lower half down.
+        let r = RM_LSCROLL;
+        if almacen::inside_rect(r, at) {
+            let top = mon_page().min(rows.len().saturating_sub(RM_TASKS));
+            set_mon_page(if at[1] < r[1] + r[3] / 2.0 { top.saturating_sub(1) } else { (top + 1).min(rows.len().saturating_sub(RM_TASKS)) });
+            return None;
         }
-        if almacen::inside_rect(MON_DOWN, at) {
-            set_mon_page((page + 1).min(pages - 1));
-            return Some(MB_PAGE_DOWN);
+        let r = RM_RSCROLL;
+        if almacen::inside_rect(r, rel) {
+            let n = monitor_detail_client().len().div_ceil(3).saturating_sub(RM_CELL_ROWS);
+            let top = mon_cell_scroll().min(n);
+            set_mon_cell_scroll(if rel[1] < r[1] + r[3] / 2.0 { top.saturating_sub(1) } else { (top + 1).min(n) });
+            return None;
         }
-        let shown = rows.len().saturating_sub(page * MON_ROWS).min(MON_ROWS);
-        for i in 0..shown {
-            if almacen::inside_rect(mon_x_rect(i), at) {
-                return Some(MB_CANCEL + (page * MON_ROWS + i) as i32);
-            }
-            // 1.44.0: a click on the row opens its resources (RS 2's task list).
-            let y = mon_row_y(i);
-            if at[0] >= MON_LIST[0] && at[0] < MON_LIST[0] + MON_LIST[2] && at[1] >= y && at[1] < y + 18.0 {
-                set_mon_page(0);
-                return Some(MB_SELECT + (page * MON_ROWS + i) as i32);
+        let ll = RM_LIST;
+        if at[0] >= ll[0] && at[0] < ll[0] + ll[2] && at[1] >= ll[1] && at[1] < ll[1] + ll[3] {
+            let lt = mon_page().min(rows.len().saturating_sub(RM_TASKS));
+            let i = ((at[1] - ll[1] - 1.0) / RM_TASK_H).floor().max(0.0) as usize + lt;
+            if i < rows.len() {
+                set_mon_cell_scroll(0);
+                return Some(MB_SELECT + i as i32);
             }
         }
         None
     }
 
     fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
-        let start = event.lines.len();
-        #[allow(clippy::redundant_closure_call)]
-        (|| {
         let at = event.at;
-        if event.data.get(4).copied().unwrap_or(0) > 0 {
-            if almacen::inside_rect(MON_ALL, at) {
-                event.lines.push(tr!("rsh.back_to_the_job_list").into());
-            }
-            return;
-        }
-        if almacen::inside_rect(MON_ALL, at) {
-            event.lines.push(tr!("rsh.cancel_all_jobs_in_the_area").into());
-            return;
-        }
         let rows = monitor_rows_client();
-        let pages = rows.len().div_ceil(MON_ROWS).max(1);
-        let page = mon_page().min(pages - 1);
-        let shown = rows.len().saturating_sub(page * MON_ROWS).min(MON_ROWS);
-        for i in 0..shown {
-            let (_, name, done, total, state) = &rows[page * MON_ROWS + i];
-            if almacen::inside_rect(mon_x_rect(i), at) {
-                event.lines.push(tr!("rsh.cancel_2", name));
-                return;
-            }
-            let y = mon_row_y(i);
-            if at[0] >= MON_LIST[0] && at[0] < MON_LIST[0] + MON_LIST[2] && at[1] >= y && at[1] < y + 18.0 {
+        let ll = RM_LIST;
+        if at[0] >= ll[0] && at[0] < ll[0] + ll[2] && at[1] >= ll[1] && at[1] < ll[1] + ll[3] {
+            let lt = mon_page().min(rows.len().saturating_sub(RM_TASKS));
+            let i = ((at[1] - ll[1] - 1.0) / RM_TASK_H).floor().max(0.0) as usize + lt;
+            if let Some((_, name, done, total, _)) = rows.get(i) {
                 event.lines.push(name.clone());
-                event.lines.push(tr!("rsh.crafts", done, total));
-                event.lines.push(tr!("rsh.click_see_its_resources").into());
-                event.lines.push(match state {
-                    0 => tr!("rsh.running").to_string(),
-                    2 => tr!("rsh.waiting_for_the_machine_processing_patte").to_string(),
-                    _ => tr!("rsh.queued").to_string(),
-                });
-                return;
+                event.lines.push(format!("§7{}", tr!("rsh.crafts", done, total)));
+            }
+            return;
+        }
+        let rel = [at[0] - RM_MX, at[1]];
+        if event.data.get(4).copied().unwrap_or(0) > 0 && rel[0] >= 8.0 && rel[1] >= 20.0 {
+            let steps = monitor_detail_client();
+            let ct = mon_cell_scroll().min(steps.len().div_ceil(3).saturating_sub(RM_CELL_ROWS));
+            let col = ((rel[0] - 8.0) / RM_CELL_W).floor() as usize;
+            let row = ((rel[1] - 20.0) / RM_CELL_H).floor() as usize;
+            if col < 3 && row < RM_CELL_ROWS
+                && let Some((_, name, _, _)) = steps.get((ct + row) * 3 + col)
+            {
+                event.lines.push(name.clone());
             }
         }
-        if almacen::inside_rect(MON_LIST, at) {
-            event.lines.push(tr!("rsh.crafting_queue_of_the_network_s_grids").into());
-            event.lines.push(tr!("rsh.the_ones_joined_by_cable").into());
-            event.lines.push(tr!("rsh.shift_right_click_the_block_cancel_all").into());
-        }
-    })();
-        crate::almacen::compact_tip(_host, &mut event.lines, start);
     }
 }
 

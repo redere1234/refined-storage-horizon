@@ -2368,6 +2368,7 @@ pub(crate) fn machine_frame(draw: &mut dyn DrawContext, o: [f32; 2], w: f32, h: 
 }
 
 
+#[allow(dead_code)]
 pub(crate) fn usage_bar(draw: &mut dyn DrawContext, r: [f32; 4], frac: f32) {
     draw.fill(r, 0xFF37_3737);
     draw.fill([r[0] + 1.0, r[1] + 1.0, r[2] - 2.0, r[3] - 2.0], 0xFF8B_8B8B);
@@ -3754,7 +3755,8 @@ pub fn layout(kind: Kind, size: u8) -> Layout {
             l.h = grid_end + RS_BOTTOM_CRAFT;
         }
         Kind::Crafting => {
-            l.mode = [MX + 171.0, grid_end + 31.0, 18.0, 18.0];
+            // 2.4.2: RS 2's pattern type tabs at the right: crafting, then processing.
+            l.mode = [MX + 171.0, grid_end + 5.0, 18.0, 37.0];
             l.proc_out = [MX + 69.0, grid_end + 13.0];
             // 1.25.0: Refined Storage 2's pattern grid: its crafting sprite at (12, 12) in the
             // big box, the pattern slots at 152, 87 / 152, 123, the inventory at 168.
@@ -4782,15 +4784,18 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             let e = l.encode;
             let edst = [o[0] + e[0], o[1] + e[1], 16.0, 16.0];
             if !plain {
-                // 1.39.0: the mode button (crafting table / furnace), RS 2's pattern type.
-                let m = l.mode;
-                let mdst = [o[0] + m[0], o[1] + m[1], 18.0, 18.0];
-                if !draw.sprite(RS_SIDE_BUTTON, [0.0, 0.0, 18.0, 18.0], mdst, None) {
-                    draw.fill(mdst, 0xFFA8_A8A8);
-                }
-                let icon_id = if proc { "minecraft:furnace" } else { "minecraft:crafting_table" };
-                if let Some(k) = Identifier::parse(icon_id).ok().and_then(|i| host.item_key(&i)) {
-                    draw.item(k, [mdst[0] + 1.0, mdst[1] + 1.0], 16.0);
+                // 2.4.2: RS 2's pattern type tabs (crafting table, furnace), the chosen one lit.
+                for (i, icon_id) in ["minecraft:crafting_table", "minecraft:furnace"].iter().enumerate() {
+                    let m = l.mode;
+                    let mdst = [o[0] + m[0], o[1] + m[1] + i as f32 * 19.0, 18.0, 18.0];
+                    let on = (i == 1) == proc;
+                    let tex = if on { RS_SIDE_BUTTON_ON } else { RS_SIDE_BUTTON };
+                    if !draw.sprite(tex, [0.0, 0.0, 18.0, 18.0], mdst, None) {
+                        draw.fill(mdst, if on { 0xFF8F_A8D8 } else { 0xFFA8_A8A8 });
+                    }
+                    if let Some(k) = Identifier::parse(icon_id).ok().and_then(|i| host.item_key(&i)) {
+                        draw.item(k, [mdst[0] + 1.0, mdst[1] + 1.0], 16.0);
+                    }
                 }
             }
             if plain {
@@ -4878,7 +4883,9 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
         if kind == Kind::Crafting && !plain {
             if inside(l.mode, at) {
                 s.focused = false;
-                return Some(B_MODE);
+                // Only the other tab changes the type.
+                let second = at[1] >= l.mode[1] + 19.0;
+                return if second != proc { Some(B_MODE) } else { None };
             }
             if proc {
                 let p = l.proc_out;

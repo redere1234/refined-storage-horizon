@@ -1410,5 +1410,11 @@
   "rsh.search_rs2_title": "Busca entre los recursos del almacenamiento.",
   "rsh.search_rs2_mod": "Usa '@' para filtrar recursos de un mod concreto",
   "rsh.search_rs2_tag": "Usa '#' para filtrar recursos con una etiqueta concreta",
-  "rsh.search_rs2_tooltip": "Usa '$' para filtrar recursos con un texto de descripción concreto"
+  "rsh.search_rs2_tooltip": "Usa '$' para filtrar recursos con un texto de descripción concreto",
+  "rsh.disk_if_in": "Entrada",
+  "rsh.disk_if_out": "Salida",
+  "rsh.not_chained": "Sin encadenar",
+  "rsh.mon_crafting": "Fabricando: %s",
+  "rsh.mon_processing": "Procesando: %s",
+  "rsh.mon_scheduled": "Programado: %s"
 }

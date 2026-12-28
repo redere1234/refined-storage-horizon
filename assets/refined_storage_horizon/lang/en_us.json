@@ -1410,5 +1410,11 @@
   "rsh.search_rs2_title": "Search through resources in storage.",
   "rsh.search_rs2_mod": "Use '@' to filter for resources from a specific mod",
   "rsh.search_rs2_tag": "Use '#' to filter for resources with a specific tag",
-  "rsh.search_rs2_tooltip": "Use '$' to filter for resources with a specific tooltip"
+  "rsh.search_rs2_tooltip": "Use '$' to filter for resources with a specific tooltip",
+  "rsh.disk_if_in": "In",
+  "rsh.disk_if_out": "Out",
+  "rsh.not_chained": "Not chained",
+  "rsh.mon_crafting": "Crafting: %s",
+  "rsh.mon_processing": "Processing: %s",
+  "rsh.mon_scheduled": "Scheduled: %s"
 }

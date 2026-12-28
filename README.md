@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.4.1-3b82f6?style=for-the-badge" alt="version 2.4.1">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.4.2-3b82f6?style=for-the-badge" alt="version 2.4.2">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--25-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-25">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -60,6 +60,14 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.4.2**
+- **Pantallas como RS 2**:
+  - **Monitor de autofabricación**: rehecho como el de RS 2: lista de tareas a la izquierda (con su porcentaje), celdas con los recursos de la tarea elegida a la derecha (Programado / Procesando / Fabricando, con sus colores), botones «Cancelar» y «Cancelar todo» y sin inventario. Siempre hay una tarea elegida mientras haya alguna.
+  - **Interfaz de discos**: fila de filtro arriba, columnas «Entrada» y «Salida» de 3 discos con la flecha entre ellas, y los botones de redstone, transferencia, filtro y difuso a la izquierda por fuera, como RS 2. Lo que hubiera en los huecos viejos pasa solo a los visibles.
+  - **Autofabricador**: «Editar» justo después del nombre y el estado de cadena a la derecha («Sin encadenar», «Encadenado»…), sin la franja vacía antes del inventario.
+  - **Rejilla de patrones**: las pestañas de tipo (mesa de trabajo y horno) a la derecha, una debajo de otra, con la elegida iluminada.
+  - **Interfaz**: sin la etiqueta «Exportando», como RS 2.
 
 **2.4.1**
 - **Autofabricación que sobrevive al salir del mundo**: los trabajos en curso se guardan siempre en la Rejilla que los lanzó y se reanudan al volver (antes, si no cambiaba nada más, la cola no se guardaba y al salir y entrar se perdía).
@@ -205,6 +213,14 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.4.2**
+- **Screens like RS 2**:
+  - **Autocrafting Monitor**: rebuilt like RS 2's: task list on the left (with its percentage), the chosen task's resources as cells on the right (Scheduled / Processing / Crafting, with their colours), «Cancel» and «Cancel all» buttons and no inventory. A task is always selected while there is one.
+  - **Disk Interface**: filter row on top, «In» and «Out» columns of 3 discs with the arrow between them, and the redstone, transfer, filter and fuzzy buttons outside on the left, like RS 2. Discs in the old extra slots move to the visible ones by themselves.
+  - **Autocrafter**: «Edit» right after the name and the chain state on the right («Not chained», «Chained»…), without the empty band before the inventory.
+  - **Pattern Grid**: the type tabs (crafting table and furnace) on the right, one under the other, the chosen one lit.
+  - **Interface**: no «Exporting» label, like RS 2.
 
 **2.4.1**
 - **Autocrafting survives leaving the world**: running jobs are always saved in the Grid that started them and resume when you come back (before, if nothing else changed, the queue wasn't saved and was lost on rejoin).

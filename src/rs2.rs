@@ -968,6 +968,18 @@ impl BlockEntityPart for DiskInterface {
         if event.entity.items.len() < 12 {
             event.entity.items.resize(12, None);
         }
+        // 2.4.2: RS 2 has 3 discs in and 3 out; what a 2.4.1 interface held in its old extra
+        // slots moves to the visible ones as they free up.
+        for (hidden, shown) in [(3..6, 0..3), (9..12, 6..9)] {
+            for h in hidden {
+                if event.entity.items[h].is_none() {
+                    continue;
+                }
+                if let Some(j) = shown.clone().find(|&j| event.entity.items[j].is_none()) {
+                    event.entity.items[j] = event.entity.items[h].take();
+                }
+            }
+        }
         let mut moved = 0u64;
         let mut working = 0;
         // 1.43.0: RS 2's redstone mode, transfer mode and filter.
@@ -977,7 +989,7 @@ impl BlockEntityPart for DiskInterface {
         let passes = |id: &str, key: Option<&str>| filter.passes(id, key);
         if ok && !redstone_off && extract_mode {
             // From the network into the disc, until it is full or nothing passes.
-            for i in 0..6 {
+            for i in 0..3 {
                 let Some(disk) = event.entity.items[i].clone() else { continue };
                 let id = disk.item().id(&*host);
                 let mut done = true;
@@ -1036,7 +1048,7 @@ impl BlockEntityPart for DiskInterface {
                     }
                 }
                 if done {
-                    if let Some(j) = (6..12).find(|&j| event.entity.items[j].is_none()) {
+                    if let Some(j) = (6..9).find(|&j| event.entity.items[j].is_none()) {
                         event.entity.items[j] = event.entity.items[i].take();
                     }
                 } else {
@@ -1049,7 +1061,7 @@ impl BlockEntityPart for DiskInterface {
             }
         }
         if ok && !redstone_off && !extract_mode {
-            for i in 0..6 {
+            for i in 0..3 {
                 let Some(disk) = event.entity.items[i].clone() else { continue };
                 let id = disk.item().id(&*host);
                 let empty;
@@ -1091,7 +1103,7 @@ impl BlockEntityPart for DiskInterface {
                     empty = true;
                 }
                 if empty {
-                    if let Some(j) = (6..12).find(|&j| event.entity.items[j].is_none()) {
+                    if let Some(j) = (6..9).find(|&j| event.entity.items[j].is_none()) {
                         event.entity.items[j] = event.entity.items[i].take();
                     }
                 } else {
@@ -1118,8 +1130,9 @@ impl BlockEntityPart for DiskInterface {
         }
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        let mut s: Vec<Option<[f32; 2]>> = (0..6).map(|i| Some([26.0 + (i % 3) as f32 * 18.0, 22.0 + (i / 3) as f32 * 18.0])).collect();
-        s.extend((0..6).map(|i| Some([98.0 + (i % 3) as f32 * 18.0, 22.0 + (i / 3) as f32 * 18.0])));
+        // 2.4.2: RS 2's Disk Interface: the filter row on top, «In» and «Out» columns of three.
+        let mut s: Vec<Option<[f32; 2]>> = (0..6).map(|i| (i < 3).then(|| [DIF_IN_X, DIF_COL_Y + i as f32 * 18.0])).collect();
+        s.extend((0..6).map(|i| (i < 3).then(|| [DIF_OUT_X, DIF_COL_Y + i as f32 * 18.0])));
         Some(simple_screen(s, DIF_INV_Y))
     }
     fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
@@ -1128,12 +1141,11 @@ impl BlockEntityPart for DiskInterface {
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
         frame(draw, o, DIF_INV_Y, tr!("rsh.disk_interface"));
-        // 1.43.0: RS 2's buttons and filter row.
+        // RS 2's side buttons, outside on the left: redstone, transfer, filter mode, fuzzy.
         crate::rscfg::button(draw, o, DIF_RS, crate::rscfg::IC_RS[g(3).clamp(0, 2) as usize]);
         crate::rscfg::button(draw, o, DIF_TRANSFER, crate::rscfg::IC_TRANSFER[g(4).clamp(0, 1) as usize]);
         crate::rscfg::button(draw, o, DIF_MODE, crate::rscfg::IC_FILTER[(g(5) & 1) as usize]);
-        crate::rscfg::exact_mark(draw, o, DIF_MODE, g(5));
-        draw.text(tr!("rsh.filter"), [o[0] + 8.0, o[1] + DIF_FILTER[1] - 10.0], DARK, false);
+        crate::rscfg::exact_button(draw, o, DIF_FUZZY, if g(5) & 2 != 0 { crate::rscfg::IC_EXACT } else { crate::rscfg::IC_FUZZY });
         let filter = almacen::client_touch();
         for k in 0..9 {
             let x = o[0] + 8.0 + 18.0 * k as f32;
@@ -1142,23 +1154,19 @@ impl BlockEntityPart for DiskInterface {
                 draw.item(key, [x, o[1] + DIF_FILTER[1] + 1.0], 16.0);
             }
         }
-        for i in 0..6 {
-            draw_slot(draw, o[0] + 25.0 + (i % 3) as f32 * 18.0, o[1] + 21.0 + (i / 3) as f32 * 18.0);
-            draw_slot(draw, o[0] + 97.0 + (i % 3) as f32 * 18.0, o[1] + 21.0 + (i / 3) as f32 * 18.0);
+        draw.text(tr!("rsh.disk_if_in"), [o[0] + DIF_IN_X, o[1] + DIF_COL_Y - 10.0], DARK, false);
+        draw.text(tr!("rsh.disk_if_out"), [o[0] + DIF_OUT_X, o[1] + DIF_COL_Y - 10.0], DARK, false);
+        for i in 0..3 {
+            draw_slot(draw, o[0] + DIF_IN_X - 1.0, o[1] + DIF_COL_Y - 1.0 + i as f32 * 18.0);
+            draw_slot(draw, o[0] + DIF_OUT_X - 1.0, o[1] + DIF_COL_Y - 1.0 + i as f32 * 18.0);
         }
-        draw.text("→", [o[0] + 84.0, o[1] + 31.0], DARK, false);
-        let line = if g(0) == 0 {
-            (tr!("rsh.the_network_is_not_working").to_string(), 0xFFB0_2020)
-        } else if g(6) != 0 {
-            (tr!("rsh.turned_off_by_redstone").to_string(), 0xFFB0_2020)
-        } else if g(1) > 0 && g(4) != 0 {
-            (tr!("rsh.filling_0_5_s", g(2)), 0xFF2E_7D32)
-        } else if g(1) > 0 {
-            (tr!("rsh.emptying_0_5_s", g(2)), 0xFF2E_7D32)
-        } else {
-            (tr!("rsh.put_disks_on_the_left").to_string(), 0xFF80_8080)
-        };
-        text_fit(draw, &line.0, [o[0] + 8.0, o[1] + 57.0], 160.0, line.1, false);
+        // RS 2's grey arrow between the columns.
+        let (ax, ay) = (o[0] + 75.0, o[1] + DIF_COL_Y + 21.0);
+        draw.fill([ax, ay + 2.0, 10.0, 4.0], 0xFF8B_8B8B);
+        for k in 0..5 {
+            let kf = k as f32;
+            draw.fill([ax + 10.0 + kf, ay - 1.0 + kf, 1.0, 10.0 - 2.0 * kf], 0xFF8B_8B8B);
+        }
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
         use crate::rscfg::{B_RS, B_TRANSFER, with_right};
@@ -1170,6 +1178,9 @@ impl BlockEntityPart for DiskInterface {
         }
         if inside_rect(DIF_MODE, e.at) {
             return Some(if e.right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
+        }
+        if inside_rect(DIF_FUZZY, e.at) {
+            return Some(almacen::B_FILTER_EXACT);
         }
         if inside_rect(DIF_FILTER, e.at) {
             return Some(almacen::B_FILTER);
@@ -1187,6 +1198,8 @@ impl BlockEntityPart for DiskInterface {
             e.lines.push(tr!("rsh.the_disk_moves_to_the_right_when_done").into());
         } else if inside_rect(DIF_MODE, at) {
             e.lines.extend(crate::rscfg::filter_mode_tip_packed(g(5)));
+        } else if inside_rect(DIF_FUZZY, at) {
+            e.lines.push(crate::rscfg::exact_line(g(5) & 2 != 0));
         } else if inside_rect(DIF_FILTER, at) {
             e.lines.push(tr!("rsh.filter_up_to_9").into());
             e.lines.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
@@ -1201,11 +1214,16 @@ impl BlockEntityPart for DiskInterface {
     }
 }
 
-const DIF_INV_Y: f32 = 112.0;
-const DIF_RS: [f32; 4] = [5.0, 21.0, 18.0, 18.0];
-const DIF_TRANSFER: [f32; 4] = [5.0, 40.0, 18.0, 18.0];
-const DIF_MODE: [f32; 4] = [153.0, 21.0, 18.0, 18.0];
-const DIF_FILTER: [f32; 4] = [7.0, 76.0, 162.0, 18.0];
+// 2.4.2: RS 2's Disk Interface layout (textures/gui/disk_interface.png).
+const DIF_INV_Y: f32 = 127.0;
+const DIF_RS: [f32; 4] = [-21.0, 5.0, 18.0, 18.0];
+const DIF_TRANSFER: [f32; 4] = [-21.0, 25.0, 18.0, 18.0];
+const DIF_MODE: [f32; 4] = [-21.0, 45.0, 18.0, 18.0];
+const DIF_FUZZY: [f32; 4] = [-21.0, 65.0, 18.0, 18.0];
+const DIF_FILTER: [f32; 4] = [7.0, 17.0, 162.0, 18.0];
+const DIF_IN_X: f32 = 43.0;
+const DIF_OUT_X: f32 = 115.0;
+const DIF_COL_Y: f32 = 55.0;
 
 // ----------------------------------------------------------------- Monitor de almacenamiento
 

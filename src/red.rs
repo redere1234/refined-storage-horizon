@@ -1337,7 +1337,7 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
             almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
         }
         almacen::text_fit(draw, tr!("rsh.interface"), at(7.0, 7.0), 162.0, 0xFF40_4040, false);
-        draw.text(tr!("rsh.exporting"), at(7.0, IF_OUT_Y - 11.0), 0xFF40_4040, false);
+        // 2.4.2: RS 2 has no label over the exported row.
         draw.text(tr!("rsh.inventory"), at(7.0, 89.0), 0xFF40_4040, false);
         for k in 0..IF_N {
             let Some((id, n)) = filter.get(k).and_then(|e| e.split_once('*')) else { continue };
