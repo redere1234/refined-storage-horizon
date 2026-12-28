@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.5.0-3b82f6?style=for-the-badge" alt="version 2.5.1">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.5.2-3b82f6?style=for-the-badge" alt="version 2.5.2">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,13 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.5.2**
+- Portable Grid: batería nativa recargable de 1.000 FE, con coste de 5 FE al abrir y por operación de inserción/extracción; la variante creativa no consume energía.
+- Wireless Network Monitor: pantalla independiente que puede abrirse sin colocar un Monitor de red; muestra la snapshot de la red al abrir y se actualiza al reabrir.
+- Pattern Grid: nueve ghost inputs persistentes, salida de receta y entradas de procesado; las transferencias JEI rellenan placeholders sin consumir ingredientes.
+- Compatibilidad: los stacks guardados en la antigua matriz física del Pattern Grid se migran a ghost inputs y se devuelven a la red.
+- Anti-exploit: el servidor bloquea insertar o recoger directamente de las antiguas ranuras físicas del Pattern Grid.
 
 **2.5.1**
 - Pattern Grid: Crafting, Processing, Stonecutter y Smithing Table, con nueve entradas fantasma persistentes (no consumen ítems) y salidas de procesado configurables. Los mundos anteriores migran sus entradas físicas al nuevo formato y devuelven los stacks a la red.
