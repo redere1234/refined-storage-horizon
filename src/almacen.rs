@@ -2694,9 +2694,13 @@ impl BlockEntityPart for Panel {
 
         // Electricity: once a second the idle cost through the controller (and at once when a
         // cable or block was placed or removed). No power: nothing works.
-        let mut power = powered(&nbt);
+        let redstone_active = portable || crate::rscfg::redstone_ok(&*host, level, pos, &nbt);
+        let mut power = powered(&nbt) && redstone_active;
         let net_changed = crate::energia::changed(&dim, pos);
-        if portable {
+        if !redstone_active {
+            power = false;
+            crate::rsnet::show_active(host, level, pos, false);
+        } else if portable {
             if !power {
                 power = true;
                 nbt.insert("con_energia".into(), Tag::Int(1));
@@ -2989,7 +2993,7 @@ impl BlockEntityPart for Panel {
                 }
             }
             let [ua, ub] = ups.pack();
-            let data = vec![
+            let mut data = vec![
                 read_int(&nbt, "red_k"),
                 ups.idle_cost() as i32,
                 ua,
@@ -3003,7 +3007,8 @@ impl BlockEntityPart for Panel {
                 ups.max_types() as i32,
                 patterns,
             ];
-            debug_assert_eq!(data.len(), DATA_SLOTS);
+            data.extend(crate::rscfg::store_data(&*host, level, pos, &nbt));
+            debug_assert_eq!(data.len(), DATA_SLOTS + 7);
             if event.entity.data != data {
                 event.entity.data = data;
                 changed = true;
@@ -3036,7 +3041,11 @@ impl BlockEntityPart for Panel {
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        client_draw(host, crate::rsnet::canon(event.block), event.data, &mut *event.draw, event.origin);
+        let block = crate::rsnet::canon(event.block);
+        client_draw(host, block, event.data, &mut *event.draw, event.origin);
+        if !crate::rs2::is_portable(block) {
+            crate::rscfg::panel_redstone_draw(&mut *event.draw, event.origin, event.data, DATA_SLOTS);
+        }
     }
 
     fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -3047,8 +3056,8 @@ impl BlockEntityPart for Panel {
         let start = event.lines.len();
         #[allow(clippy::redundant_closure_call)]
         (|| {
-        event.lines.extend(client_tooltip(host, crate::rsnet::canon(event.block), event.data, event.at));
-    })();
+            event.lines.extend(client_tooltip(host, crate::rsnet::canon(event.block), event.data, event.at));
+        })();
         crate::almacen::compact_tip(host, &mut event.lines, start);
     }
 
@@ -3155,6 +3164,9 @@ impl BlockEntityPart for Panel {
         // 2.1.4: a wireless grid out of every transmitter's reach is inactive (RS 2): no click
         // reaches the network; the item on the cursor stays there.
         if out_of_reach(who) {
+            return;
+        }
+        if !crate::rs2::is_portable(&block) && crate::rscfg::handle(id, &mut event.entity.nbt) {
             return;
         }
         let qkey = key.clone();
@@ -4930,6 +4942,11 @@ fn cell_at(l: &Layout, at: [f32; 2]) -> Option<usize> {
 
 fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
     set_plain(block);
+    if !crate::rs2::is_portable(block)
+        && let Some(button) = crate::rscfg::panel_redstone_click(at, right)
+    {
+        return Some(button);
+    }
     let plain = plain_craft();
     let pattern_mode = client_pattern_mode(get(data, D_FLAGS));
     let proc = !plain && pattern_mode != crate::transferencia::MODE_CRAFTING;
@@ -5080,6 +5097,12 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
         return Vec::new();
     }
     set_plain(block);
+    if !crate::rs2::is_portable(block) {
+        let redstone = crate::rscfg::panel_redstone_tooltip(data, DATA_SLOTS, at);
+        if !redstone.is_empty() {
+            return redstone;
+        }
+    }
     let kind = kind_of_block(block);
     let flags = get(data, D_FLAGS);
     with_client(|s| {

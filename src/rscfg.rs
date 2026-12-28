@@ -87,6 +87,10 @@ pub const B_PRIO_EXT_MINUS: i32 = 914;
 pub const B_PRIO_EXT_PLUS: i32 = 915;
 pub const RIGHT: i32 = 50;
 
+/// Redstone switch added to the storage/crafting Grid sidebar.
+const PANEL_RS: [f32; 4] = [2.0, 126.0, 18.0, 18.0];
+
+
 pub const PRIO_MAX: i32 = 9999;
 pub const DET_MAX: i64 = (1 << 30) - 1;
 
@@ -402,6 +406,33 @@ pub fn redstone_tip(mode: i32) -> Vec<String> {
         ),
         tr!("rsh.click_change_right_click_back").into(),
     ]
+}
+
+/// Draws the Grid's redstone side button using the same icon sheet as other RS2 controls.
+pub fn panel_redstone_draw(draw: &mut dyn DrawContext, origin: [f32; 2], data: &[i32], base: usize) {
+    let mode = read_data(data, base).clamp(0, 2) as usize;
+    button(draw, origin, PANEL_RS, IC_RS[mode]);
+}
+
+/// A click on the Grid's redstone button, including right-click reverse cycling.
+pub fn panel_redstone_click(at: [f32; 2], right: bool) -> Option<i32> {
+    almacen::inside_rect(PANEL_RS, at).then_some(with_right(B_RS, right))
+}
+
+/// Tooltip for the Grid's redstone button, including its live disabled state.
+pub fn panel_redstone_tooltip(data: &[i32], base: usize, at: [f32; 2]) -> Vec<String> {
+    if !almacen::inside_rect(PANEL_RS, at) {
+        return Vec::new();
+    }
+    let mut lines = redstone_tip(read_data(data, base));
+    if read_data(data, base + 5) != 0 {
+        lines.push(tr!("rsh.off_right_now_the_network_doesn_t_use_it").into());
+    }
+    lines
+}
+
+fn read_data(data: &[i32], index: usize) -> i32 {
+    data.get(index).copied().unwrap_or(0)
 }
 
 pub fn access_tip(mode: i32) -> Vec<String> {
