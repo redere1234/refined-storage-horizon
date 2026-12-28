@@ -31,7 +31,9 @@ pub const WIRELESS: &str = "refined_storage_horizon:monitor_red_inalambrico";
 pub const CREATIVE_WIRELESS: &str = "refined_storage_horizon:monitor_red_inalambrico_creativo";
 
 pub fn container() -> ModContainer {
-    ModContainer { slots: 1, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(MENU.into()), ..Default::default() }
+    // This monitor has no inventory. A zero-slot menu also lets the wireless item open it
+    // as a blockless screen without exposing a hidden, inaccessible dummy slot.
+    ModContainer { slots: 0, faces: std::array::from_fn(|_| Vec::new()), inputs: vec![], outputs: vec![], menu: Some(MENU.into()), ..Default::default() }
 }
 
 // ------------------------------------------------------------------ RS 3.5.0 energy usage
@@ -592,7 +594,7 @@ impl BlockEntityPart for NetworkMonitor {
         Some(Screen {
             width: SCREEN_W,
             height: SCREEN_H,
-            slots: vec![None],
+            slots: vec![],
             inventory_y: 1000.0,
             inventory_x: MAIN_X + 8.0,
             own_labels: true,
@@ -615,6 +617,66 @@ impl BlockEntityPart for NetworkMonitor {
     fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
         click(host, event.at, event.right);
         None
+    }
+}
+
+
+/// Menu part used only when the Wireless Network Monitor opens a blockless snapshot.
+/// Physical Network Monitor blocks continue to use their BlockEntityPart screen above.
+pub struct NetworkMonitorMenu;
+
+#[mod_api::horizon_part]
+impl MenuPart for NetworkMonitorMenu {
+    fn menu_screen(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut MenuScreenEvent<'_>,
+    ) -> Option<Screen> {
+        if event.menu != MENU {
+            return None;
+        }
+        Some(Screen {
+            width: SCREEN_W,
+            height: SCREEN_H,
+            slots: vec![],
+            inventory_x: MAIN_X + 8.0,
+            inventory_y: 1000.0,
+            own_labels: true,
+            own_background: true,
+            ..Default::default()
+        })
+    }
+
+    fn menu_screen_draw(&self, host: &dyn ClientHost, event: &mut MenuScreenDrawEvent<'_>) {
+        if event.menu != MENU {
+            return;
+        }
+        let extra = host.screen_extra_data().unwrap_or_default();
+        let power = extra.first().copied().unwrap_or(0) != 0;
+        let data = [power as i32];
+        let mouse = *MOUSE.lock().unwrap_or_else(|e| e.into_inner());
+        draw_screen(host, &mut *event.draw, event.origin, &data, mouse);
+    }
+
+    fn menu_screen_click(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut MenuScreenClickEvent<'_>,
+    ) -> Option<i32> {
+        if event.menu == MENU {
+            click(host, event.at, event.right);
+        }
+        None
+    }
+
+    fn menu_screen_tooltip(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut MenuScreenTooltipEvent<'_>,
+    ) {
+        if event.menu == MENU {
+            screen_tip(host, event.at, &[1], &mut event.lines);
+        }
     }
 }
 
@@ -824,7 +886,13 @@ struct View {
 }
 
 fn view(host: &dyn ClientHost) -> View {
-    let (_, status) = almacen::client_rows();
+    let status = if host.screen_pos().is_none() {
+        host.screen_extra_data()
+            .and_then(|extra| extra.get(1..).map(|bytes| String::from_utf8_lossy(bytes).into_owned()))
+            .unwrap_or_else(|| almacen::client_rows().1)
+    } else {
+        almacen::client_rows().1
+    };
     let (summary, devs) = decode(&status);
     let names: Vec<String> = devs.iter().map(|d| name_of(host, &d.id)).collect();
     let rows = client(|c| rows_for(&devs, &names, c.group, c.view, c.sort, c.descending, &c.search, &c.expanded));
@@ -1513,11 +1581,6 @@ pub fn open_wireless(host: &mut dyn ServerHost, who: u128, stack: &ItemStack, pl
         let _ = player.action_bar(host, crate::lang::text_of(&crate::rs2::no_permission(crate::rs2::PERM_OPEN)));
         return Some(InteractionResult::SuccessServer);
     }
-    let monitor = net.shape.others.iter().copied().find(|&p| level.block(&*host, p).is_some_and(|b| rsnet::canon(&b.id(&*host)) == BLOCK));
-    let Some(monitor) = monitor else {
-        let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.nm_no_monitor")));
-        return Some(InteractionResult::SuccessServer);
-    };
     let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
     if crate::rs2::nearest_transmitter_covering(&*host, level, &net, me).is_none() {
         let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_transmitter_in_range")));
@@ -1527,10 +1590,18 @@ pub fn open_wireless(host: &mut dyn ServerHost, who: u128, stack: &ItemStack, pl
         let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_energy")));
         return Some(InteractionResult::SuccessServer);
     }
-    almacen::with(&almacen::WIRELESS, |m| {
-        m.insert(who, monitor);
-    });
-    almacen::queue_open(who, (d, monitor));
+    // A Wireless Network Monitor is a self-contained, blockless view. Build its initial
+    // network snapshot on the server and pass it to the menu screen as bounded extra data.
+    let Some(menu) = host.menu_keys().into_iter().find(|key| key.id(host) == MENU) else {
+        let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.nm_no_monitor")));
+        return Some(InteractionResult::SuccessServer);
+    };
+    let (network_ok, status, _) = build(host, level, &d, pos, time);
+    let mut extra = Vec::with_capacity(status.len() + 1);
+    extra.push(network_ok as u8);
+    extra.extend_from_slice(status.as_bytes());
+    let title = crate::lang::text_of(&trs!("rsh.nm_title"));
+    let _ = player.open_mod_menu(host, menu, title, extra, None, MenuReplace::CloseFirst);
     Some(InteractionResult::SuccessServer)
 }
 

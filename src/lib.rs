@@ -208,6 +208,7 @@ impl Hooks for Mod {
         let ty = reg(r, nmonitor::BLOCK, nmonitor::ENTITY, nmonitor::container);
         let _ = r.block_entity_part(&ty, nmonitor::NetworkMonitor);
         r.menu_part(nmonitor::MENU, almacen::PanelMenu);
+        r.menu_part(nmonitor::MENU, nmonitor::NetworkMonitorMenu);
         for m in [nmonitor::WIRELESS, nmonitor::CREATIVE_WIRELESS] {
             let k = r.item_key(m);
             r.item_part(k, nmonitor::WirelessNetworkMonitor);
