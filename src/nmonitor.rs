@@ -1489,12 +1489,13 @@ impl ItemPart for WirelessNetworkMonitor {
         if crate::red::sneaking(&*host, player) {
             return None;
         }
-        open_wireless(host, event.player, event.stack)
+        let place = ItemPlace::PlayerHand { player: event.player, hand: event.hand };
+        open_wireless(host, event.player, event.stack, place)
     }
 }
 
 /// Opens the Network Monitor of the network a Wireless Network Monitor is bound to.
-pub fn open_wireless(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) -> Option<InteractionResult> {
+pub fn open_wireless(host: &mut dyn ServerHost, who: u128, stack: &ItemStack, place: ItemPlace) -> Option<InteractionResult> {
     let player = host.player(who)?;
     let Some((dim, pos)) = crate::red::link_of(stack) else {
         let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.nm_unbound")));
@@ -1520,6 +1521,10 @@ pub fn open_wireless(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
     let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
     if crate::rs2::nearest_transmitter_covering(&*host, level, &net, me).is_none() {
         let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_transmitter_in_range")));
+        return Some(InteractionResult::SuccessServer);
+    }
+    if !crate::item_energy::drain(host, &place, crate::item_energy::OPEN_COST) {
+        let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_energy")));
         return Some(InteractionResult::SuccessServer);
     }
     almacen::with(&almacen::WIRELESS, |m| {

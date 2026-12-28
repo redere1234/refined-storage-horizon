@@ -23,6 +23,7 @@ mod energia;
 mod extras;
 mod fluidos;
 mod logic;
+mod item_energy;
 mod menu;
 mod nmonitor;
 mod recetas;
@@ -302,6 +303,8 @@ impl Hooks for Mod {
         almacen::register_payloads(r);
         let _ = r.register_setting(energia::setting_spec());
         let _ = r.register_setting(nmonitor::setting_spec());
+        // 2.5.2: native item energy capabilities for portable and wireless devices.
+        item_energy::register(r);
     }
 
     fn server_starting(&self, _host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {

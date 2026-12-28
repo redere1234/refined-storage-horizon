@@ -1716,13 +1716,14 @@ impl ItemPart for Terminal {
         if sneaking(&*host, player) {
             return None;
         }
-        open_terminal(host, event.player, event.stack)
+        let place = ItemPlace::PlayerHand { player: event.player, hand: event.hand };
+        open_terminal(host, event.player, event.stack, place)
     }
 }
 
 /// 1.46.0: opens the panel a Panel inalámbrico is linked to (its right click, and the
 /// «Abrir Panel inalámbrico» key from the inventory).
-pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) -> Option<InteractionResult> {
+pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack, place: ItemPlace) -> Option<InteractionResult> {
     {
         let player = host.player(who)?;
         let Some((dim, pos)) = link_of(stack) else {
@@ -1759,6 +1760,10 @@ pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
         };
         let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
         let reach = crate::rs2::nearest_transmitter_covering(&*host, level, &net, me).is_some();
+        if !crate::item_energy::drain(host, &place, crate::item_energy::OPEN_COST) {
+            say(host, player, trs!("rsh.no_energy"));
+            return Some(InteractionResult::SuccessServer);
+        }
         with(&almacen::WIRELESS, |m| {
             m.insert(who, key.1);
         });

@@ -807,17 +807,18 @@ fn serve_key_open(req: KeyOpenRequest, cx: &mut dyn IPayloadContext) -> Result<(
     let mut slots = player.inventory_slots(&*host).unwrap_or_default();
     // The hotbar first, as RS 2 looks.
     slots.sort_by_key(|(i, _)| if *i < 9 { *i } else { 100 + *i });
-    for (_, stack) in slots {
+    for (slot, stack) in slots {
         let id = crate::rsnet::canon(&stack.item().id(&*host)).to_string();
         if !wanted.contains(&id.as_str()) {
             continue;
         }
+        let place = ItemPlace::PlayerSlot { player: who, slot: slot as i32 };
         if req.which.0 == 2 {
-            crate::nmonitor::open_wireless(host, who, &stack);
+            crate::nmonitor::open_wireless(host, who, &stack, place);
         } else if req.which.0 == 1 {
-            crate::rs2::open_wireless_monitor(host, who, &stack);
+            crate::rs2::open_wireless_monitor(host, who, &stack, place);
         } else {
-            crate::red::open_terminal(host, who, &stack);
+            crate::red::open_terminal(host, who, &stack, place);
         }
         return Ok(());
     }
@@ -1186,6 +1187,12 @@ fn serve_request(req: PanelRequest, cx: &mut dyn IPayloadContext) -> Result<(), 
             });
         }
         let Some(mut listing) = with(&LISTINGS, |l| l.get(&key).cloned()) else { return Ok(()) };
+        if with(&WIRELESS, |m| m.contains_key(&player.uuid()))
+            && !crate::item_energy::wireless_grid_has_energy(host, player.uuid())
+        {
+            listing.items.clear();
+            listing.power = false;
+        }
         // 2.1.4: RS 2 checks a wireless grid's reach live: out of it, the grid shows inactive
         // and empty until the player walks back into a transmitter's range.
         let reach = in_reach(host, player.uuid(), &key, time);
@@ -2747,6 +2754,13 @@ impl BlockEntityPart for Panel {
                 if !power || !spend_op(&key, time, ups.ops_per_tick()) {
                     break;
                 }
+                let wireless = with(&WIRELESS, |m| m.contains_key(&a.player));
+                let needs_wireless_energy = matches!(a.op, Op::Take { .. } | Op::Craft { .. } | Op::Transfer);
+                if wireless && needs_wireless_energy
+                    && !crate::item_energy::wireless_grid_can_pay(host, a.player, crate::item_energy::OPERATION_COST)
+                {
+                    continue;
+                }
                 let Some(player) = host.player(a.player) else { continue };
                 let mut cost = 0u32;
                 match a.op {
@@ -2799,7 +2813,12 @@ impl BlockEntityPart for Panel {
                     }
                     _ => {}
                 }
-                if cost > 0 && !portable && !crate::rsnet::draw_at(host, level, &key, time, cost) {
+                if cost > 0 && wireless {
+                    if !crate::item_energy::drain_wireless_grid(host, a.player, crate::item_energy::OPERATION_COST) {
+                        power = false;
+                        nbt.insert("con_energia".into(), Tag::Int(0));
+                    }
+                } else if cost > 0 && !portable && !crate::rsnet::draw_at(host, level, &key, time, cost) {
                     power = false;
                     nbt.insert("con_energia".into(), Tag::Int(0));
                 }
@@ -3063,7 +3082,11 @@ impl BlockEntityPart for Panel {
         });
         // An inactive grid (no power, a wireless grid out of reach) or no «Insertar»
         // permission: nothing moves, as in RS 2.
+        let wireless = with(&WIRELESS, |m| m.contains_key(&who));
         if out_of_reach(who) || !powered(&event.entity.nbt) || !crate::rs2::check_at(host, who, &key.0, pos, crate::rs2::PERM_INSERT) {
+            return Flow::Cancel;
+        }
+        if wireless && !crate::item_energy::wireless_grid_can_pay(host, who, crate::item_energy::OPERATION_COST) {
             return Flow::Cancel;
         }
         let stack = event.stack.clone();
@@ -3090,7 +3113,9 @@ impl BlockEntityPart for Panel {
         let sources = read_sources(&event.entity.nbt);
         let left = insert(host, level, &sources, stack);
         let left_n = left.as_ref().map_or(0, ItemStack::count);
-        if left_n != count && !crate::rs2::is_portable(&block) {
+        if left_n != count && wireless {
+            let _ = crate::item_energy::drain_wireless_grid(host, who, crate::item_energy::OPERATION_COST);
+        } else if left_n != count && !crate::rs2::is_portable(&block) {
             let time = level.game_time(&*host).unwrap_or(0);
             let ups = panel_ups(&*host, &event.entity.items, crafting);
             if !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
