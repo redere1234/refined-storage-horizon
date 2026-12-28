@@ -1009,6 +1009,26 @@ pub fn server_tick(host: &mut dyn ServerHost) {
 /// away does not close it.
 pub struct PanelMenu;
 
+/// Whether a menu-slot event belongs to the Pattern Grid's non-inventory matrix.
+fn is_pattern_grid_menu_context(
+    host: &dyn Host,
+    player_id: Option<u128>,
+    pos: Option<[i32; 3]>,
+) -> bool {
+    let (Some(player_id), Some(pos)) = (player_id, pos) else {
+        return false;
+    };
+    let Some(player) = host.player(player_id) else {
+        return false;
+    };
+    let Some(level) = player.level(host) else {
+        return false;
+    };
+    level
+        .block(host, pos)
+        .is_some_and(|block| is_pattern_grid(&block.id(host)))
+}
+
 #[mod_api::horizon_part]
 impl MenuPart for PanelMenu {
     /// 2.3.0: a recipe viewer's "+" on the Crafting Grid or the Pattern Grid (JEI's
@@ -1071,6 +1091,12 @@ impl MenuPart for PanelMenu {
         if !matches!(event.container, MenuContainer::Main) {
             return;
         }
+        if event.menu == MENU_CRAFT
+            && MATRIX.contains(&event.slot)
+            && is_pattern_grid_menu_context(host, event.context.player, event.context.pos)
+        {
+            event.may_place = false;
+        }
         if event.menu == MENU && event.slot == crate::rs2::PORTABLE_DISK {
             if !is_storage_disk_id(&event.stack.item().id(host)) {
                 event.may_place = false;
@@ -1082,6 +1108,18 @@ impl MenuPart for PanelMenu {
             && event.context.player.is_some_and(out_of_reach)
         {
             event.may_place = false;
+        }
+    }
+
+    /// Pattern Grid ghost inputs are NBT placeholders, never physical menu slots.
+    /// Block direct pickup, number-key swap, offhand swap, throw and shift-click collection.
+    fn menu_slot_pickup(&self, host: &dyn Host, event: &mut MenuSlotPickupEvent<'_>) {
+        if event.menu == MENU_CRAFT
+            && event.container == MenuContainer::Main
+            && MATRIX.contains(&event.slot)
+            && is_pattern_grid_menu_context(host, event.context.player, event.context.pos)
+        {
+            event.may_pickup = false;
         }
     }
 }
