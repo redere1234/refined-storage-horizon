@@ -2,7 +2,7 @@ name: Compilar y verificar
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ai/**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
