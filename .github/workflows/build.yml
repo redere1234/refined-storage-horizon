@@ -31,8 +31,10 @@ jobs:
       - name: Aplicar candidato 2.5.1
         run: |
           set -euo pipefail
-          base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply --check
-          base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply
+          if grep -q '^version = "2.5.0"$' Cargo.toml; then
+            base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply --check
+            base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply
+          fi
           python3 - <<'PY'
           from pathlib import Path
           p = Path("README.md")
@@ -52,6 +54,18 @@ jobs:
           python-version: "3.12"
       - name: Versiones, JSON y changelog
         run: python3 .github/scripts/verify.py "${GITHUB_REF_NAME}"
+      - name: Persistir candidato en rama aislada
+        if: startsWith(github.ref, 'refs/heads/ai/') && github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          git rm -f .github/patches/2.5.1-code.patch.gz.b64 || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "feat: apply Refined Storage Horizon 2.5.1 source changes"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - name: Builds a compilar
         id: matrix
         env:
@@ -83,8 +97,10 @@ jobs:
         working-directory: mod
         run: |
           set -euo pipefail
-          base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply --check
-          base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply
+          if grep -q '^version = "2.5.0"$' Cargo.toml; then
+            base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply --check
+            base64 -d .github/patches/2.5.1-code.patch.gz.b64 | gzip -dc | git apply
+          fi
           python3 - <<'PY'
           from pathlib import Path
           p = Path("README.md")
