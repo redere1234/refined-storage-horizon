@@ -1562,5 +1562,8 @@
   "rsh.nm_wireless_help": "Right click opens the network's Network Monitor (within range of a Wireless Transmitter).",
   "rsh.view_stored": "Stored",
   "rsh.mode_stonecutter": "Mode: stonecutter",
-  "rsh.mode_smithing_table": "Mode: smithing table"
+  "rsh.mode_smithing_table": "Mode: smithing table",
+  "rsh.pattern_input": "Pattern input",
+  "rsh.click_with_an_item_to_set_the_ghost_input": "Click with an item to set the ghost input",
+  "rsh.right_click_to_clear_the_ghost_input": "Right-click to clear the ghost input"
 }

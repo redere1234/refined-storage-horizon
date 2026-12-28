@@ -1562,5 +1562,8 @@
   "rsh.nm_wireless_help": "Clic derecho abre el Monitor de red de esa red (al alcance de un Transmisor inalámbrico).",
   "rsh.view_stored": "Almacenado",
   "rsh.mode_stonecutter": "Modo: cortapiedras",
-  "rsh.mode_smithing_table": "Modo: mesa de herrería"
+  "rsh.mode_smithing_table": "Modo: mesa de herrería",
+  "rsh.pattern_input": "Entrada del patrón",
+  "rsh.click_with_an_item_to_set_the_ghost_input": "Haz clic con un ítem para asignar la entrada fantasma",
+  "rsh.right_click_to_clear_the_ghost_input": "Haz clic derecho para borrar la entrada fantasma"
 }

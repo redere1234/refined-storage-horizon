@@ -2801,6 +2801,23 @@ impl BlockEntityPart for Panel {
 
         // The storage: the network's Unidades de Disco (the discs inside them).
         let sources = if portable { vec![Source { pos, kind: SRC_DRIVE }] } else { net.sources() };
+        // 2.5.2: migrate old Pattern Grid matrix items into ghost-input NBT. The real stacks
+        // return to network storage (or back to the player if the network cannot accept them).
+        if is_pattern_grid(&id) {
+            for (i, slot) in MATRIX.enumerate() {
+                let Some(stack) = event.entity.items.get_mut(slot).and_then(Option::take) else { continue };
+                let key_name = format!("patron_entrada_{i}");
+                if !nbt.contains_key(&key_name.as_str().into()) {
+                    if let Some(tag) = keep_count(stack.clone(), 1).and_then(|one| one.to_nbt(&*host)) {
+                        nbt.insert(key_name.as_str().into(), Tag::Compound(tag));
+                    }
+                }
+                if let Some(rest) = insert(host, level, &sources, stack) {
+                    give_back(host, level, &key, pos, rest);
+                }
+                changed = true;
+            }
+        }
         let rescan = read_sources(&nbt) != sources || !nbt.contains_key(&"fuentes".into());
         if rescan {
             write_sources(&mut nbt, &sources);

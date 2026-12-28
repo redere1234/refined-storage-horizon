@@ -63,8 +63,9 @@ SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 ### 📜 Cambios
 
 **2.5.1**
-- Pattern Grid: Crafting, Processing, Stonecutter y Smithing Table.
-- JEI: transferencia de recetas de cortapiedras y herrería con subtipo persistente.
+- Pattern Grid: Crafting, Processing, Stonecutter y Smithing Table, con nueve entradas fantasma persistentes (no consumen ítems) y salidas de procesado configurables. Los mundos anteriores migran sus entradas físicas al nuevo formato y devuelven los stacks a la red.
+- JEI: transferencia de recetas de cortapiedras y herrería con subtipo persistente; en la Rejilla de patrones rellena ghost inputs sin extraer ingredientes.
+- Monitor de red inalámbrico: abre una pantalla blockless que no necesita un Monitor de red colocado; muestra la snapshot de la red al abrir (reabrir para refrescar).
 - Portable Grid: textura original propia y batería recargable de 1.000 FE (cobro de 5 FE al abrir y por operación de inserción/extracción).
 - Traducciones completas para los seis locales regionales de español (Cortapiedras y Mesa de herrería).
 
