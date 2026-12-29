@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.3-3b82f6?style=for-the-badge" alt="version 2.6.3">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.4-3b82f6?style=for-the-badge" alt="version 2.6.4">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,9 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.4**
+- **Rejilla de fluidos** e **Interfaz de fluidos**: migradas al panel oficial de Refined Storage 3.5.0 (`generic_filter.png` / `importer.png`), completando la migración visual de **todas** las interfaces del mod (ya no queda ninguna pantalla usando `machine_frame` plano fuera de los fallbacks).
 
 **2.6.3**
 - **Todas las pantallas con las texturas oficiales de Refined Storage 3.5.0 (MIT)**:
@@ -254,6 +257,9 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.4**
+- **Fluid Grid** and **Fluid Interface**: migrated to the official Refined Storage 3.5.0 panel texture (`generic_filter.png` / `importer.png`), completing the visual migration of **every** screen in the mod (no screen uses a flat `machine_frame` outside fallbacks).
 
 **2.6.3**
 - **All remaining screens now use official Refined Storage 3.5.0 (MIT) GUI textures**:

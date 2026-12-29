@@ -669,8 +669,15 @@ impl BlockEntityPart for FluidGrid {
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        almacen::machine_frame(draw, o, FG_W, FG_H, "");
+        let tex = "refined_storage_horizon:gui/rs/importer";
         let t = 0xFF40_4040;
+        let has_tex = draw.sprite(tex, [0.0, 0.0, FG_W, 18.0], [o[0], o[1], FG_W, 18.0], None);
+        if has_tex {
+            draw.sprite(tex, [0.0, 39.0, FG_W, 1.0], [o[0], o[1] + 18.0, FG_W, FG_INV - 35.0], None);
+            draw.sprite(tex, [0.0, 38.0, FG_W, 99.0], [o[0], o[1] + FG_INV - 17.0, FG_W, 99.0], None);
+        } else {
+            almacen::machine_frame(draw, o, FG_W, FG_H, "");
+        }
         almacen::text_fit(draw, tr!("rsh.fluid_grid"), [o[0] + 7.0, o[1] + 6.0], FG_W - 14.0, t, false);
         if g(FD_OK) == 1 {
             draw.text(&tr!("rsh.buckets_2", g(FD_USED), g(FD_CAP)), [o[0] + 7.0, o[1] + 18.0], 0xFF2E_7D32, false);
@@ -703,8 +710,10 @@ impl BlockEntityPart for FluidGrid {
             draw.text(tr!("rsh.disks_in_the_disk_drive"), [o[0] + 10.0, o[1] + FG_LIST[1] + 15.0], 0xFF60_6060, false);
             draw.text(tr!("rsh.or_fluid_storage_blocks"), [o[0] + 10.0, o[1] + FG_LIST[1] + 26.0], 0xFF60_6060, false);
         }
-        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + FG_INV - 11.0], t, false);
-        almacen::player_slots(draw, [o[0], o[1] + FG_INV - 84.0]);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + FG_INV - 12.0], t, false);
+        if !has_tex {
+            almacen::player_slots(draw, [o[0], o[1] + FG_INV - 84.0]);
+        }
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
@@ -883,8 +892,15 @@ impl BlockEntityPart for FluidInterface {
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        almacen::machine_frame(draw, o, IF_W, IF_H, "");
+        let tex = "refined_storage_horizon:gui/rs/importer";
         let t = 0xFF40_4040;
+        let has_tex = draw.sprite(tex, [0.0, 0.0, IF_W, 18.0], [o[0], o[1], IF_W, 18.0], None);
+        if has_tex {
+            draw.sprite(tex, [0.0, 39.0, IF_W, 1.0], [o[0], o[1] + 18.0, IF_W, IF_INV - 35.0], None);
+            draw.sprite(tex, [0.0, 38.0, IF_W, 99.0], [o[0], o[1] + IF_INV - 17.0, IF_W, 99.0], None);
+        } else {
+            almacen::machine_frame(draw, o, IF_W, IF_H, "");
+        }
         almacen::text_fit(draw, tr!("rsh.fluid_interface"), [o[0] + 7.0, o[1] + 6.0], IF_W - 14.0, t, false);
         almacen::draw_inset(draw, [o[0] + 7.0, o[1] + 18.0, 162.0, 52.0], 0xFF8B_8B8B);
         let w = 0xFFFF_FFFF;
@@ -901,8 +917,10 @@ impl BlockEntityPart for FluidInterface {
             draw.text(&tr!("rsh.behind", side(g(ID_BEHIND))), [o[0] + 11.0, o[1] + 44.0], w, false);
             draw.text(&tr!("rsh.in_front", side(g(ID_FRONT))), [o[0] + 11.0, o[1] + 55.0], w, false);
         }
-        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + IF_INV - 11.0], t, false);
-        almacen::player_slots(draw, [o[0], o[1] + IF_INV - 84.0]);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + IF_INV - 12.0], t, false);
+        if !has_tex {
+            almacen::player_slots(draw, [o[0], o[1] + IF_INV - 84.0]);
+        }
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, _event: &mut ScreenClickEvent<'_>) -> Option<i32> {
