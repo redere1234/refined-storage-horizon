@@ -837,7 +837,7 @@ impl BlockEntityPart for SecurityManager {
         bump_parts();
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(simple_screen((0..SECURITY_SLOTS).map(|i| Some([8.0 + i as f32 * 18.0, 22.0])).collect(), SEC_INV_Y))
+        Some(simple_screen((0..SECURITY_SLOTS).map(|i| Some([8.0 + i as f32 * 18.0, 20.0])).collect(), SEC_INV_Y))
     }
     fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
         let o = event.origin;
@@ -846,11 +846,19 @@ impl BlockEntityPart for SecurityManager {
         let draw = &mut *event.draw;
         // The network's state goes on the right of the title line, and the title gives way to it.
         let status_w = if g(0) == 0 { draw.text_width(tr!("rsh.inactive")) } else { 0.0 };
-        frame(draw, o, SEC_INV_Y, "");
-        text_fit(draw, tr!("rsh.security_manager"), [o[0] + 7.0, o[1] + 6.0], W - 14.0 - if status_w > 0.0 { status_w + 6.0 } else { 0.0 }, DARK, false);
-        for i in 0..SECURITY_SLOTS {
-            draw_slot(draw, o[0] + 7.0 + i as f32 * 18.0, o[1] + 21.0);
+        let tex = "refined_storage_horizon:gui/rs/importer";
+        let band = SEC_INV_Y - 55.0; // 53.0
+        if draw.sprite(tex, [0.0, 0.0, W, 38.0], [o[0], o[1], W, 38.0], None) {
+            draw.sprite(tex, [0.0, 39.0, W, 1.0], [o[0], o[1] + 38.0, W, band], None);
+            draw.sprite(tex, [0.0, 38.0, W, 99.0], [o[0], o[1] + 38.0 + band, W, 99.0], None);
+            draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + SEC_INV_Y - 12.0], DARK, false);
+        } else {
+            frame(draw, o, SEC_INV_Y, "");
+            for i in 0..SECURITY_SLOTS {
+                draw_slot(draw, o[0] + 7.0 + i as f32 * 18.0, o[1] + 19.0);
+            }
         }
+        text_fit(draw, tr!("rsh.security_manager"), [o[0] + 7.0, o[1] + 6.0], W - 14.0 - if status_w > 0.0 { status_w + 6.0 } else { 0.0 }, DARK, false);
         // 1.46.0: a tab under each slot picks the card to edit (green: the chosen one).
         for i in 0..SECURITY_SLOTS {
             let x = o[0] + 8.0 + i as f32 * 18.0;
@@ -1213,66 +1221,82 @@ impl BlockEntityPart for DiskInterface {
         }
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        // 2.4.2: RS 2's Disk Interface: the filter row on top, «In» and «Out» columns of three.
-        let mut s: Vec<Option<[f32; 2]>> = (0..6).map(|i| (i < 3).then(|| [DIF_IN_X, DIF_COL_Y + i as f32 * 18.0])).collect();
-        s.extend((0..6).map(|i| (i < 3).then(|| [DIF_OUT_X, DIF_COL_Y + i as f32 * 18.0])));
-        Some(simple_screen(s, DIF_INV_Y))
+        // RS 3.5 DiskInterfaceScreen: 176×211 main panel (crop upgrade panel on the right),
+        // shifted by TXS_X so the four left side buttons sit cleanly in bounds.
+        let mut s: Vec<Option<[f32; 2]>> = (0..6)
+            .map(|i| (i < 3).then(|| [TXS_X + DIF_IN_X, DIF_COL_Y + i as f32 * 18.0]))
+            .collect();
+        s.extend((0..6).map(|i| (i < 3).then(|| [TXS_X + DIF_OUT_X, DIF_COL_Y + i as f32 * 18.0])));
+        Some(Screen {
+            width: TXS_X + W,
+            height: 211.0,
+            slots: crate::slots_of(s),
+            inventory_y: DIF_INV_Y,
+            inventory_x: TXS_X + 8.0,
+            own_labels: true,
+            own_background: true,
+            recipe_book: None,
+            recipe_book_toggle: None,
+            ..Default::default()
+        })
     }
     fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+        let o = [event.origin[0] + TXS_X, event.origin[1]];
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        frame(draw, o, DIF_INV_Y, tr!("rsh.disk_interface"));
-        // RS 2's side buttons, outside on the left: redstone, transfer, filter mode, fuzzy.
+        // RS 3.5 side buttons, outside on the left: redstone, transfer, filter mode, fuzzy.
         crate::rscfg::button(draw, o, DIF_RS, crate::rscfg::IC_RS[g(3).clamp(0, 2) as usize]);
         crate::rscfg::button(draw, o, DIF_TRANSFER, crate::rscfg::IC_TRANSFER[g(4).clamp(0, 1) as usize]);
         crate::rscfg::button(draw, o, DIF_MODE, crate::rscfg::IC_FILTER[(g(5) & 1) as usize]);
         crate::rscfg::exact_button(draw, o, DIF_FUZZY, if g(5) & 2 != 0 { crate::rscfg::IC_EXACT } else { crate::rscfg::IC_FUZZY });
+        if !draw.sprite(DIF_TEX, [0.0, 0.0, W, 211.0], [o[0], o[1], W, 211.0], None) {
+            frame(draw, o, DIF_INV_Y, tr!("rsh.disk_interface"));
+            for k in 0..9 {
+                draw_slot(draw, o[0] + 7.0 + 18.0 * k as f32, o[1] + DIF_FILTER[1]);
+            }
+            for i in 0..3 {
+                draw_slot(draw, o[0] + DIF_IN_X - 1.0, o[1] + DIF_COL_Y - 1.0 + i as f32 * 18.0);
+                draw_slot(draw, o[0] + DIF_OUT_X - 1.0, o[1] + DIF_COL_Y - 1.0 + i as f32 * 18.0);
+            }
+        } else {
+            text_fit(draw, tr!("rsh.disk_interface"), [o[0] + 8.0, o[1] + 6.0], W - 16.0, DARK, false);
+            draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 117.0], DARK, false);
+        }
         let filter = almacen::client_touch();
         for k in 0..9 {
             let x = o[0] + 8.0 + 18.0 * k as f32;
-            draw_slot(draw, x, o[1] + DIF_FILTER[1] + 1.0);
             if let Some(key) = filter.get(k).and_then(|id| Identifier::parse(id).ok()).and_then(|i| _h.item_key(&i)) {
-                draw.item(key, [x, o[1] + DIF_FILTER[1] + 1.0], 16.0);
+                draw.item(key, [x, o[1] + 20.0], 16.0);
             }
         }
-        draw.text(tr!("rsh.disk_if_in"), [o[0] + DIF_IN_X, o[1] + DIF_COL_Y - 10.0], DARK, false);
-        draw.text(tr!("rsh.disk_if_out"), [o[0] + DIF_OUT_X, o[1] + DIF_COL_Y - 10.0], DARK, false);
-        for i in 0..3 {
-            draw_slot(draw, o[0] + DIF_IN_X - 1.0, o[1] + DIF_COL_Y - 1.0 + i as f32 * 18.0);
-            draw_slot(draw, o[0] + DIF_OUT_X - 1.0, o[1] + DIF_COL_Y - 1.0 + i as f32 * 18.0);
-        }
-        // RS 2's grey arrow between the columns.
-        let (ax, ay) = (o[0] + 75.0, o[1] + DIF_COL_Y + 21.0);
-        draw.fill([ax, ay + 2.0, 10.0, 4.0], 0xFF8B_8B8B);
-        for k in 0..5 {
-            let kf = k as f32;
-            draw.fill([ax + 10.0 + kf, ay - 1.0 + kf, 1.0, 10.0 - 2.0 * kf], 0xFF8B_8B8B);
-        }
+        // RS 3.5 labels at (43, 45) and (115, 45).
+        draw.text(tr!("rsh.disk_if_in"), [o[0] + 43.0, o[1] + 45.0], DARK, false);
+        draw.text(tr!("rsh.disk_if_out"), [o[0] + 115.0, o[1] + 45.0], DARK, false);
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
         use crate::rscfg::{B_RS, B_TRANSFER, with_right};
-        if inside_rect(DIF_RS, e.at) {
+        let at = [e.at[0] - TXS_X, e.at[1]];
+        if inside_rect(DIF_RS, at) {
             return Some(with_right(B_RS, e.right));
         }
-        if inside_rect(DIF_TRANSFER, e.at) {
+        if inside_rect(DIF_TRANSFER, at) {
             return Some(with_right(B_TRANSFER, e.right));
         }
-        if inside_rect(DIF_MODE, e.at) {
+        if inside_rect(DIF_MODE, at) {
             return Some(if e.right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
         }
-        if inside_rect(DIF_FUZZY, e.at) {
+        if inside_rect(DIF_FUZZY, at) {
             return Some(almacen::B_FILTER_EXACT);
         }
-        if inside_rect(DIF_FILTER, e.at) {
+        if inside_rect(DIF_FILTER, at) {
             return Some(almacen::B_FILTER);
         }
         None
     }
     fn screen_tooltip(&self, _h: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
         let g = |i: usize| e.data.get(i).copied().unwrap_or(0);
-        let at = e.at;
+        let at = [e.at[0] - TXS_X, e.at[1]];
         if inside_rect(DIF_RS, at) {
             e.lines.extend(crate::rscfg::redstone_tip(g(3)));
         } else if inside_rect(DIF_TRANSFER, at) {
@@ -1297,16 +1321,17 @@ impl BlockEntityPart for DiskInterface {
     }
 }
 
-// 2.4.2: RS 2's Disk Interface layout (textures/gui/disk_interface.png).
-const DIF_INV_Y: f32 = 127.0;
-const DIF_RS: [f32; 4] = [-21.0, 5.0, 18.0, 18.0];
-const DIF_TRANSFER: [f32; 4] = [-21.0, 25.0, 18.0, 18.0];
-const DIF_MODE: [f32; 4] = [-21.0, 45.0, 18.0, 18.0];
-const DIF_FUZZY: [f32; 4] = [-21.0, 65.0, 18.0, 18.0];
-const DIF_FILTER: [f32; 4] = [7.0, 17.0, 162.0, 18.0];
-const DIF_IN_X: f32 = 43.0;
-const DIF_OUT_X: f32 = 115.0;
-const DIF_COL_Y: f32 = 55.0;
+// RS 3.5 DiskInterfaceScreen layout (textures/gui/disk_interface.png, MIT).
+const DIF_TEX: &str = "refined_storage_horizon:gui/rs/disk_interface";
+const DIF_INV_Y: f32 = 129.0;
+const DIF_RS: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
+const DIF_TRANSFER: [f32; 4] = [-23.0, 25.0, 18.0, 18.0];
+const DIF_MODE: [f32; 4] = [-23.0, 45.0, 18.0, 18.0];
+const DIF_FUZZY: [f32; 4] = [-23.0, 65.0, 18.0, 18.0];
+const DIF_FILTER: [f32; 4] = [7.0, 19.0, 162.0, 18.0];
+const DIF_IN_X: f32 = 44.0;
+const DIF_OUT_X: f32 = 116.0;
+const DIF_COL_Y: f32 = 57.0;
 
 // ----------------------------------------------------------------- Monitor de almacenamiento
 
@@ -1320,9 +1345,11 @@ const VIS_COUNT: &str = "vis_cantidad";
 const MB_SET: i32 = 1;
 const MB_TAKE1: i32 = 2;
 const MB_TAKE64: i32 = 3;
-const MON_GHOST: [f32; 4] = [79.0, 21.0, 18.0, 18.0];
-const MON_B1: [f32; 4] = [40.0, 46.0, 44.0, 14.0];
-const MON_B64: [f32; 4] = [92.0, 46.0, 44.0, 14.0];
+const MON_TEX: &str = "refined_storage_horizon:gui/rs/storage_monitor";
+const MON_BAND: f32 = 29.0;
+const MON_GHOST: [f32; 4] = [79.0, 19.0, 18.0, 18.0];
+const MON_B1: [f32; 4] = [40.0, 44.0, 44.0, 14.0];
+const MON_B64: [f32; 4] = [92.0, 44.0, 44.0, 14.0];
 const MON_DATA_EXACT: usize = 3;
 
 fn mon_item(host: &dyn Host, nbt: &Compound) -> Option<ItemStack> {
@@ -1588,13 +1615,20 @@ impl BlockEntityPart for StorageMonitor {
         let item = crate::menu::unpack_id(d).and_then(|id| Identifier::parse(&id).ok()).and_then(|i| host.item_key(&i));
         let draw = &mut *event.draw;
         crate::rscfg::exact_button(draw, o, TXS_RS_BTN, if exact { crate::rscfg::IC_EXACT } else { crate::rscfg::IC_FUZZY });
-        frame(draw, o, 84.0, tr!("rsh.storage_monitor"));
-        draw_slot(draw, o[0] + MON_GHOST[0], o[1] + MON_GHOST[1]);
+        if draw.sprite(MON_TEX, [0.0, 0.0, W, 38.0], [o[0], o[1], W, 38.0], None) {
+            draw.sprite(MON_TEX, [0.0, 39.0, W, 1.0], [o[0], o[1] + 38.0, W, MON_BAND], None);
+            draw.sprite(MON_TEX, [0.0, 38.0, W, 99.0], [o[0], o[1] + 38.0 + MON_BAND, W, 99.0], None);
+            text_fit(draw, tr!("rsh.storage_monitor"), [o[0] + 8.0, o[1] + 6.0], W - 16.0, DARK, false);
+            draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 43.0 + MON_BAND], DARK, false);
+        } else {
+            frame(draw, o, 84.0, tr!("rsh.storage_monitor"));
+            draw_slot(draw, o[0] + MON_GHOST[0], o[1] + MON_GHOST[1]);
+        }
         if let Some(k) = item {
             draw.item(k, [o[0] + MON_GHOST[0] + 1.0, o[1] + MON_GHOST[1] + 1.0], 16.0);
             let n = ((g(1) as u64) << 15) | g(2) as u64;
             let s = tr!("rsh.in_the_network", n);
-            text_fit(draw, &s, [o[0] + 104.0, o[1] + 26.0], 66.0, DARK, false);
+            text_fit(draw, &s, [o[0] + 104.0, o[1] + 24.0], 66.0, DARK, false);
             for (r, label) in [(MON_B1, tr!("rsh.take_1")), (MON_B64, tr!("rsh.take_64"))] {
                 draw_inset(draw, [o[0] + r[0], o[1] + r[1], r[2], r[3]], 0xFFB8_B8B8);
                 let w = draw.text_width(label);

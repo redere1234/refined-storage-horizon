@@ -808,11 +808,17 @@ impl BlockEntityPart for RelayEntity {
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let (rs, pass, on) = (if d.is_empty() { RELAY_DEFAULT_RS } else { g(0) }, if d.is_empty() { RELAY_DEFAULT_PASS } else { g(1) }, g(2) != 0);
         let draw = &mut *event.draw;
-        almacen::machine_frame(draw, o, 176.0, 167.0, "");
+        let tex = "refined_storage_horizon:gui/rs/importer";
         let dark = 0xFF40_4040;
+        if draw.sprite(tex, [0.0, 0.0, 176.0, 18.0], [o[0], o[1], 176.0, 18.0], None) {
+            draw.sprite(tex, [0.0, 39.0, 176.0, 1.0], [o[0], o[1] + 18.0, 176.0, 49.0], None);
+            draw.sprite(tex, [0.0, 38.0, 176.0, 99.0], [o[0], o[1] + 67.0, 176.0, 99.0], None);
+        } else {
+            almacen::machine_frame(draw, o, 176.0, 167.0, "");
+            almacen::player_slots(draw, [o[0], o[1]]);
+        }
         almacen::text_fit(draw, tr!("rsh.relay"), [o[0] + 7.0, o[1] + 6.0], 162.0, dark, false);
-        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 73.0], dark, false);
-        almacen::player_slots(draw, [o[0], o[1]]);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 72.0], dark, false);
         crate::rscfg::button(draw, o, relay_button_rect(0), crate::rscfg::IC_RS[rs.clamp(0, 2) as usize]);
         let through = pass & PASS_THROUGH != 0;
         for i in 0..5 {

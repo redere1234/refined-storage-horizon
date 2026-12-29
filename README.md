@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.2-3b82f6?style=for-the-badge" alt="version 2.6.2">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.3-3b82f6?style=for-the-badge" alt="version 2.6.3">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,13 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.3**
+- **Todas las pantallas con las texturas oficiales de Refined Storage 3.5.0 (MIT)**:
+  - **Interfaz de discos**: usa `disk_interface.png` oficial con las coordenadas exactas de Java (filtro en `y = 20`, columnas en `x = 44 / 116, y = 57`, etiquetas `IN`/`OUT` en `y = 45`, inventario en `y = 129`, etiqueta en `y = 117`) y los 4 botones laterales desplazados con `TXS_X`.
+  - **Monitor de almacenamiento**: usa `storage_monitor.png` oficial con la ranura fantasma exacta en `(79, 19)` (ítem en `80, 20`) y el botón lateral de modo difuso / exacto.
+  - **Gestor de seguridad**: usa el panel oficial con las 9 ranuras integradas en `y = 20`, manteniendo el editor de permisos integrado.
+  - **Relé**: usa la textura de panel oficial (`generic_filter.png` / `importer.png`) en lugar del marco plano dibujado por código.
 
 **2.6.2**
 - **Detector**: añadido el botón lateral de **modo difuso / exacto** (`~` / `=`), como en RS 3.5.0. El conteo ya respetaba este modo y ahora puede cambiarse desde la pantalla.
@@ -247,6 +254,13 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.3**
+- **All remaining screens now use official Refined Storage 3.5.0 (MIT) GUI textures**:
+  - **Disk Interface**: uses `disk_interface.png` with exact Java pixel coordinates (filter row at `y = 20`, disk columns at `x = 44 / 116, y = 57`, `IN`/`OUT` labels at `y = 45`, player inventory at `y = 129`, label at `y = 117`) and left side buttons properly offset by `TXS_X`.
+  - **Storage Monitor**: uses `storage_monitor.png` with the ghost slot aligned at `(79, 19)` (item at `80, 20`) and the fuzzy / exact side button.
+  - **Security Manager**: uses the official RS 9-slot panel texture at `y = 20`, preserving the inline permission editor.
+  - **Relay**: uses the official RS panel texture (`generic_filter.png` / `importer.png`) instead of the hand-drawn flat frame.
 
 **2.6.2**
 - **Detector**: added the **fuzzy / exact mode** side button (`~` / `=`), matching RS 3.5.0. Counting already respected this mode and it can now be toggled from the screen.
