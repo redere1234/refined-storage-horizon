@@ -80,6 +80,34 @@ pub struct Pattern {
     pub out_key: String,
     /// 1.15.0: processing pattern (external machine: fundidor, triturador…).
     pub is_processing: bool,
+    /// 2.6.0: RS 2's stonecutter ([`SPECIAL_STONECUTTER`]) and smithing table
+    /// ([`SPECIAL_SMITHING`]) patterns; 0 for crafting and processing ones.
+    pub special: u8,
+}
+
+/// 2.6.0: the pattern types RS 2's Pattern Grid adds to crafting and processing.
+pub const SPECIAL_STONECUTTER: u8 = 2;
+pub const SPECIAL_SMITHING: u8 = 3;
+/// Where a pattern says its type (absent: crafting, or processing with `proc`).
+const K_SPECIAL: &str = "tipo";
+
+fn special_name(special: u8) -> Option<&'static str> {
+    match special {
+        SPECIAL_STONECUTTER => Some("stonecutter"),
+        SPECIAL_SMITHING => Some("smithing_table"),
+        _ => None,
+    }
+}
+
+fn special_of(pat: &Compound) -> u8 {
+    match pat.get(&K_SPECIAL.into()) {
+        Some(Tag::String(s)) => match s.to_string_lossy().as_str() {
+            "stonecutter" => SPECIAL_STONECUTTER,
+            "smithing_table" => SPECIAL_SMITHING,
+            _ => 0,
+        },
+        _ => 0,
+    }
 }
 
 impl Pattern {
@@ -120,7 +148,16 @@ pub fn encode_processing_pattern(host: &dyn Host, inputs: &[Option<ItemStack>], 
     encode_pattern_ex(host, inputs, output, true)
 }
 
+/// 2.6.0: a stonecutter or smithing table pattern (`special`), on the crafting pattern item.
+pub fn encode_special_pattern(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack, special: u8) -> Option<ItemStack> {
+    encode_pattern_full(host, inputs, output, false, special)
+}
+
 fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack, processing: bool) -> Option<ItemStack> {
+    encode_pattern_full(host, inputs, output, processing, 0)
+}
+
+fn encode_pattern_full(host: &dyn Host, inputs: &[Option<ItemStack>], output: &ItemStack, processing: bool, special: u8) -> Option<ItemStack> {
     let mut list = Vec::new();
     for cell in inputs.iter().take(9) {
         let c = match cell {
@@ -137,6 +174,9 @@ fn encode_pattern_ex(host: &dyn Host, inputs: &[Option<ItemStack>], output: &Ite
     pat.insert("out".into(), Tag::Compound(output.to_nbt(host)?));
     if processing {
         pat.insert("proc".into(), Tag::Byte(1));
+    }
+    if let Some(name) = special_name(special) {
+        pat.insert(K_SPECIAL.into(), Tag::String(name.into()));
     }
     let mut data = Compound::new();
     data.insert(PAT_KEY.into(), Tag::Compound(pat));
@@ -215,7 +255,14 @@ pub fn read_pattern(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
             _ => None,
         })
         .unwrap_or(false);
-    Some(Pattern { inputs, in_keys, output, out_key, is_processing })
+    let special = custom_data(stack)
+        .and_then(|d| d.get(&PAT_KEY.into()).cloned())
+        .map(|t| match t {
+            Tag::Compound(c) => special_of(&c),
+            _ => 0,
+        })
+        .unwrap_or(0);
+    Some(Pattern { inputs, in_keys, output, out_key, is_processing, special })
 }
 
 fn compound_snbt(c: &Compound) -> String {
@@ -239,6 +286,16 @@ pub fn tooltip(host: &dyn ClientHost, stack: &ItemStack, id: &str) -> Vec<String
         PATTERN_ENCODED | PATTERN_PROCESSING if pattern_nbt(stack).is_some() => {
             let Some((cells, out)) = pattern_nbt(stack) else { return vec![tr!("rsh.empty_pattern").into()] };
             let mut v = Vec::new();
+            // 2.6.0: RS 2 names the stonecutter and smithing table patterns' type.
+            let special = custom_data(stack)
+                .and_then(|d| d.get(&PAT_KEY.into()).cloned())
+                .map(|t| if let Tag::Compound(c) = t { special_of(&c) } else { 0 })
+                .unwrap_or(0);
+            match special {
+                SPECIAL_STONECUTTER => v.push(format!("§7{}", tr!("rsh.pattern_type_stonecutter"))),
+                SPECIAL_SMITHING => v.push(format!("§7{}", tr!("rsh.pattern_type_smithing"))),
+                _ => {}
+            }
             match host.item_from_snbt(&compound_snbt(&out)) {
                 Some(st) => v.push(tr!("rsh.makes_x", host.hover_name(&st), st.count())),
                 None => v.push(tr!("rsh.unknown_result").into()),
@@ -554,7 +611,7 @@ pub fn net_patterns(net: &crate::rsnet::Net, now: i64) -> Vec<(Key, Pattern)> {
             // skipped; another recipe for the same item stays, so the planner can try it
             // (oak or birch planks), as RS 2 does. Before, only the first pattern per item
             // ever reached the planner.
-            if !out.iter().any(|(_, q)| q.out_key == p.out_key && q.in_keys == p.in_keys && q.is_processing == p.is_processing) {
+            if !out.iter().any(|(_, q)| q.out_key == p.out_key && q.in_keys == p.in_keys && q.is_processing == p.is_processing && q.special == p.special) {
                 out.push((k.clone(), p));
             }
         }
@@ -1291,6 +1348,33 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
         return Err(trs!("rsh.waiting_for_machine").into());
     }
 
+    // --- 2.6.0: stonecutter and smithing table patterns (RS 2) ---
+    if step.pattern.special == SPECIAL_STONECUTTER {
+        let input = taken.iter().flatten().next().cloned();
+        let made = input.and_then(|i| stonecutter_result(&*host, &i, &step.pattern.out_key));
+        let Some(out) = made else {
+            for st in taken.into_iter().flatten() {
+                store(host, level, sources, st, player);
+            }
+            return Err(trs!("rsh.the_pattern_no_longer_matches_any_recipe").into());
+        };
+        store(host, level, sources, out, player);
+        return Ok(1);
+    }
+    if step.pattern.special == SPECIAL_SMITHING {
+        let input = smithing_input(&taken);
+        let found = Identifier::parse("minecraft:smithing").ok().and_then(|id| level.recipe_for(&*host, &id, &input).ok().flatten());
+        let ok = found.filter(|m| m.output.count() > 0 && almacen::stack_key(&*host, &m.output).as_deref() == Some(step.pattern.out_key.as_str()));
+        let Some(m) = ok else {
+            for st in taken.into_iter().flatten() {
+                store(host, level, sources, st, player);
+            }
+            return Err(trs!("rsh.the_pattern_no_longer_matches_any_recipe").into());
+        };
+        store(host, level, sources, m.output, player);
+        return Ok(1);
+    }
+
     // --- Normal crafting pattern ---
     let input = RecipeInput::Crafting { width: 3, height: 3, slots: taken.clone() };
     let found = Identifier::parse("minecraft:crafting").ok().and_then(|id| level.recipe_for(&*host, &id, &input).ok().flatten());
@@ -1306,6 +1390,37 @@ fn craft_one(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source], ste
         store(host, level, sources, r, player);
     }
     Ok(1)
+}
+
+/// 2.6.0: the stonecutter's results for `input`, as RS 2's stonecutter pattern lists them: the
+/// game's stonecutting recipes (data packs included) whose input fits, one per result, sorted by
+/// the result's id so the list reads the same every time.
+pub fn stonecutter_options(host: &dyn Host, input: &ItemStack) -> Vec<ItemStack> {
+    let mut out: Vec<(String, ItemStack)> = Vec::new();
+    for r in host.recipes_of_type("minecraft:stonecutting").iter() {
+        let Some(RecipeRule::Stonecutting { input: ing, result }) = &r.rule else { continue };
+        if result.count() == 0 || !ing.test(host, input) {
+            continue;
+        }
+        let key = almacen::stack_key(host, result).unwrap_or_default();
+        if out.iter().any(|(k, _)| *k == key) {
+            continue;
+        }
+        out.push((key, result.clone()));
+    }
+    out.sort_by(|a, b| a.1.item().id(host).cmp(&b.1.item().id(host)).then(a.0.cmp(&b.0)));
+    out.into_iter().map(|(_, st)| st).collect()
+}
+
+/// 2.6.0: what the stonecutter makes from `input` that is `out_key`.
+pub fn stonecutter_result(host: &dyn Host, input: &ItemStack, out_key: &str) -> Option<ItemStack> {
+    stonecutter_options(host, input).into_iter().find(|st| almacen::stack_key(host, st).as_deref() == Some(out_key))
+}
+
+/// 2.6.0: a smithing pattern's cells 3, 4 and 5 (template, base, addition) as the game's input.
+pub fn smithing_input(cells: &[Option<ItemStack>]) -> RecipeInput {
+    let g = |i: usize| cells.get(i).cloned().flatten().filter(|s| s.count() > 0).and_then(|s| almacen::keep_count(s, 1));
+    RecipeInput::Smithing { template: g(3), base: g(4), addition: g(5) }
 }
 
 /// Machine kinds that processing patterns can use.
@@ -1942,7 +2057,7 @@ fn pattern_from_compound(host: &dyn Host, c: &Compound) -> Option<Pattern> {
         inputs.push(None);
         in_keys.push(None);
     }
-    Some(Pattern { inputs, in_keys, output, out_key, is_processing: c.get(&"proc".into()).is_some() })
+    Some(Pattern { inputs, in_keys, output, out_key, is_processing: c.get(&"proc".into()).is_some(), special: special_of(c) })
 }
 
 /// Write a list of patterns into a blank (or existing) disk. Returns the new stack.
@@ -1964,6 +2079,9 @@ pub fn write_disk_patterns(host: &dyn Host, mut disk: ItemStack, patterns: &[Pat
         pat.insert("out".into(), Tag::Compound(p.output.to_nbt(host)?));
         if p.is_processing {
             pat.insert("proc".into(), Tag::Byte(1));
+        }
+        if let Some(name) = special_name(p.special) {
+            pat.insert(K_SPECIAL.into(), Tag::String(name.into()));
         }
         list.push(Tag::Compound(pat));
     }
@@ -2674,6 +2792,11 @@ impl ItemPart for ControllerItem {
         let _ = entity.merge_data(host, c);
         crate::energia::bump();
     }
+}
+
+/// 2.6.0: vanilla's bar colour for a fill `frac` (red empty through green full).
+pub fn bar_colour(frac: f64) -> u32 {
+    hsv_rgb((frac.clamp(0.0, 1.0) / 3.0) as f32)
 }
 
 fn hsv_rgb(h: f32) -> u32 {

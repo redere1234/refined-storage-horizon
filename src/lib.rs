@@ -16,6 +16,7 @@ use mod_api::*;
 #[macro_use]
 mod lang;
 mod adaptadores;
+mod bateria;
 mod almacen;
 mod autocraft;
 mod consulta;
@@ -302,6 +303,22 @@ impl Hooks for Mod {
         almacen::register_payloads(r);
         let _ = r.register_setting(energia::setting_spec());
         let _ = r.register_setting(nmonitor::setting_spec());
+        // 2.6.0: RS 2's battery on the wireless items: chargeable by any energy mod, its bar
+        // under the item, spent only with the option on.
+        let _ = r.register_setting(bateria::setting_spec());
+        // The Portable Grid's battery (the creative one has none).
+        let k = r.block_key(rs2::PORTABLE_GRID);
+        r.block_energy(&k, bateria::portable_buffer());
+        let k = r.item_key(rs2::PORTABLE_GRID);
+        r.item_part(k, bateria::PortableItem);
+        if let Ok(mut slot) = bateria::PORTABLE_ITEM.lock() {
+            *slot = Some(k);
+        }
+        for id in bateria::ITEMS {
+            let k = r.item_key(id);
+            r.item_part(k, bateria::BatteryBar);
+            r.item_capability(&ITEM_ENERGY, id, |_, place| Some(Box::new(bateria::ItemBattery(place.clone())) as Box<dyn EnergyHandler>));
+        }
     }
 
     fn server_starting(&self, _host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
@@ -318,6 +335,7 @@ impl Hooks for Mod {
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
         rsextra::storage_block_drops(level, event);
         autocraft::controller_drops(level, event);
+        bateria::portable_drops(level, event);
         Flow::Continue
     }
 
@@ -414,7 +432,9 @@ impl Hooks for Mod {
     fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
         lang::sync(host);
         let id = event.stack.item().id(host);
-        let mut lines = almacen::tooltip(&id);
+        // 2.6.0: the wireless items' stored energy first (RS 2's line).
+        let mut lines = bateria::tooltip(event.stack, &id);
+        lines.extend(almacen::tooltip(&id));
         lines.extend(autocraft::tooltip(host, event.stack, &id));
         lines.extend(red::tooltip(event.stack, &id));
         lines.extend(rs2::tooltip(event.stack, &id));

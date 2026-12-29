@@ -159,7 +159,9 @@ impl BlockEntityPart for Emitter {
         let card = event.entity.items.first().and_then(|s| s.as_ref()).filter(|s| s.item().id(&*host) == NETWORK_CARD).and_then(red::link_of);
         // 1.46.0: RS 2 only links within one dimension.
         let other_dim = card.as_ref().is_some_and(|(d, _)| !d.is_empty() && !almacen::same_dim(d, &dim));
-        let target = card.as_ref().filter(|_| !other_dim).map(|(_, p)| *p);
+        // 2.6.0: RS 2's redstone mode: an inactive Network Transmitter carries no network.
+        let rs_ok = crate::rscfg::redstone_ok(&*host, level, pos, &event.entity.nbt);
+        let target = card.as_ref().filter(|_| !other_dim && rs_ok).map(|(_, p)| *p);
         let dk = dim.trim_start_matches("minecraft:").to_string();
         let now = links_of(&dk, pos);
         let want: Vec<[i32; 3]> = target.into_iter().collect();
@@ -173,7 +175,7 @@ impl BlockEntityPart for Emitter {
             set_link(&dim, pos, target);
             bump_parts();
         }
-        let ok = net_at(host, pos).is_some_and(|n| n.3);
+        let ok = net_at(host, pos).is_some_and(|n| n.3) && rs_ok;
         let linked = target.is_some_and(|r| level.block(&*host, r).is_some_and(|b| rsnet::canon(&b.id(&*host)) == RECEIVER));
         // 1.31.1: as in RS 2, the Receptor (and the Emisor) light up while the link carries
         // a working network.
@@ -185,32 +187,86 @@ impl BlockEntityPart for Emitter {
         let state = transmitter_state(card.is_some(), other_dim, linked, ok);
         let dist = distance(pos, t);
         let energy = if state == TX_TRANSMITTING { 2 * rsnet::COST_LINK as i32 } else { 0 };
-        put_data(event, vec![ok as i32, state, t[0], t[1], t[2], dist, energy]);
+        let mode = crate::almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2);
+        put_data(event, vec![ok as i32, state, t[0], t[1], t[2], dist, energy, mode]);
+    }
+    fn menu_button(&self, _host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        // 2.6.0: RS 2's redstone mode side button.
+        let _ = crate::rscfg::handle(event.context.id, &mut event.entity.nbt);
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(simple_screen(vec![Some([80.0, 22.0])], 84.0))
+        // 2.6.0: RS 3.5's NetworkTransmitterScreen: 176 × 137, the card at (8, 20), the
+        // inventory at 55; the side buttons left of it.
+        Some(Screen { width: TXS_X + W, height: TXS_H, slots: vec![Some([TXS_X + 8.0, 20.0])], inventory_y: TXS_INV_Y, inventory_x: TXS_X + 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() })
     }
     fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+        let o = [event.origin[0] + TXS_X, event.origin[1]];
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        frame(draw, o, 84.0, tr!("rsh.network_transmitter"));
-        draw_slot(draw, o[0] + 79.0, o[1] + 21.0);
-        // 1.46.0: RS 2's status line, then where it points and what it uses.
+        crate::rscfg::button(draw, o, TXS_RS_BTN, crate::rscfg::IC_RS[g(7).clamp(0, 2) as usize]);
+        tx_panel(draw, o, TXS_NETWORK_TEX, W, &[[7.0, 19.0]]);
+        text_fit(draw, tr!("rsh.network_transmitter"), [o[0] + 8.0, o[1] + 6.0], W - 16.0, DARK, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 42.0], DARK, false);
+        // RS 2's transmitting icon at (29, 22) and its status beside it.
+        tx_icon(draw, [o[0] + 29.0, o[1] + 22.0], g(1) == TX_TRANSMITTING);
         let (line, col) = transmitter_status(g(1), g(5));
-        text_fit(draw, &line, [o[0] + 8.0, o[1] + 44.0], 160.0, col, false);
-        if g(1) != TX_MISSING_CARD {
-            // The FE/t sits at x=120 on the same line, so the coordinates stop before it.
-            let max_w = if g(6) > 0 { 108.0 } else { 160.0 };
-            text_fit(draw, &format!("→ {} {} {}", g(2), g(3), g(4)), [o[0] + 8.0, o[1] + 56.0], max_w, DARK, false);
-        }
-        if g(6) > 0 {
-            text_fit(draw, &format!("{} FE/t", g(6)), [o[0] + 120.0, o[1] + 56.0], 48.0, DARK, false);
+        text_fit(draw, &line, [o[0] + 49.0, o[1] + 25.0], W - 57.0, col, false);
+    }
+    fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        let at = [e.at[0] - TXS_X, e.at[1]];
+        inside_rect(TXS_RS_BTN, at).then(|| crate::rscfg::with_right(crate::rscfg::B_RS, e.right))
+    }
+    fn screen_tooltip(&self, _h: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
+        let at = [e.at[0] - TXS_X, e.at[1]];
+        let d = e.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        if inside_rect(TXS_RS_BTN, at) {
+            e.lines.extend(crate::rscfg::redstone_tip(g(7)));
+        } else if inside_rect([29.0, 20.0, W - 37.0, 14.0], at) && g(1) != TX_MISSING_CARD {
+            // Where the card points and what the link uses (shown on the screen before 2.6.0).
+            e.lines.push(transmitter_status(g(1), g(5)).0);
+            e.lines.push(format!("§7→ {} {} {}", g(2), g(3), g(4)));
+            if g(6) > 0 {
+                e.lines.push(format!("§7{} FE/t", g(6)));
+            }
         }
     }
-    fn screen_click(&self, _h: &dyn ClientHost, _e: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        None
+}
+
+// 2.6.0: the transmitters' RS 3.5 screens (the port's own textures, RS's layout).
+const TXS_X: f32 = 24.0;
+const TXS_H: f32 = 137.0;
+const TXS_INV_Y: f32 = 55.0;
+const TXS_RS_BTN: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
+const TXS_NETWORK_TEX: &str = "refined_storage_horizon:gui/rs/network_transmitter";
+const TXS_WIRELESS_TEX: &str = "refined_storage_horizon:gui/rs/wireless_transmitter";
+const TXS_ICON: &str = "refined_storage_horizon:gui/rs/transmitting";
+/// The Wireless Transmitter's upgrade panel at the right (RS 3.5's), its first slot's item.
+const TXS_UP_X: f32 = 187.0;
+const TXS_UP_Y: f32 = 6.0;
+
+/// A transmitter's background: its texture (`w` wide plus, for the wireless one, the upgrade
+/// panel), else a plain frame with `slots` (top-left frame corners) and the inventory.
+fn tx_panel(draw: &mut dyn DrawContext, o: [f32; 2], tex: &str, w: f32, slots: &[[f32; 2]]) {
+    let full = if tex == TXS_WIRELESS_TEX { 210.0 } else { w };
+    if draw.sprite(tex, [0.0, 0.0, full, TXS_H], [o[0], o[1], full, TXS_H], None) {
+        return;
+    }
+    almacen::machine_frame(draw, o, w, TXS_H, "");
+    for s in slots {
+        draw_slot(draw, o[0] + s[0], o[1] + s[1]);
+    }
+    player_slots(draw, [o[0], o[1] + TXS_INV_Y - 84.0]);
+}
+
+/// RS 2's transmitting icon (16 × 12): the port's antenna, its arcs going while it transmits.
+fn tx_icon(draw: &mut dyn DrawContext, at: [f32; 2], on: bool) {
+    static FRAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let f = if on { (FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed) / 12) % 4 } else { 4 };
+    if !draw.sprite(TXS_ICON, [f as f32 * 16.0, 0.0, 16.0, 12.0], [at[0], at[1], 16.0, 12.0], None) {
+        draw.fill([at[0] + 7.0, at[1] + 2.0, 2.0, 9.0], 0xFF40_4040);
+        draw.fill([at[0] + 7.0, at[1] + 2.0, 2.0, 2.0], if on { 0xFFCD_2D2D } else { 0xFF78_7878 });
     }
 }
 
@@ -290,6 +346,11 @@ pub fn nearest_transmitter_covering(
         .iter()
         .filter_map(|&p| {
             let c = [p[0] as f64 + 0.5, p[1] as f64 + 0.5, p[2] as f64 + 0.5];
+            // 2.6.0: a transmitter its redstone mode turns off reaches nobody.
+            let nbt = host.block_entity(level, p).and_then(|e| e.data(host)).unwrap_or_default();
+            if !crate::rscfg::redstone_ok(host, level, p, &nbt) {
+                return None;
+            }
             let d = ((at[0] - c[0]).powi(2) + (at[1] - c[1]).powi(2) + (at[2] - c[2]).powi(2)).sqrt();
             let range = wireless_transmitter_range(host, level, p);
             (d <= range).then_some((p, d, range))
@@ -343,36 +404,58 @@ impl BlockEntityPart for WirelessTransmitter {
         }
         let range = range_from_slots(&*host, |i| event.entity.items.get(i).and_then(Option::as_ref).cloned());
         let net = rsnet::network(&*host, level, &dim, pos, time);
-        let active = rsnet::active(&net, time) && rsnet::problem(&net, time).is_none();
+        // 2.6.0: RS 2's redstone mode: an inactive transmitter gives no reach.
+        let rs_ok = crate::rscfg::redstone_ok(&*host, level, pos, &event.entity.nbt);
+        let active = rsnet::active(&net, time) && rsnet::problem(&net, time).is_none() && rs_ok;
         rsnet::show_active(host, level, pos, active);
         let shown = if range >= i32::MAX as f64 { i32::MAX } else { range as i32 };
-        put_data(event, vec![shown, active as i32]);
+        let mode = crate::almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2);
+        put_data(event, vec![shown, active as i32, mode]);
+    }
+    fn menu_button(&self, _host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        // 2.6.0: RS 2's redstone mode side button.
+        let _ = crate::rscfg::handle(event.context.id, &mut event.entity.nbt);
     }
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(simple_screen((0..TRANSMITTER_SLOTS).map(|i| Some([62.0 + i as f32 * 18.0, 22.0])).collect(), 84.0))
+        // 2.6.0: RS 3.5's WirelessTransmitterScreen: 176 × 137 with the four upgrade slots in a
+        // panel at its right, the inventory at 55.
+        let slots = (0..TRANSMITTER_SLOTS).map(|i| Some([TXS_X + TXS_UP_X, TXS_UP_Y + i as f32 * 18.0])).collect();
+        Some(Screen { width: TXS_X + 210.0, height: TXS_H, slots, inventory_y: TXS_INV_Y, inventory_x: TXS_X + 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() })
     }
     fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+        let o = [event.origin[0] + TXS_X, event.origin[1]];
         let data = event.data;
         let g = |i: usize| data.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        frame(draw, o, 84.0, tr!("rsh.wireless_transmitter"));
-        for i in 0..TRANSMITTER_SLOTS {
-            draw_slot(draw, o[0] + 61.0 + i as f32 * 18.0, o[1] + 21.0);
-        }
-        // The lang value keeps RS 2's tooltip prefix (`§7`); a screen draws its own colour.
-        let line = if g(0) >= i32::MAX {
+        crate::rscfg::button(draw, o, TXS_RS_BTN, crate::rscfg::IC_RS[g(2).clamp(0, 2) as usize]);
+        let ups: Vec<[f32; 2]> = (0..TRANSMITTER_SLOTS).map(|i| [TXS_UP_X - 1.0, TXS_UP_Y - 1.0 + i as f32 * 18.0]).collect();
+        tx_panel(draw, o, TXS_WIRELESS_TEX, W, &ups);
+        text_fit(draw, tr!("rsh.wireless_transmitter"), [o[0] + 8.0, o[1] + 6.0], W - 16.0, DARK, false);
+        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 43.0], DARK, false);
+        // RS 2: the transmitting icon at (7, 22), then the distance, or «Inactive».
+        let active = g(1) != 0;
+        tx_icon(draw, [o[0] + 7.0, o[1] + 22.0], active);
+        let line = if !active {
+            tr!("rsh.inactive").to_string()
+        } else if g(0) >= i32::MAX {
+            // The lang value keeps RS 2's tooltip prefix (`§7`); a screen draws its own colour.
             let s = tr!("rsh.wireless_grid_unlimited_range").to_string();
             s.strip_prefix("§7").unwrap_or(&s).to_string()
         } else {
             tr!("rsh.range_blocks", g(0))
         };
-        text_fit(draw, &line, [o[0] + 8.0, o[1] + 46.0], 160.0, DARK, false);
-        let status = if g(1) != 0 { tr!("rsh.active") } else { tr!("rsh.inactive") };
-        draw.text(status, [o[0] + 8.0, o[1] + 58.0], DARK, false);
+        text_fit(draw, &line, [o[0] + 27.0, o[1] + 25.0], W - 35.0, DARK, false);
     }
-    fn screen_click(&self, _host: &dyn ClientHost, _event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        None
+    fn screen_click(&self, _host: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        let at = [e.at[0] - TXS_X, e.at[1]];
+        inside_rect(TXS_RS_BTN, at).then(|| crate::rscfg::with_right(crate::rscfg::B_RS, e.right))
+    }
+    fn screen_tooltip(&self, _h: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
+        let at = [e.at[0] - TXS_X, e.at[1]];
+        let d = e.data;
+        if inside_rect(TXS_RS_BTN, at) {
+            e.lines.extend(crate::rscfg::redstone_tip(d.get(2).copied().unwrap_or(0)));
+        }
     }
 }
 
@@ -2128,6 +2211,10 @@ pub fn open_wireless_monitor(host: &mut dyn ServerHost, who: u128, stack: &ItemS
         let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
         if nearest_transmitter_covering(&*host, level, &net, me).is_none() {
             let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_transmitter_in_range")));
+            return Some(InteractionResult::SuccessServer);
+        }
+        // 2.6.0: RS 2's battery: opening costs 5 FE (with the option on).
+        if !crate::bateria::spend(host, who, &[WIRELESS_MONITOR], &[CREATIVE_WIRELESS_MONITOR], crate::bateria::COST_OPEN) {
             return Some(InteractionResult::SuccessServer);
         }
         almacen::with(&almacen::WIRELESS, |m| {

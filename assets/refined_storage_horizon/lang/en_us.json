@@ -1560,5 +1560,18 @@
   "item.refined_storage_horizon.monitor_red_negro": "Black Network Monitor",
   "rsh.nm_help": "Monitors your network's devices, energy usage and storage. Shows connected devices, energy use, storage capacity, filters, priorities and the details of each device or group.",
   "rsh.nm_wireless_help": "Right click opens the network's Network Monitor (within range of a Wireless Transmitter).",
-  "rsh.view_stored": "Stored"
+  "rsh.view_stored": "Stored",
+  "rsh.pattern_type_stonecutter": "Stonecutter pattern",
+  "rsh.pattern_type_smithing": "Smithing table pattern",
+  "rsh.mode_stonecutter": "Mode: stonecutter",
+  "rsh.mode_smithing": "Mode: smithing table",
+  "rsh.pattern_type_selected": "Selected",
+  "rsh.stone_click_choose": "Click to choose this result.",
+  "rsh.stone_put_input": "Put the input in the slot on the left.",
+  "rsh.smith_put_inputs": "Put the template, the base and the addition.",
+  "rsh.grid_off_by_redstone": "The redstone mode keeps this grid inactive.",
+  "rsh.battery_empty": "Not enough energy in the battery.",
+  "rsh.battery_stored": "Energy: %s / %s FE",
+  "refined_storage_horizon.setting.bateria_inalambrica": "Wireless items use their battery (RS 2)",
+  "refined_storage_horizon.setting.bateria_inalambrica.tooltip": "The Wireless Grid, Wireless Autocrafting Monitor and Wireless Network Monitor hold 1,000 FE (any energy mod charges them) and spend 5 FE to open and for each insert or extract, as in Refined Storage 2. Off: they show their charge but spend nothing."
 }

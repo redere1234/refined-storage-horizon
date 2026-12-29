@@ -1560,5 +1560,18 @@
   "item.refined_storage_horizon.monitor_red_negro": "Monitor de red negro",
   "rsh.nm_help": "Vigila los dispositivos, el uso de energía y el almacenamiento de la red. Muestra los dispositivos conectados, su gasto, la capacidad, filtros, prioridades y los detalles de cada dispositivo o grupo.",
   "rsh.nm_wireless_help": "Clic derecho abre el Monitor de red de esa red (al alcance de un Transmisor inalámbrico).",
-  "rsh.view_stored": "Almacenado"
+  "rsh.view_stored": "Almacenado",
+  "rsh.pattern_type_stonecutter": "Patrón de cortapiedras",
+  "rsh.pattern_type_smithing": "Patrón de mesa de herrería",
+  "rsh.mode_stonecutter": "Modo: cortapiedras",
+  "rsh.mode_smithing": "Modo: mesa de herrería",
+  "rsh.pattern_type_selected": "Seleccionado",
+  "rsh.stone_click_choose": "Clic para elegir este resultado.",
+  "rsh.stone_put_input": "Pon la entrada en la ranura de la izquierda.",
+  "rsh.smith_put_inputs": "Pon la plantilla, la base y el material.",
+  "rsh.grid_off_by_redstone": "El modo redstone mantiene esta rejilla inactiva.",
+  "rsh.battery_empty": "No hay suficiente energía en la batería.",
+  "rsh.battery_stored": "Energía: %s / %s FE",
+  "refined_storage_horizon.setting.bateria_inalambrica": "Los objetos inalámbricos gastan su batería (RS 2)",
+  "refined_storage_horizon.setting.bateria_inalambrica.tooltip": "La Rejilla inalámbrica, el Monitor de autofabricación inalámbrico y el Monitor de red inalámbrico guardan 1.000 FE (cualquier mod de energía los carga) y gastan 5 FE al abrirse y por cada inserción o extracción, como en Refined Storage 2. Desactivado: muestran su carga pero no gastan nada."
 }

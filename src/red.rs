@@ -1757,6 +1757,10 @@ pub fn open_terminal(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
             say(host, player, trs!("rsh.the_network_has_no_grid"));
             return Some(InteractionResult::SuccessServer);
         };
+        // 2.6.0: RS 2's battery: opening costs 5 FE (with the option on).
+        if !crate::bateria::spend(host, who, &[TERMINAL], &[crate::rs2::CREATIVE_TERMINAL], crate::bateria::COST_OPEN) {
+            return Some(InteractionResult::SuccessServer);
+        }
         let me = player.entity().position(&*host).unwrap_or([0.0; 3]);
         let reach = crate::rs2::nearest_transmitter_covering(&*host, level, &net, me).is_some();
         with(&almacen::WIRELESS, |m| {

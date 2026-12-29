@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.5.0-3b82f6?style=for-the-badge" alt="version 2.5.0">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.0-3b82f6?style=for-the-badge" alt="version 2.6.0">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,14 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.0**
+- Comparado otra vez con **Refined Storage 3.5.0** (Fabric), pantalla por pantalla y mecánica por mecánica (ver `GAP_ANALYSIS.md`).
+- **Rejilla de patrones: modos Cortapiedras y Mesa de herrería**, como RS 3.5.0: cuatro pestañas de tipo a la derecha (fabricación, procesado, cortapiedras y herrería). **Cortapiedras**: pon la entrada en la ranura de la izquierda y elige el resultado en la lista (cuatro por fila, con la rueda del ratón o la barra). **Herrería**: plantilla, base y material en sus tres ranuras y el resultado al lado. Se codifican patrones de cortapiedras y de herrería que el **Autofabricador** fabrica con las recetas del juego (y de los data packs); su descripción dice su tipo. En estos dos modos, lo que quede en las demás casillas de la matriz vuelve a la red.
+- **Modo redstone en las Rejillas** (de almacenamiento, de fabricación y de patrones; la portátil no tiene red): el primer botón lateral, como RS. Con la señal en contra la rejilla queda inactiva (en gris, sin clics) y no gasta energía.
+- **Emisor de red y Transmisor inalámbrico con la pantalla de RS 3.5.0**: 176 × 137, la Tarjeta de red arriba a la izquierda (Emisor) o las cuatro Mejoras de alcance en un panel a la derecha (Transmisor), el icono de transmisión (una antena animada) con el estado al lado y el botón lateral de **modo redstone**: inactivo, el Emisor no enlaza y el Transmisor no da alcance. Texturas propias con la disposición de RS.
+- **Batería de RS 2** (1.000 FE) en la **Rejilla inalámbrica**, el **Monitor de autofabricación inalámbrico**, el **Monitor de red inalámbrico** y la **Rejilla portátil**: barra de energía bajo el ítem y la línea «Energía: … / 1,000 FE»; se cargan con cualquier mod de energía (la Rejilla portátil también colocada, por cualquier cara) y la portátil guarda su energía al romperla. **Gastarla** (5 FE al abrir un objeto inalámbrico y por cada inserción o extracción en la rejilla) es una opción nueva de *Opciones › Mods* («Los objetos inalámbricos gastan su batería (RS 2)»), **desactivada por defecto** para que tus objetos sigan funcionando sin cargador. Los creativos no tienen batería.
+- Compilado para la **Nightly 32847fd (27 de diciembre)**; el `.hmod` con sufijo `-nightly-2026-12-25` es para la anterior.
 
 **2.5.0**
 - Comparado a fondo con **Refined Storage 3.5.0** (Fabric): todas sus pantallas, texturas, recetas y mecánicas (ver `GAP_ANALYSIS.md` en la rama).
@@ -229,6 +237,14 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.0**
+- Compared again with **Refined Storage 3.5.0** (Fabric), screen by screen and mechanic by mechanic (see `GAP_ANALYSIS.md`).
+- **Pattern Grid: Stonecutter and Smithing Table modes**, as RS 3.5.0: four pattern type tabs on the right (crafting, processing, stonecutter and smithing). **Stonecutter**: put the input in the slot on the left and choose the result in the list (four a row, with the mouse wheel or the scroll bar). **Smithing**: template, base and addition in their three slots, the result beside them. It encodes stonecutter and smithing patterns that the **Autocrafter** crafts with the game's recipes (data packs included); their tooltip names their type. In these two modes, whatever is left in the other matrix cells goes back to the network.
+- **Redstone mode on the Grids** (storage, crafting and pattern grids; the portable one has no network): the first side button, as in RS. With the signal against it the grid is inactive (greyed out, no clicks) and uses no energy.
+- **Network Transmitter and Wireless Transmitter with RS 3.5.0's screen**: 176 × 137, the Network Card at the top left (Network Transmitter) or the four Range Upgrades in a panel on the right (Wireless Transmitter), the transmitting icon (an animated antenna) with the status beside it, and the **redstone mode** side button: inactive, the Network Transmitter doesn't link and the Wireless Transmitter gives no range. Own textures with RS's layout.
+- **RS 2 battery** (1,000 FE) on the **Wireless Grid**, the **Wireless Autocrafting Monitor**, the **Wireless Network Monitor** and the **Portable Grid**: an energy bar under the item and the line «Energy: … / 1,000 FE»; any energy mod charges them (the Portable Grid also when placed, from any side) and the Portable Grid keeps its energy when broken. **Spending it** (5 FE to open a wireless item and for each insert or extract in the grid) is a new option in *Options › Mods* («Wireless items use their battery (RS 2)»), **off by default** so your items keep working without a charger. The creative ones have no battery.
+- Built for **Nightly 32847fd (December 27)**; the `.hmod` with the `-nightly-2026-12-25` suffix is for the previous one.
 
 **2.5.0**
 - Thoroughly compared with **Refined Storage 3.5.0** (Fabric): every screen, texture, recipe and mechanic (see `GAP_ANALYSIS.md` on the branch).

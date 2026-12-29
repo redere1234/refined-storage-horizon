@@ -73,7 +73,102 @@ pub fn is_pattern_grid(block: &str) -> bool {
 }
 
 pub fn proc_mode(nbt: &Compound) -> bool {
-    read_int(nbt, "modo_proc") != 0
+    read_int(nbt, "modo_proc") == PM_PROC
+}
+
+/// 2.6.0: RS 2's four pattern types of the Panel de patrones (`modo_proc`, which was 0 / 1).
+pub const PM_CRAFT: i32 = 0;
+pub const PM_PROC: i32 = 1;
+pub const PM_STONE: i32 = 2;
+pub const PM_SMITH: i32 = 3;
+
+pub fn pat_mode(nbt: &Compound) -> i32 {
+    match read_int(nbt, "modo_proc") {
+        m @ (PM_PROC | PM_STONE | PM_SMITH) => m,
+        _ => PM_CRAFT,
+    }
+}
+
+/// 2.6.0: the stonecutter's input (matrix cell 4, the middle of the left column, where RS 2's
+/// stonecutter sprite has its slot) and the smithing table's template, base and addition (the
+/// middle row, where RS 2's smithing sprite has its three slots).
+pub const STONE_IN: usize = 4;
+pub const SMITH_IN: [usize; 3] = [4, 5, 6];
+
+/// The matrix slots a pattern type uses; the others are emptied while it is chosen.
+pub fn mode_uses(mode: i32, slot: usize) -> bool {
+    match mode {
+        PM_STONE => slot == STONE_IN,
+        PM_SMITH => SMITH_IN.contains(&slot),
+        _ => true,
+    }
+}
+
+/// What the client gets in place of the crafting result in stonecutter mode: the mark, the
+/// chosen result's index (-1 none), then each result.
+pub const STONE_MARK: char = '\u{3}';
+
+fn stone_input(items: &[Option<ItemStack>]) -> Option<ItemStack> {
+    items.get(STONE_IN).cloned().flatten().filter(|s| s.count() > 0).and_then(|s| keep_count(s, 1))
+}
+
+/// The chosen stonecutter result: its index, kept with the input it was chosen for (another
+/// input forgets it, as RS 2 does).
+fn stone_selected(host: &dyn Host, nbt: &Compound, items: &[Option<ItemStack>]) -> (i32, Vec<ItemStack>) {
+    let Some(input) = stone_input(items) else { return (-1, Vec::new()) };
+    let options = crate::autocraft::stonecutter_options(host, &input);
+    let for_key = match nbt.get(&"corte_entrada".into()) {
+        Some(Tag::String(s)) => s.to_string_lossy(),
+        _ => String::new(),
+    };
+    let sel = read_int(nbt, "corte_sel");
+    let ok = stack_key(host, &input).is_some_and(|k| k == for_key) && sel >= 0 && (sel as usize) < options.len();
+    (if ok { sel } else { -1 }, options)
+}
+
+fn stone_listing(host: &dyn Host, nbt: &Compound, items: &[Option<ItemStack>]) -> String {
+    let (sel, options) = stone_selected(host, nbt, items);
+    let mut out = String::new();
+    out.push(STONE_MARK);
+    out.push_str(&sel.to_string());
+    for st in options.iter().take(256) {
+        out.push(PROC_SEP);
+        if let Some(c) = st.to_nbt(host) {
+            snbt_compound(&c, &mut out);
+        }
+    }
+    out
+}
+
+/// 2.6.0: what the smithing table makes from the template, base and addition cells.
+pub(crate) fn smith_match(host: &dyn Host, level: LevelRef, items: &[Option<ItemStack>]) -> Option<RecipeMatch> {
+    let cells: Vec<Option<ItemStack>> = (0..9).map(|k| items.get(MATRIX.start + k).cloned().flatten()).collect();
+    let input = crate::autocraft::smithing_input(&cells);
+    if let RecipeInput::Smithing { base: None, .. } = &input {
+        return None;
+    }
+    let id = Identifier::parse("minecraft:smithing").ok()?;
+    let m = level.recipe_for(host, &id, &input).ok().flatten()?;
+    (m.output.count() > 0).then_some(m)
+}
+
+/// The panel's result line for the client, by pattern type.
+fn grid_output(host: &dyn Host, level: LevelRef, block: &str, nbt: &Compound, items: &[Option<ItemStack>]) -> String {
+    if !is_crafting(block) {
+        return String::new();
+    }
+    match if is_pattern_grid(block) { pat_mode(nbt) } else { PM_CRAFT } {
+        PM_PROC => proc_listing(host, nbt),
+        PM_STONE => stone_listing(host, nbt, items),
+        PM_SMITH => {
+            let Some(m) = smith_match(host, level, items) else { return String::new() };
+            let Some(c) = m.output.to_nbt(host) else { return String::new() };
+            let mut out = String::new();
+            snbt_compound(&c, &mut out);
+            out
+        }
+        _ => output_snbt(host, level, items),
+    }
 }
 
 /// The 9 outputs of a processing pattern being written (ghost cells, as RS 2).
@@ -257,6 +352,12 @@ pub const F_TRUNC: i32 = 16;
 pub const F_PROC: i32 = 32;
 /// 2.3.1: the filter compares components (exact mode).
 pub const F_EXACT: i32 = 1 << 12;
+/// 2.6.0: RS 2's redstone mode of the grid (two bits) and whether it keeps the grid off now.
+pub const F_RS_SHIFT: i32 = 6;
+pub const F_RS_OFF: i32 = 1 << 8;
+/// 2.6.0: the Panel de patrones in stonecutter / smithing table mode.
+pub const F_STONE: i32 = 1 << 9;
+pub const F_SMITH: i32 = 1 << 10;
 
 // Buttons.
 pub const B_IMPORT: i32 = 1;
@@ -277,6 +378,11 @@ pub const B_ENCODE: i32 = 9;
 pub const B_MODE: i32 = 10;
 pub const B_PROC_SET: i32 = 11;
 pub const B_PROC_CLR: i32 = 21;
+/// 2.6.0: RS 2's pattern type buttons (crafting, processing, stonecutter, smithing table), and
+/// a stonecutter result chosen by its index.
+pub const B_PMODE: i32 = 1200;
+pub const B_STONE_SEL: i32 = 1300;
+pub const STONE_MAX: i32 = 256;
 /// 1.14.0: a crafting request from the grid: `1<<27 | qty<<22 | version<<15 | index`.
 pub const CRAFT_FLAG: i32 = 1 << 27;
 pub const GRID_FLAG: i32 = 1 << 24;
@@ -2042,6 +2148,36 @@ fn encode(host: &mut dyn ServerHost, level: LevelRef, items: &mut [Option<ItemSt
     true
 }
 
+/// 2.6.0: the stonecutter / smithing table pattern of the matrix cells `mode` uses, making
+/// `out` (the chosen stonecutter result, the smithing table's result), into the blank pattern
+/// or the pattern disc. Whether it did.
+fn encode_special(host: &mut dyn ServerHost, items: &mut [Option<ItemStack>], mode: i32, out: Option<ItemStack>) -> bool {
+    let Some(out) = out else { return false };
+    if items.len() < CRAFT_SLOTS || items[SLOT_ENCODED].is_some() {
+        return false;
+    }
+    let Some(blank) = items[SLOT_BLANK].clone() else { return false };
+    let blank_id = blank.item().id(&*host);
+    let to_disk = blank_id == crate::autocraft::DISK;
+    if !(blank_id == crate::autocraft::PATTERN_BLANK || to_disk) || blank.count() == 0 {
+        return false;
+    }
+    let inputs: Vec<Option<ItemStack>> = MATRIX.map(|i| if mode_uses(mode, i) { items[i].clone().and_then(|st| keep_count(st, 1)) } else { None }).collect();
+    if inputs.iter().all(Option::is_none) {
+        return false;
+    }
+    let special = if mode == PM_STONE { crate::autocraft::SPECIAL_STONECUTTER } else { crate::autocraft::SPECIAL_SMITHING };
+    let Some(encoded) = crate::autocraft::encode_special_pattern(&*host, &inputs, &out, special) else { return false };
+    if to_disk {
+        let Some(disk) = crate::autocraft::disk_add_pattern(&*host, blank, &encoded) else { return false };
+        items[SLOT_BLANK] = Some(disk);
+    } else {
+        items[SLOT_ENCODED] = Some(encoded);
+        items[SLOT_BLANK] = blank.shrink(1);
+    }
+    true
+}
+
 /// 1.15.3: what the fundidor (or else the triturador) makes from the matrix, when every
 /// filled cell holds the same item.
 fn processing_output(host: &dyn Host, inputs: &[Option<ItemStack>]) -> Option<ItemStack> {
@@ -2549,7 +2685,14 @@ pub struct Panel;
 impl BlockPart for Panel {
     /// 2.1.3: RS 2's «Construir» when a player breaks it.
     fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
-        crate::rs2::guard_break(host, event.player, event.pos)
+        if let Some(keep) = crate::rs2::guard_break(host, event.player, event.pos) {
+            return Some(keep);
+        }
+        // 2.6.0: as in RS 2, the Portable Grid's item keeps its energy.
+        if event.will_harvest {
+            crate::bateria::carry_portable(host, event.player, event.pos);
+        }
+        None
     }
     /// Remembers which panel the player opens; the furnace template opens the menu.
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
@@ -2634,8 +2777,9 @@ impl BlockEntityPart for Panel {
         let mut changed = false;
         // 1.15.0: restore crafting jobs after restart (once per panel cold start).
         crate::autocraft::load_jobs_from_nbt(&*host, &key, &nbt, time);
-        // 1.14.0: no battery any more (an old saved `energy` is dropped).
-        if nbt.remove(&"energy".into()).is_some() {
+        // 1.14.0: no battery any more (an old saved `energy` is dropped). 2.6.0: but the
+        // Portable Grid's, RS 2's battery.
+        if !portable && nbt.remove(&"energy".into()).is_some() {
             changed = true;
         }
         let ups = panel_ups(&*host, &event.entity.items, crafting);
@@ -2654,13 +2798,25 @@ impl BlockEntityPart for Panel {
         // cable or block was placed or removed). No power: nothing works.
         let mut power = powered(&nbt);
         let net_changed = crate::energia::changed(&dim, pos);
+        // 2.6.0: RS 2's redstone mode: a grid the signal turns off is inactive (greyed out,
+        // no clicks) and uses no energy.
+        let rs_ok = portable || read_int(&nbt, crate::rscfg::K_RS) == 0 || crate::rscfg::redstone_ok(&*host, level, pos, &nbt);
         if portable {
-            if !power {
-                power = true;
-                nbt.insert("con_energia".into(), Tag::Int(1));
+            // 2.6.0: RS 2's battery: with the option on, an empty Portable Grid is inactive.
+            let want = !crate::bateria::portable_spends(&*host, &id) || crate::energia::stored(&nbt) >= crate::bateria::COST_EXTRACT as u64;
+            if power != want {
+                power = want;
+                nbt.insert("con_energia".into(), Tag::Int(power as i32));
                 changed = true;
             }
-        } else if net_changed || (time + phase).rem_euclid(20) == 0 {
+        } else if !rs_ok {
+            if power {
+                power = false;
+                nbt.insert("con_energia".into(), Tag::Int(0));
+                crate::rsnet::show_active(host, level, pos, false);
+                changed = true;
+            }
+        } else if net_changed || (time + phase).rem_euclid(20) == 0 || (!power && (time + phase).rem_euclid(4) == 0 && read_int(&nbt, crate::rscfg::K_RS) != 0) {
             power = crate::rsnet::draw(host, level, &net, time, ups.idle_cost());
             let stored_k = (crate::rsnet::stored(host, level, &net, time) / 1000).min(32767) as i32;
             nbt.insert("con_energia".into(), Tag::Int(power as i32));
@@ -2740,7 +2896,20 @@ impl BlockEntityPart for Panel {
                     }
                     Op::Encode if crafting => {
                         let po = (is_pattern_grid(&id) && proc_mode(&nbt)).then(|| proc_outputs(&*host, &nbt));
-                        if encode(host, level, &mut event.entity.items, po) {
+                        let pm = if is_pattern_grid(&id) { pat_mode(&nbt) } else { PM_CRAFT };
+                        let done = match pm {
+                            PM_STONE => {
+                                let (sel, options) = stone_selected(&*host, &nbt, &event.entity.items);
+                                let out = usize::try_from(sel).ok().and_then(|i| options.get(i).cloned());
+                                encode_special(host, &mut event.entity.items, PM_STONE, out)
+                            }
+                            PM_SMITH => {
+                                let out = smith_match(&*host, level, &event.entity.items).map(|m| m.output);
+                                encode_special(host, &mut event.entity.items, PM_SMITH, out)
+                            }
+                            _ => encode(host, level, &mut event.entity.items, po),
+                        };
+                        if done {
                             cost = ups.cost(COST_PLAYER);
                             set_status(&key, trs!("rsh.pattern_encoded").into());
                         } else {
@@ -2763,6 +2932,11 @@ impl BlockEntityPart for Panel {
                         set_status(&key, msg);
                     }
                     _ => {}
+                }
+                // 2.6.0: the Portable Grid pays RS 2's 5 FE per insert / extract from its battery.
+                if cost > 0 && portable && crate::bateria::portable_spends(&*host, &id) && !crate::energia::draw(&mut nbt, crate::bateria::COST_EXTRACT) {
+                    power = false;
+                    nbt.insert("con_energia".into(), Tag::Int(0));
                 }
                 if cost > 0 && !portable && !crate::rsnet::draw_at(host, level, &key, time, cost) {
                     power = false;
@@ -2793,6 +2967,9 @@ impl BlockEntityPart for Panel {
             let before = stack.count();
             let left = insert(host, level, &sources, stack);
             if left.as_ref().map_or(0, ItemStack::count) != before {
+                if portable && crate::bateria::portable_spends(&*host, &id) && !crate::energia::draw(&mut nbt, crate::bateria::COST_INSERT) {
+                    power = false;
+                }
                 if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
                     power = false;
                 }
@@ -2816,6 +2993,9 @@ impl BlockEntityPart for Panel {
             let before = stack.count();
             let left = insert(host, level, &sources, stack);
             if left.as_ref().map_or(0, ItemStack::count) != before {
+                if portable && crate::bateria::portable_spends(&*host, &id) && !crate::energia::draw(&mut nbt, crate::bateria::COST_INSERT) {
+                    power = false;
+                }
                 if !portable && !crate::rsnet::draw_at(host, level, &key, time, ups.cost(COST_PLAYER)) {
                     power = false;
                 }
@@ -2824,6 +3004,21 @@ impl BlockEntityPart for Panel {
             // What the network can't take goes back too: a hidden slot never keeps anything.
             if let Some(left) = left {
                 give_back(host, level, &key, pos, left);
+                changed = true;
+            }
+        }
+
+        // 2.6.0: the stonecutter and smithing table types use one / three cells of the matrix;
+        // what lies in the others goes back to the network (else to the player), as RS 2 keeps
+        // one inventory per type.
+        if crafting && is_pattern_grid(&id) && pat_mode(&nbt) >= PM_STONE {
+            let mode = pat_mode(&nbt);
+            for slot in MATRIX.filter(|&i| !mode_uses(mode, i)) {
+                let Some(stack) = event.entity.items.get_mut(slot).and_then(Option::take) else { continue };
+                let left = if power { insert(host, level, &sources, stack) } else { Some(stack) };
+                if let Some(left) = left {
+                    give_back(host, level, &key, pos, left);
+                }
                 changed = true;
             }
         }
@@ -2876,20 +3071,14 @@ impl BlockEntityPart for Panel {
             nbt.insert("truncado".into(), Tag::Int(truncated as i32));
             nbt.insert("patrones".into(), Tag::Int(patterns));
             let version = version_of(items.iter().map(|i| i.key.as_str()));
-            let output = if is_pattern_grid(&id) && proc_mode(&nbt) {
-                proc_listing(&*host, &nbt)
-            } else if crafting {
-                output_snbt(&*host, level, &event.entity.items)
-            } else {
-                String::new()
-            };
+            let output = grid_output(&*host, level, &id, &nbt, &event.entity.items);
             let status = job_status(&key);
             with(&LISTINGS, |l| {
                 l.insert(key.clone(), Listing { version, power, items, filter: filter.ids.clone(), output, status });
             });
         } else if watched && crafting && (crafted || (time + phase).rem_euclid(4) == 0) {
             // The result follows the matrix faster than the list.
-            let output = if is_pattern_grid(&id) && proc_mode(&nbt) { proc_listing(&*host, &nbt) } else { output_snbt(&*host, level, &event.entity.items) };
+            let output = grid_output(&*host, level, &id, &nbt, &event.entity.items);
             with(&LISTINGS, |l| {
                 if let Some(x) = l.get_mut(&key) {
                     x.output = output;
@@ -2927,8 +3116,18 @@ impl BlockEntityPart for Panel {
             if truncated {
                 flags |= F_TRUNC;
             }
-            if is_pattern_grid(&id) && proc_mode(&nbt) {
-                flags |= F_PROC;
+            if is_pattern_grid(&id) {
+                flags |= match pat_mode(&nbt) {
+                    PM_PROC => F_PROC,
+                    PM_STONE => F_STONE,
+                    PM_SMITH => F_SMITH,
+                    _ => 0,
+                };
+            }
+            // 2.6.0: RS 2's redstone mode side button (not on the Rejilla portátil).
+            flags |= read_int(&nbt, crate::rscfg::K_RS).clamp(0, 2) << F_RS_SHIFT;
+            if !rs_ok {
+                flags |= F_RS_OFF;
             }
             let [ua, ub] = ups.pack();
             let data = vec![
@@ -3131,6 +3330,33 @@ impl BlockEntityPart for Panel {
                 queue_open(event.context.player, key);
                 return;
             }
+            n if is_pattern_grid(&block) && (B_PMODE..B_PMODE + 4).contains(&n) => {
+                event.entity.nbt.insert("modo_proc".into(), Tag::Int(n - B_PMODE));
+                let output = grid_output(&*host, level, &block, &event.entity.nbt, &event.entity.items);
+                with(&LISTINGS, |l| {
+                    if let Some(x) = l.get_mut(&key) {
+                        x.output = output;
+                    }
+                });
+                return;
+            }
+            n if is_pattern_grid(&block) && (B_STONE_SEL..B_STONE_SEL + STONE_MAX).contains(&n) => {
+                if let Some(k) = stone_input(&event.entity.items).and_then(|i| stack_key(&*host, &i)) {
+                    event.entity.nbt.insert("corte_sel".into(), Tag::Int(n - B_STONE_SEL));
+                    event.entity.nbt.insert("corte_entrada".into(), Tag::String(k.as_str().into()));
+                }
+                let output = grid_output(&*host, level, &block, &event.entity.nbt, &event.entity.items);
+                with(&LISTINGS, |l| {
+                    if let Some(x) = l.get_mut(&key) {
+                        x.output = output;
+                    }
+                });
+                return;
+            }
+            crate::rscfg::B_RS | 950 if !crate::rs2::is_portable(&block) => {
+                let _ = crate::rscfg::handle(id, &mut event.entity.nbt);
+                return;
+            }
             B_MODE if is_pattern_grid(&block) => {
                 let on = !proc_mode(&event.entity.nbt);
                 event.entity.nbt.insert("modo_proc".into(), Tag::Int(on as i32));
@@ -3169,6 +3395,10 @@ impl BlockEntityPart for Panel {
             }
             B_CRAFT | B_CRAFT_MAX | B_CLEAR if crafting => {
                 if !powered(&event.entity.nbt) {
+                    return;
+                }
+                // 2.6.0: the stonecutter and smithing table types craft nothing here.
+                if id != B_CLEAR && is_pattern_grid(&block) && pat_mode(&event.entity.nbt) >= PM_STONE {
                     return;
                 }
                 if event.entity.items.len() < CRAFT_SLOTS {
@@ -3262,6 +3492,11 @@ impl BlockEntityPart for Panel {
         // 1.46.0: RS 2's «Insertar» and «Extraer» permissions.
         let perm = if event.carried.is_some() { crate::rs2::PERM_INSERT } else { crate::rs2::PERM_EXTRACT };
         if !crate::rs2::check_at(host, who, &key.0, pos, perm) {
+            return;
+        }
+        // 2.6.0: RS 2's Wireless Grid battery: 5 FE an insert or an extract (option on).
+        let cost = if event.carried.is_some() { crate::bateria::COST_INSERT } else { crate::bateria::COST_EXTRACT };
+        if !crate::bateria::spend_grid(host, who, pos, cost) {
             return;
         }
         // Carrying something: into the input slot (left all, right one); the tick stores it.
@@ -3689,6 +3924,14 @@ pub struct Layout {
     pub inv_y: f32,
 }
 
+impl Layout {
+    /// 2.6.0: the item corner of matrix slot `slot` (container slot 1 to 9).
+    pub fn matrix_cell(&self, slot: usize) -> [f32; 2] {
+        let k = slot.saturating_sub(MATRIX.start).min(8);
+        [self.matrix[0] + (k % 3) as f32 * CELL, self.matrix[1] + (k / 3) as f32 * CELL]
+    }
+}
+
 /// 2.4.2: 65536 → «65,536», as RS 2 writes amounts in tooltips.
 pub fn thousands(n: u64) -> String {
     let d = n.to_string();
@@ -3762,7 +4005,8 @@ pub fn layout(kind: Kind, size: u8) -> Layout {
         }
         Kind::Crafting => {
             // 2.4.2: RS 2's pattern type tabs at the right: crafting, then processing.
-            l.mode = [MX + 171.0, grid_end + 5.0, 18.0, 37.0];
+            // 2.6.0: four of them, as RS 2 (crafting, processing, stonecutter, smithing table).
+            l.mode = [MX + 171.0, grid_end + 5.0, 18.0, 75.0];
             l.proc_out = [MX + 69.0, grid_end + 13.0];
             // 1.25.0: Refined Storage 2's pattern grid: its crafting sprite at (12, 12) in the
             // big box, the pattern slots at 152, 87 / 152, 123, the inventory at 168.
@@ -3795,6 +4039,11 @@ pub const RS_BOTTOM_CRAFT: f32 = 156.0;
 pub const RS_CRAFT_TEX: &str = "refined_storage_horizon:gui/rs/crafting_grid";
 pub const RS_PROCESSING: &str = "refined_storage_horizon:gui/rs/pattern_processing";
 pub const RS_PROCESSING_MATRIX: &str = "refined_storage_horizon:gui/rs/processing_matrix";
+/// 2.6.0: the port's own stonecutter and smithing table backgrounds (drawn after RS 2's).
+pub const RS_PATTERN_STONE: &str = "refined_storage_horizon:gui/rs/pattern_stonecutter";
+pub const RS_PATTERN_SMITH: &str = "refined_storage_horizon:gui/rs/pattern_smithing";
+/// The four pattern types' icons, in `PM_*` order.
+pub const PATTERN_TYPE_ICONS: [&str; 4] = ["minecraft:crafting_table", "minecraft:furnace", "minecraft:stonecutter", "minecraft:smithing_table"];
 pub const RS_GRID_TEX: &str = "refined_storage_horizon:gui/rs/grid";
 pub const RS_PATTERN_TEX: &str = "refined_storage_horizon:gui/rs/pattern_grid";
 /// 1.25.0: Refined Storage 2's sprites.
@@ -3820,13 +4069,65 @@ pub enum Side {
     Import,
     Export,
     FilterMode,
+    /// 2.6.0: RS 2's redstone mode, first of a grid's side buttons.
+    Redstone,
 }
 
 pub fn side_buttons(kind: Kind) -> &'static [Side] {
     match kind {
         // 1.16.0: no interface mode (the Interfaz does it): no import/export buttons.
-        Kind::Storage => &[Side::View, Side::Sort, Side::Direction, Side::Resource, Side::SearchMode, Side::Size],
-        Kind::Crafting => &[Side::View, Side::Sort, Side::Direction, Side::Resource, Side::SearchMode, Side::Size],
+        // 2.6.0: RS 2's redstone mode first, as AbstractGridScreen adds it.
+        Kind::Storage => &[Side::Redstone, Side::View, Side::Sort, Side::Direction, Side::Resource, Side::SearchMode, Side::Size],
+        Kind::Crafting => &[Side::Redstone, Side::View, Side::Sort, Side::Direction, Side::Resource, Side::SearchMode, Side::Size],
+    }
+}
+
+/// The side buttons of `block`'s screen: the Rejilla portátil (on its own, no network) has no
+/// redstone mode.
+pub fn side_list(block: &str, kind: Kind) -> Vec<Side> {
+    let portable = crate::rs2::is_portable(block);
+    side_buttons(kind).iter().copied().filter(|b| !(portable && *b == Side::Redstone)).collect()
+}
+
+/// 2.6.0: the pattern type the menu data says (`PM_*`; crafting on the other grids).
+pub fn pmode_of(flags: i32) -> i32 {
+    if flags & F_PROC != 0 {
+        PM_PROC
+    } else if flags & F_STONE != 0 {
+        PM_STONE
+    } else if flags & F_SMITH != 0 {
+        PM_SMITH
+    } else {
+        PM_CRAFT
+    }
+}
+
+/// 2.6.0: the stonecutter mode's parts (relative to the screen), from the pattern area's
+/// top left (`l.matrix` - 1): the result list (4 × 3 buttons of 16 × 18) and its scroll bar.
+pub fn stone_list_rect(l: &Layout) -> [f32; 4] {
+    [l.matrix[0] - 1.0 + 59.0, l.matrix[1] - 1.0 + 1.0, 64.0, 54.0]
+}
+pub fn stone_scroll_rect(l: &Layout) -> [f32; 4] {
+    [l.matrix[0] - 1.0 + 127.0, l.matrix[1] - 1.0 + 10.0, 12.0, 45.0]
+}
+pub const STONE_COLS: usize = 4;
+pub const STONE_ROWS: usize = 3;
+pub fn stone_max_scroll(n: usize) -> usize {
+    n.div_ceil(STONE_COLS).saturating_sub(STONE_ROWS)
+}
+/// The smithing table's result (its frame's item corner).
+pub fn smith_out(l: &Layout) -> [f32; 2] {
+    [l.matrix[0] - 1.0 + 81.0, l.matrix[1] - 1.0 + 19.0]
+}
+
+/// 2.6.0: the clear button by pattern type: RS 2 moves it with each type's renderer.
+pub fn clear_rect_for(l: &Layout, mode: i32) -> [f32; 4] {
+    match mode {
+        PM_PROC => clear_rect(l, true),
+        // Over the scroll bar, clear of the matrix's (hidden) cells.
+        PM_STONE => [l.matrix[0] - 1.0 + 129.0, l.matrix[1] - 1.0 + 1.0, 7.0, 7.0],
+        PM_SMITH => [l.matrix[0] - 1.0 + 100.0, l.matrix[1] - 1.0 + 23.0, 7.0, 7.0],
+        _ => clear_rect(l, false),
     }
 }
 
@@ -3911,6 +4212,12 @@ struct ClientState {
     output: Option<(ItemStack, String)>,
     /// 1.39.0: the processing outputs of the Panel de patrones.
     proc_out: Vec<Option<ItemStack>>,
+    /// 2.6.0: the stonecutter's results for the input, the chosen one and the list's scroll.
+    stone: Vec<ItemStack>,
+    stone_sel: i32,
+    stone_scroll: usize,
+    /// 2.6.0: the pattern type last drawn (`PM_*`), for the mouse wheel.
+    pmode: i32,
     status: String,
     /// 1.43.0: RS 2's autocrafting preview window, open over the panel.
     dlg: Option<CraftDlg>,
@@ -4010,6 +4317,10 @@ impl Default for ClientState {
             kind: Kind::Storage,
             output: None,
             proc_out: Vec::new(),
+            stone: Vec::new(),
+            stone_sel: -1,
+            stone_scroll: 0,
+            pmode: 0,
             status: String::new(),
             dlg: None,
             tags: HashMap::new(),
@@ -4357,11 +4668,27 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                     entries.push(CEntry { changed: stamp(&key, count), name: fluid_name(&f.id), id: f.id.clone(), fluid: Some(f.id), key, stack, count, index: i as u32, craft: false });
                 }
             }
-            if let Some(rest) = r.output.strip_prefix(PROC_MARK) {
+            if let Some(rest) = r.output.strip_prefix(STONE_MARK) {
+                // 2.6.0: the stonecutter's results and the chosen one.
+                s.proc_out.clear();
+                let mut parts = rest.split(PROC_SEP);
+                s.stone_sel = parts.next().and_then(|t| t.parse().ok()).unwrap_or(-1);
+                let list: Vec<ItemStack> = parts.filter_map(|t| cached(&*host, &mut s.cache, t).map(|c| c.0)).collect();
+                if list.len() != s.stone.len() {
+                    s.stone_scroll = 0;
+                }
+                s.stone = list;
+                s.output = usize::try_from(s.stone_sel).ok().and_then(|i| s.stone.get(i).cloned()).map(|st| {
+                    let name = host.hover_name(&st);
+                    (st, name)
+                });
+            } else if let Some(rest) = r.output.strip_prefix(PROC_MARK) {
                 s.output = None;
+                s.stone.clear();
                 s.proc_out = rest.split(PROC_SEP).map(|t| if t.is_empty() { None } else { cached(&*host, &mut s.cache, t).map(|c| c.0) }).collect();
             } else {
                 s.proc_out.clear();
+                s.stone.clear();
                 s.output = if r.output.is_empty() { None } else { cached(&*host, &mut s.cache, &r.output).map(|(st, name, _)| (st, name)) };
             }
             if s.cache.len() > 4096 {
@@ -4596,6 +4923,7 @@ fn side_icon(s: &ClientState, b: Side, flags: i32) -> (u8, bool) {
         Side::Export => (I_EXPORT, flags & F_EXPORT != 0),
         // 2.3.1: lit in exact mode.
         Side::FilterMode => (if flags & F_EXCEPT != 0 { I_BLACK } else { I_WHITE }, flags & F_EXACT != 0),
+        Side::Redstone => (crate::rscfg::IC_RS[((flags >> F_RS_SHIFT) & 3).min(2) as usize], false),
     }
 }
 
@@ -4603,11 +4931,13 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
     set_plain(block);
     let kind = kind_of_block(block);
     let plain = plain_craft();
-    let proc = kind == Kind::Crafting && !plain && get(data, D_FLAGS) & F_PROC != 0;
+    let pm = if kind == Kind::Crafting && !plain { pmode_of(get(data, D_FLAGS)) } else { PM_CRAFT };
+    let proc = pm == PM_PROC;
     let at = |x: f32, y: f32| [o[0] + x, o[1] + y];
     let flags = get(data, D_FLAGS);
     with_client(|s| {
         s.kind = kind;
+        s.pmode = pm;
         if s.fresh {
             s.fresh = false;
             s.focused = s.autofocus;
@@ -4631,7 +4961,13 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
                 draw.sprite(RS_ROW, [0.0, 0.0, 162.0, CELL], [o[0] + MX + 7.0, o[1] + RS_TOP + r as f32 * CELL, 162.0, CELL], None);
             }
             if kind == Kind::Crafting && !plain {
-                if proc {
+                if pm == PM_STONE {
+                    // 2.6.0: the stonecutter type: the input, the arrow, the result list.
+                    draw.sprite(RS_PATTERN_STONE, [0.0, 0.0, 140.0, 56.0], [o[0] + MX + 12.0, o[1] + by + 12.0, 140.0, 56.0], None);
+                } else if pm == PM_SMITH {
+                    // 2.6.0: the smithing table type: template, base, addition, the result.
+                    draw.sprite(RS_PATTERN_SMITH, [0.0, 0.0, 98.0, 18.0], [o[0] + MX + 12.0, o[1] + by + 30.0, 98.0, 18.0], None);
+                } else if proc {
                     // 1.39.0: RS 2's processing sprite: inputs (the matrix) and the outputs.
                     draw.sprite(RS_PROCESSING, [0.0, 0.0, 130.0, 54.0], [o[0] + MX + 12.0, o[1] + by + 12.0, 130.0, 54.0], None);
                     draw.sprite(RS_PROCESSING_MATRIX, [0.0, 0.0, 54.0, 54.0], [o[0] + MX + 12.0, o[1] + by + 12.0, 54.0, 54.0], None);
@@ -4686,9 +5022,14 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
         }
         // Side buttons, RS style (icons.png's button at 238,16 / 238,34 when on).
-        for (i, b) in side_buttons(kind).iter().enumerate() {
+        for (i, b) in side_list(block, kind).iter().enumerate() {
             let (ic, on) = side_icon(s, *b, flags);
             let r = side_rect(i);
+            if *b == Side::Redstone {
+                // 2.6.0: RS 2's redstone mode sprites (the ports' sheet).
+                crate::rscfg::button(draw, o, r, ic);
+                continue;
+            }
             let dst = [o[0] + r[0], o[1] + r[1], 18.0, 18.0];
             if draw.sprite(if on { RS_SIDE_BUTTON_ON } else { RS_SIDE_BUTTON }, [0.0, 0.0, 18.0, 18.0], dst, None) {
                 icon(draw, ic, [dst[0] + 1.0, dst[1] + 1.0]);
@@ -4769,7 +5110,40 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
         if kind == Kind::Crafting {
             // The output (RS's 24 × 24 box) and, on the pattern side, RS's «create pattern» button.
             let r = l.output;
-            if proc {
+            if pm == PM_STONE {
+                // 2.6.0: the stonecutter's results, four a row, the chosen one pressed.
+                let lr = stone_list_rect(&l);
+                let ms = stone_max_scroll(s.stone.len());
+                s.stone_scroll = s.stone_scroll.min(ms);
+                for (slot, st) in s.stone.iter().enumerate().skip(s.stone_scroll * STONE_COLS).take(STONE_COLS * STONE_ROWS) {
+                    let k = slot - s.stone_scroll * STONE_COLS;
+                    let x = o[0] + lr[0] + (k % STONE_COLS) as f32 * 16.0;
+                    let y = o[1] + lr[1] + (k / STONE_COLS) as f32 * 18.0;
+                    let sprite = if slot as i32 == s.stone_sel { "minecraft:container/stonecutter/recipe_selected" } else { "minecraft:container/stonecutter/recipe" };
+                    if !draw.sprite(sprite, [0.0, 0.0, 16.0, 18.0], [x, y, 16.0, 18.0], None) {
+                        draw.fill([x, y, 16.0, 18.0], if slot as i32 == s.stone_sel { 0xFF7F_B27F } else { 0xFFC6_C6C6 });
+                    }
+                    if !draw.item_stack(st, [x, y + 1.0], 16.0) {
+                        draw.gui_draw_item_with(st, [x, y + 1.0], Some(""));
+                    }
+                    if st.count() > 1 {
+                        small_count(draw, &st.count().to_string(), x, y + 1.0);
+                    }
+                }
+                let sc = stone_scroll_rect(&l);
+                let track = sc[3] - 15.0;
+                let ky = if ms == 0 { 0.0 } else { track * s.stone_scroll as f32 / ms as f32 };
+                let knob = if ms == 0 { "minecraft:container/stonecutter/scroller_disabled" } else { "minecraft:container/stonecutter/scroller" };
+                let kdst = [o[0] + sc[0], o[1] + sc[1] + ky, 12.0, 15.0];
+                if !draw.sprite(knob, [0.0, 0.0, 12.0, 15.0], kdst, None) {
+                    draw.fill(kdst, 0xFFC6_C6C6);
+                }
+            } else if pm == PM_SMITH {
+                if let Some((stack, _)) = &s.output {
+                    let p = smith_out(&l);
+                    draw.gui_draw_item_with(stack, [o[0] + p[0], o[1] + p[1]], None);
+                }
+            } else if proc {
                 // The processing outputs (ghost cells: what the machine gives back).
                 for (i, st) in s.proc_out.iter().enumerate().take(9) {
                     let Some(st) = st else { continue };
@@ -4793,11 +5167,11 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             let e = l.encode;
             let edst = [o[0] + e[0], o[1] + e[1], 16.0, 16.0];
             if !plain {
-                // 2.4.2: RS 2's pattern type tabs (crafting table, furnace), the chosen one lit.
-                for (i, icon_id) in ["minecraft:crafting_table", "minecraft:furnace"].iter().enumerate() {
+                // 2.4.2: RS 2's pattern type tabs, the chosen one lit (2.6.0: all four).
+                for (i, icon_id) in PATTERN_TYPE_ICONS.iter().enumerate() {
                     let m = l.mode;
                     let mdst = [o[0] + m[0], o[1] + m[1] + i as f32 * 19.0, 18.0, 18.0];
-                    let on = (i == 1) == proc;
+                    let on = i as i32 == pm;
                     let tex = if on { RS_SIDE_BUTTON_ON } else { RS_SIDE_BUTTON };
                     if !draw.sprite(tex, [0.0, 0.0, 18.0, 18.0], mdst, None) {
                         draw.fill(mdst, if on { 0xFF8F_A8D8 } else { 0xFFA8_A8A8 });
@@ -4813,7 +5187,7 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
                 draw.fill([edst[0] + 1.0, edst[1] + 1.0, 14.0, 14.0], 0xFFA8_A8A8);
                 draw.text("↓", [edst[0] + 5.0, edst[1] + 4.0], 0xFF20_2020, false);
             }
-            let c = clear_rect(&l, proc);
+            let c = clear_rect_for(&l, pm);
             if !draw.sprite("refined_storage_horizon:gui/rs/clear", [0.0, 0.0, 7.0, 7.0], [o[0] + c[0], o[1] + c[1], 7.0, 7.0], None) {
                 draw.text("x", at(c[0], c[1]), 0xFF40_4040, false);
             }
@@ -4841,12 +5215,13 @@ fn cell_at(l: &Layout, at: [f32; 2]) -> Option<usize> {
 fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<i32> {
     set_plain(block);
     let plain = plain_craft();
-    let proc = !plain && get(data, D_FLAGS) & F_PROC != 0;
     let kind = kind_of_block(block);
+    let pm = if kind == Kind::Crafting && !plain { pmode_of(get(data, D_FLAGS)) } else { PM_CRAFT };
+    let proc = pm == PM_PROC;
     let shift = host.is_key_down("key.keyboard.left.shift") || host.is_key_down("key.keyboard.right.shift");
     with_client(|s| {
         let l = layout(kind, s.size);
-        for (i, b) in side_buttons(kind).iter().enumerate() {
+        for (i, b) in side_list(block, kind).iter().enumerate() {
             if !inside(side_rect(i), at) {
                 continue;
             }
@@ -4886,15 +5261,34 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
                 Side::Import => Some(B_IMPORT),
                 Side::Export => Some(B_EXPORT),
                 Side::FilterMode => Some(if right { B_FILTER_EXACT } else { B_FILTER_MODE }),
+                Side::Redstone => Some(crate::rscfg::with_right(crate::rscfg::B_RS, right)),
             };
         }
 
         if kind == Kind::Crafting && !plain {
             if inside(l.mode, at) {
                 s.focused = false;
-                // Only the other tab changes the type.
-                let second = at[1] >= l.mode[1] + 19.0;
-                return if second != proc { Some(B_MODE) } else { None };
+                // Only another tab changes the type (2.6.0: one of four, 19 px apart).
+                let tab = (((at[1] - l.mode[1]) / 19.0) as i32).clamp(0, 3);
+                return if tab != pm { Some(B_PMODE + tab) } else { None };
+            }
+            if pm == PM_STONE {
+                let lr = stone_list_rect(&l);
+                if inside(lr, at) {
+                    s.focused = false;
+                    let c = ((at[0] - lr[0]) / 16.0) as usize;
+                    let r = ((at[1] - lr[1]) / 18.0) as usize;
+                    let i = (s.stone_scroll + r) * STONE_COLS + c.min(STONE_COLS - 1);
+                    return (i < s.stone.len() && (i as i32) < STONE_MAX).then_some(B_STONE_SEL + i as i32);
+                }
+                let sc = stone_scroll_rect(&l);
+                if inside(sc, at) {
+                    s.focused = false;
+                    let ms = stone_max_scroll(s.stone.len());
+                    let f = ((at[1] - sc[1]) / sc[3]).clamp(0.0, 1.0);
+                    s.stone_scroll = (f * ms as f32).round() as usize;
+                    return None;
+                }
             }
             if proc {
                 let p = l.proc_out;
@@ -4910,11 +5304,11 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
                 s.focused = false;
                 return Some(B_ENCODE);
             }
-            if inside(clear_rect(&l, proc), at) {
+            if inside(clear_rect_for(&l, pm), at) {
                 s.focused = false;
                 return Some(B_CLEAR);
             }
-            if !proc && inside(l.output, at) {
+            if pm == PM_CRAFT && inside(l.output, at) {
                 s.focused = false;
                 return Some(if shift { B_CRAFT_MAX } else { B_CRAFT });
             }
@@ -4990,11 +5384,18 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
     let flags = get(data, D_FLAGS);
     with_client(|s| {
         let l = layout(kind, s.size);
-        for (i, b) in side_buttons(kind).iter().enumerate() {
+        for (i, b) in side_list(block, kind).iter().enumerate() {
             if !inside(side_rect(i), at) {
                 continue;
             }
             return match b {
+                Side::Redstone => {
+                    let mut v = crate::rscfg::redstone_tip((flags >> F_RS_SHIFT) & 3);
+                    if flags & F_RS_OFF != 0 {
+                        v.push(format!("§c{}", tr!("rsh.grid_off_by_redstone")));
+                    }
+                    v
+                }
                 Side::View => vec![
                     tr!("rsh.view_type", [tr!("rsh.all"), tr!("rsh.not_autocraftable"), tr!("rsh.autocraftable"), tr!("rsh.view_stored")][(s.view as usize).min(3)]),
                     tr!("rsh.click_change_2").into(),
@@ -5048,12 +5449,42 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             return vec![tr!("rsh.autocrafting").into(), format!("§7{}", s.status)];
         }
         let plain = plain_craft();
-        let proc = !plain && get(data, D_FLAGS) & F_PROC != 0;
+        let pm = if kind == Kind::Crafting && !plain { pmode_of(flags) } else { PM_CRAFT };
+        let proc = pm == PM_PROC;
         if kind == Kind::Crafting && !plain && inside(l.mode, at) {
-            return vec![
-                if proc { tr!("rsh.mode_processing").into() } else { tr!("rsh.mode_crafting").into() },
-                tr!("rsh.click_to_change").into(),
-            ];
+            // 2.6.0: each tab names its own type, as RS 2's pattern type buttons.
+            let tab = (((at[1] - l.mode[1]) / 19.0) as i32).clamp(0, 3);
+            let name = match tab {
+                PM_PROC => tr!("rsh.mode_processing"),
+                PM_STONE => tr!("rsh.mode_stonecutter"),
+                PM_SMITH => tr!("rsh.mode_smithing"),
+                _ => tr!("rsh.mode_crafting"),
+            };
+            return vec![name.into(), if tab == pm { format!("§7{}", tr!("rsh.pattern_type_selected")) } else { tr!("rsh.click_to_change").into() }];
+        }
+        if kind == Kind::Crafting && pm == PM_STONE {
+            let lr = stone_list_rect(&l);
+            if inside(lr, at) {
+                let c = ((at[0] - lr[0]) / 16.0) as usize;
+                let r = ((at[1] - lr[1]) / 18.0) as usize;
+                let i = (s.stone_scroll + r) * STONE_COLS + c.min(STONE_COLS - 1);
+                if let Some(st) = s.stone.get(i) {
+                    return vec![format!("{} ×{}", _host.hover_name(st), st.count()), format!("§7{}", tr!("rsh.stone_click_choose"))];
+                }
+                return vec![tr!("rsh.mode_stonecutter").into(), format!("§7{}", tr!("rsh.stone_put_input"))];
+            }
+            if inside(slot_rect(l.matrix_cell(STONE_IN)), at) {
+                return Vec::new();
+            }
+        }
+        if kind == Kind::Crafting && pm == PM_SMITH {
+            let p = smith_out(&l);
+            if inside(slot_rect(p), at) {
+                return match &s.output {
+                    Some((st, name)) => vec![format!("{name} ×{}", st.count())],
+                    None => vec![tr!("rsh.result").into(), format!("§7{}", tr!("rsh.smith_put_inputs"))],
+                };
+            }
         }
         if kind == Kind::Crafting && proc {
             let p = l.proc_out;
@@ -5081,10 +5512,10 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             ];
         }
         if kind == Kind::Crafting {
-            if inside(clear_rect(&l, proc), at) {
+            if inside(clear_rect_for(&l, pm), at) {
                 return vec![tr!("rsh.clear_the_grid").into(), tr!("rsh.returns_the_items_to_storage").into()];
             }
-            if !proc && inside(l.output, at) {
+            if pm == PM_CRAFT && inside(l.output, at) {
                 let mut v = match &s.output {
                     Some((st, name)) => vec![format!("{name} ×{}", st.count())],
                     None => vec![tr!("rsh.result").into(), tr!("rsh.put_a_recipe_in_the_3x3_grid").into()],
@@ -5457,6 +5888,19 @@ pub fn on_scroll(screen: &ScreenView<'_>, amount: f64) -> bool {
             return true;
         }
         let l = layout(kind, s.size);
+        // 2.6.0: the stonecutter's result list scrolls under the mouse.
+        if kind == Kind::Crafting && s.pmode == PM_STONE {
+            let lr = stone_list_rect(&l);
+            if inside([lr[0], lr[1], lr[2] + 14.0, lr[3]], at) {
+                let ms = stone_max_scroll(s.stone.len());
+                if amount > 0.0 {
+                    s.stone_scroll = s.stone_scroll.saturating_sub(1);
+                } else if amount < 0.0 {
+                    s.stone_scroll = (s.stone_scroll + 1).min(ms);
+                }
+                return true;
+            }
+        }
         let gr = grid_rect(&l);
         if !inside([gr[0], gr[1], l.scroll[0] + l.scroll[2] - gr[0], gr[3]], at) {
             return false;
@@ -5596,6 +6040,53 @@ mod tests {
         }
         assert_eq!(parse_craft(B_ENCODE), None);
         assert_eq!([request_qty(0), request_qty(1), request_qty(2)], [1, 16, 64]);
+    }
+
+    #[test]
+    fn pattern_types_2_6_0() {
+        // The old processing flag still reads as processing; anything else unknown is crafting.
+        let mut nbt = Compound::new();
+        assert_eq!(pat_mode(&nbt), PM_CRAFT);
+        for m in [PM_PROC, PM_STONE, PM_SMITH] {
+            nbt.insert("modo_proc".into(), Tag::Int(m));
+            assert_eq!(pat_mode(&nbt), m);
+            assert_eq!(proc_mode(&nbt), m == PM_PROC);
+        }
+        nbt.insert("modo_proc".into(), Tag::Int(9));
+        assert_eq!(pat_mode(&nbt), PM_CRAFT);
+        assert_eq!(pmode_of(F_PROC), PM_PROC);
+        assert_eq!(pmode_of(F_STONE | F_POWER), PM_STONE);
+        assert_eq!(pmode_of(F_SMITH), PM_SMITH);
+        assert_eq!(pmode_of(F_POWER), PM_CRAFT);
+        // The cells each type uses.
+        assert!(MATRIX.all(|i| mode_uses(PM_CRAFT, i) && mode_uses(PM_PROC, i)));
+        assert_eq!(MATRIX.filter(|&i| mode_uses(PM_STONE, i)).collect::<Vec<_>>(), vec![STONE_IN]);
+        assert_eq!(MATRIX.filter(|&i| mode_uses(PM_SMITH, i)).collect::<Vec<_>>(), SMITH_IN.to_vec());
+        // Every flag fits a 16-bit data slot.
+        let all = F_IMPORT | F_EXPORT | F_EXCEPT | F_POWER | F_TRUNC | F_PROC | (3 << F_RS_SHIFT) | F_RS_OFF | F_STONE | F_SMITH | F_EXACT;
+        assert!(all < 1 << 15);
+        assert_eq!(all.count_ones(), 12, "no two flags share a bit");
+    }
+
+    #[test]
+    fn pattern_type_layout_2_6_0() {
+        PLAIN_CRAFT.store(false, std::sync::atomic::Ordering::Relaxed);
+        let l = layout(Kind::Crafting, 1);
+        // The matrix's cells (each slot's hit box is 18 × 18 around its item corner).
+        let cells: Vec<[f32; 4]> = MATRIX.map(|i| slot_rect(l.matrix_cell(i))).collect();
+        let overlaps = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+        // The stonecutter's list, its scroll bar and the clear buttons stay off the matrix
+        // (its unused cells are still slots) and left of the pattern slots.
+        for r in [stone_list_rect(&l), stone_scroll_rect(&l), clear_rect_for(&l, PM_STONE), clear_rect_for(&l, PM_SMITH), slot_rect(smith_out(&l))] {
+            assert!(cells.iter().all(|c| !overlaps(*c, r)), "{r:?} over the matrix");
+            assert!(r[0] + r[2] <= l.blank[0] - 1.0, "{r:?} over the pattern slots");
+        }
+        // The stonecutter input and the smithing cells sit on the sprites' frames.
+        assert_eq!(l.matrix_cell(STONE_IN), [l.matrix[0], l.matrix[1] + CELL]);
+        assert_eq!(smith_out(&l)[1], l.matrix_cell(SMITH_IN[0])[1]);
+        // Four type tabs, 19 px apart, above the inventory label.
+        assert_eq!(l.mode[3], 4.0 * 19.0 - 1.0);
+        assert!(l.mode[1] + l.mode[3] <= l.inv_label_y);
     }
 
     #[test]

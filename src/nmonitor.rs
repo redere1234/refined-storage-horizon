@@ -1522,6 +1522,10 @@ pub fn open_wireless(host: &mut dyn ServerHost, who: u128, stack: &ItemStack) ->
         let _ = player.action_bar(host, crate::lang::text_of(&trs!("rsh.no_transmitter_in_range")));
         return Some(InteractionResult::SuccessServer);
     }
+    // 2.6.0: RS 2's battery: opening costs 5 FE (with the option on).
+    if !crate::bateria::spend(host, who, &[WIRELESS], &[CREATIVE_WIRELESS], crate::bateria::COST_OPEN) {
+        return Some(InteractionResult::SuccessServer);
+    }
     almacen::with(&almacen::WIRELESS, |m| {
         m.insert(who, monitor);
     });
