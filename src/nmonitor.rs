@@ -332,7 +332,7 @@ pub fn decode(text: &str) -> (Summary, Vec<Device>) {
 // ------------------------------------------------------------------ server side
 
 fn every(time: i64, pos: [i32; 3], n: i64) -> bool {
-    (time + (pos[0] * 7 + pos[2] * 3 + pos[1]) as i64).rem_euclid(n) == 0
+    time.wrapping_add(pos[0] as i64 * 7 + pos[2] as i64 * 3 + pos[1] as i64).rem_euclid(n.max(1)) == 0
 }
 
 fn flag(b: bool) -> String {

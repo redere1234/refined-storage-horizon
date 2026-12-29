@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.0-3b82f6?style=for-the-badge" alt="version 2.6.0">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.1-3b82f6?style=for-the-badge" alt="version 2.6.1">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,10 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.1**
+- **Arreglado: el Monitor de red echaba de la partida** («Conexión perdida — a mod's payload handler failed (refined_storage_horizon)»). La lista de dispositivos viaja del servidor al cliente en un texto, y Horizon no deja que un texto de un paquete pase de 4096 bytes: en cualquier red con más de unos pocos dispositivos la respuesta no se podía enviar y el error terminaba en desconexión. Ahora la lista va en trozos y se junta al llegar (también la del Monitor de autofabricación, si es muy larga).
+- Todos los paquetes del mod son a prueba de fallos: un ítem con datos enormes (un libro escrito, una caja con muchas cosas) se deja sin mostrar en vez de desconectar, una red con más tipos de ítems de los que caben en un paquete se recorta, y un paquete que llega en mal momento o con valores desconocidos se ignora.
 
 **2.6.0**
 - Comparado otra vez con **Refined Storage 3.5.0** (Fabric), pantalla por pantalla y mecánica por mecánica (ver `GAP_ANALYSIS.md`).
@@ -237,6 +241,10 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.1**
+- **Fixed: the Network Monitor kicked you from the game** («Connection lost — a mod's payload handler failed (refined_storage_horizon)»). The device list goes from the server to the client as text, and Horizon caps a string in a payload at 4096 bytes: on any network with more than a few devices the reply couldn't be sent and the error ended in a disconnect. The list now goes in pieces and is joined on arrival (the Autocrafting Monitor's too, when it gets long).
+- Every payload of the mod is now failure-proof: an item with huge data (a written book, a full shulker box) is left out instead of disconnecting, a network with more item types than fit in one packet is cut, and a payload that arrives at the wrong time or with unknown values is ignored.
 
 **2.6.0**
 - Compared again with **Refined Storage 3.5.0** (Fabric), screen by screen and mechanic by mechanic (see `GAP_ANALYSIS.md`).

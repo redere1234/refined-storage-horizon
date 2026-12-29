@@ -41,6 +41,8 @@ mod fase3_tests;
 mod ext_tests;
 #[cfg(test)]
 mod bloques_tests;
+#[cfg(test)]
+mod payload_tests;
 
 const MOD_ID: &str = "refined_storage_horizon";
 

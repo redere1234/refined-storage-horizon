@@ -854,6 +854,117 @@ pub struct PanelReply {
     pub prev_qty: VarLong,
     pub prev_rows: Vec<PreviewRow>,
     pub prev_tree: Vec<TreeRow>,
+    /// 2.6.1: the rest of `status` when it is longer than one payload string holds
+    /// ([`PAYLOAD_STRING_MAX`]); the client joins `status` and these in order. The
+    /// Network Monitor's device list passes that size on any real network.
+    pub status_more: Vec<String>,
+}
+
+/// 2.6.1: the most UTF-8 bytes of one payload string (the SDK's `PAYLOAD_MAX_STRING_BYTES`,
+/// kept here so the mod builds against every SDK it targets).
+pub const PAYLOAD_STRING_MAX: usize = 4096;
+
+/// 2.6.1: the bytes of one reply kept well under vanilla's clientbound custom payload limit
+/// (1,048,576 bytes, the channel and framing included).
+pub const REPLY_BUDGET: usize = 900_000;
+
+/// 2.6.1: `s` cut into pieces of at most `max` UTF-8 bytes, on character boundaries, in order
+/// (one empty piece for an empty `s`).
+pub fn split_text(s: &str, max: usize) -> Vec<String> {
+    let max = max.max(4);
+    let mut out = Vec::new();
+    let mut rest = s;
+    while rest.len() > max {
+        let mut cut = max;
+        while cut > 0 && !rest.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        if cut == 0 {
+            break;
+        }
+        out.push(rest[..cut].to_string());
+        rest = &rest[cut..];
+    }
+    out.push(rest.to_string());
+    out
+}
+
+/// 2.6.1: the whole status text of a reply (`status` and its continuation pieces).
+pub fn reply_status(reply: &PanelReply) -> String {
+    let mut s = reply.status.clone();
+    for p in &reply.status_more {
+        s.push_str(p);
+    }
+    s
+}
+
+/// 2.6.1: makes a reply one the payload codec accepts, so sending it can never fail (a failed
+/// send ended the server's handler with an error, and Horizon disconnects the player for
+/// that: «a mod's payload handler failed»). Every string fits [`PAYLOAD_STRING_MAX`]:
+/// the status is split into pieces, and an over-long item or row key is blanked in place
+/// (the client skips what it can't read, and the indexes the clicks send stay the same).
+/// Lists are cut from the end until the reply fits [`REPLY_BUDGET`].
+pub fn fit_reply(reply: &mut PanelReply) {
+    const MAX: usize = PAYLOAD_STRING_MAX;
+    let fit = |s: &mut String| {
+        if s.len() > MAX {
+            s.clear();
+        }
+    };
+    if reply.status.len() > MAX || !reply.status_more.is_empty() {
+        let whole = reply_status(reply);
+        let mut pieces = split_text(&whole, MAX).into_iter();
+        reply.status = pieces.next().unwrap_or_default();
+        reply.status_more = pieces.collect();
+    }
+    for f in &mut reply.fluids {
+        fit(&mut f.id);
+    }
+    for e in &mut reply.items {
+        fit(&mut e.snbt);
+    }
+    for f in &mut reply.filter {
+        fit(f);
+    }
+    fit(&mut reply.output);
+    fit(&mut reply.prev_tag);
+    for r in &mut reply.prev_rows {
+        fit(&mut r.snbt);
+    }
+    for r in &mut reply.prev_tree {
+        fit(&mut r.snbt);
+    }
+    // Generous per-entry sizes (strings, VarInts and the list counts).
+    let size = |r: &PanelReply| -> usize {
+        64 + r.pos.len() * 5
+            + r.fluids.iter().map(|f| f.id.len() + 15).sum::<usize>()
+            + r.items.iter().map(|e| e.snbt.len() + 16).sum::<usize>()
+            + r.filter.iter().map(|f| f.len() + 5).sum::<usize>()
+            + r.output.len()
+            + r.status.len()
+            + r.status_more.iter().map(|s| s.len() + 5).sum::<usize>()
+            + r.prev_tag.len()
+            + r.prev_rows.iter().map(|p| p.snbt.len() + 35).sum::<usize>()
+            + r.prev_tree.iter().map(|p| p.snbt.len() + 25).sum::<usize>()
+    };
+    let mut total = size(reply);
+    while total > REPLY_BUDGET {
+        if let Some(t) = reply.prev_tree.pop() {
+            total -= t.snbt.len() + 25;
+        } else if let Some(p) = reply.prev_rows.pop() {
+            total -= p.snbt.len() + 35;
+        } else if let Some(e) = reply.items.pop() {
+            total -= e.snbt.len() + 16;
+        } else if let Some(f) = reply.fluids.pop() {
+            total -= f.id.len() + 15;
+        } else if let Some(s) = reply.status_more.pop() {
+            total -= s.len() + 5;
+        } else if let Some(f) = reply.filter.pop() {
+            total -= f.len() + 5;
+        } else {
+            break;
+        }
+    }
 }
 
 /// 1.46.0: a key pressed to open something from the inventory (0: the Panel inalámbrico
@@ -874,9 +985,14 @@ pub fn send_key_open(host: &mut dyn ClientHost, which: i32) {
     }
 }
 
+/// 2.6.1: the mod's payload handlers never return an error: Horizon disconnects the player
+/// for one. A payload that comes at the wrong time (no player, the world closing) is ignored.
 fn serve_key_open(req: KeyOpenRequest, cx: &mut dyn IPayloadContext) -> Result<(), String> {
-    let player = cx.player().map_err(|e| format!("{e:?}"))?;
-    let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
+    let Ok(player) = cx.player() else { return Ok(()) };
+    let Ok(host) = cx.server_host() else { return Ok(()) };
+    if !(0..=2).contains(&req.which.0) {
+        return Ok(());
+    }
     let who = player.uuid();
     let wanted: &[&str] = if req.which.0 == 2 {
         &[crate::nmonitor::WIRELESS, crate::nmonitor::CREATIVE_WIRELESS]
@@ -1235,9 +1351,9 @@ fn fluid_click(host: &mut dyn ServerHost, who: u128, key: &Key, index: usize, ca
 }
 
 fn serve_request(req: PanelRequest, cx: &mut dyn IPayloadContext) -> Result<(), String> {
-    let player = cx.player().map_err(|e| format!("{e:?}"))?;
-    let reply = {
-        let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
+    let Ok(player) = cx.player() else { return Ok(()) };
+    let mut reply = {
+        let Ok(host) = cx.server_host() else { return Ok(()) };
         let Some(key) = with(&OPEN, |m| m.get(&player.uuid()).cloned()) else { return Ok(()) };
         // Only while the panel's menu is the one open.
         if let Some(menu) = player.container_menu(&*host)
@@ -1319,11 +1435,17 @@ fn serve_request(req: PanelRequest, cx: &mut dyn IPayloadContext) -> Result<(), 
             filter: listing.filter.clone(),
             output: listing.output.clone(),
             status: listing.status.clone(),
+            status_more: Vec::new(),
         }
     };
+    // 2.6.1: the Network Monitor's list is longer than one payload string: sent as it was,
+    // the reply could not be encoded and the error disconnected the player.
+    fit_reply(&mut reply);
     let token = DOWN.lock().ok().and_then(|g| g.clone());
     if let Some(token) = token {
-        token.reply(cx, &reply).map_err(|e| format!("{e:?}"))?;
+        // A reply that can't go (the player leaving, a full connection) is dropped: the
+        // client asks again in half a second.
+        let _ = token.reply(cx, &reply);
     }
     Ok(())
 }
@@ -4640,10 +4762,11 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     let ask = with_client(|s| {
         s.tick += 1;
         if let Some(r) = reply {
+            let status = reply_status(&r);
             s.version = (r.version.0 & 0x7F) as u8;
             s.power = r.power;
             s.filter = r.filter;
-            s.status = crate::lang::show(&r.status);
+            s.status = crate::lang::show(&status);
             s.received = true;
             let mut entries = Vec::with_capacity(r.items.len() + r.fluids.len());
             // 1.46.0: when each amount last changed, for RS 2's «Última modificación».

@@ -482,8 +482,9 @@ pub fn set_name_token(up: ToServer<NameRequest>) {
 }
 
 pub fn serve_name(req: NameRequest, cx: &mut dyn IPayloadContext) -> Result<(), String> {
-    let player = cx.player().map_err(|e| format!("{e:?}"))?;
-    let host = cx.server_host().map_err(|e| format!("{e:?}"))?;
+    // 2.6.1: never an error (Horizon disconnects the player for one).
+    let Ok(player) = cx.player() else { return Ok(()) };
+    let Ok(host) = cx.server_host() else { return Ok(()) };
     if let Some(menu) = player.container_menu(&*host)
         && let Some(Some(kind)) = menu.kind(&*host)
         && kind != MENU
