@@ -382,6 +382,9 @@ fn describe(host: &dyn Host, level: LevelRef, net_ok: bool, dim: &str, pos: [i32
             let lit = level.block_property(host, pos, "powered").or_else(|| level.block_property(host, pos, "lit"));
             d.push(("dp".into(), flag(lit.is_some_and(|v| v == "true"))));
         }
+        "monitor_almacen" => {
+            d.push(("fz".into(), flag(int(almacen::FILTER_EXACT_KEY) == 0)));
+        }
         "transmisor_red" => {
             let r = crate::rs2::wireless_transmitter_range(host, level, pos);
             d.push(("rg".into(), if r.is_finite() && r < 1.0e9 { (r as i64).to_string() } else { "-1".into() }));

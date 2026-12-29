@@ -1269,6 +1269,7 @@ fn side_list(kind: Option<u8>, data: &[i32]) -> Vec<(i32, u8)> {
         Some(K_EXPORT) => vec![rs, (B_SCHED, IC_SCHED[m2.min(2)]), ex],
         Some(K_CONSTRUCTOR) => vec![rs, (B_DROP, IC_DROP[m2.min(1)]), ex],
         Some(K_DESTRUCTOR) => vec![rs, (B_PICKUP, IC_PICKUP[m2.min(1)]), ex],
+        Some(K_DETECTOR) => vec![ex],
         Some(K_EXTERNAL) => vec![
             rs,
             (B_ACCESS, IC_ACCESS[get(data, P_ACCESS).clamp(0, 2) as usize]),

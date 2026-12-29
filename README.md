@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.1-3b82f6?style=for-the-badge" alt="version 2.6.1">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.2-3b82f6?style=for-the-badge" alt="version 2.6.2">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,11 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.2**
+- **Detector**: añadido el botón lateral de **modo difuso / exacto** (`~` / `=`), como en RS 3.5.0. El conteo ya respetaba este modo y ahora puede cambiarse desde la pantalla.
+- **Monitor de almacenamiento**: añadido el botón lateral de **modo difuso / exacto** (`~` / `=`) con el diseño de botones laterales de RS 3.5.0 y su tooltip. En modo difuso (por defecto) cuenta e inserta por ítem sin importar componentes (encantamientos, daño, etc.); en modo exacto solo coincide la misma pila.
+- **Monitor de red**: ahora también muestra el modo difuso del Monitor de almacenamiento en los detalles del dispositivo.
 
 **2.6.1**
 - **Arreglado: el Monitor de red echaba de la partida** («Conexión perdida — a mod's payload handler failed (refined_storage_horizon)»). La lista de dispositivos viaja del servidor al cliente en un texto, y Horizon no deja que un texto de un paquete pase de 4096 bytes: en cualquier red con más de unos pocos dispositivos la respuesta no se podía enviar y el error terminaba en desconexión. Ahora la lista va en trozos y se junta al llegar (también la del Monitor de autofabricación, si es muy larga).
@@ -242,6 +247,11 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.2**
+- **Detector**: added the **fuzzy / exact mode** side button (`~` / `=`), matching RS 3.5.0. Counting already respected this mode and it can now be toggled from the screen.
+- **Storage Monitor**: added the **fuzzy / exact mode** side button (`~` / `=`) using RS 3.5.0's side button layout and tooltip. In fuzzy mode (default) it counts and inserts by item ID regardless of components (enchantments, damage, etc.); in exact mode only the exact same stack matches.
+- **Network Monitor**: now also reports the Storage Monitor's fuzzy mode in device details.
 
 **2.6.1**
 - **Fixed: the Network Monitor kicked you from the game** («Connection lost — a mod's payload handler failed (refined_storage_horizon)»). The device list goes from the server to the client as text, and Horizon caps a string in a payload at 4096 bytes: on any network with more than a few devices the reply couldn't be sent and the error ended in a disconnect. The list now goes in pieces and is joined on arrival (the Autocrafting Monitor's too, when it gets long).

@@ -1323,11 +1323,34 @@ const MB_TAKE64: i32 = 3;
 const MON_GHOST: [f32; 4] = [79.0, 21.0, 18.0, 18.0];
 const MON_B1: [f32; 4] = [40.0, 46.0, 44.0, 14.0];
 const MON_B64: [f32; 4] = [92.0, 46.0, 44.0, 14.0];
+const MON_DATA_EXACT: usize = 3;
 
 fn mon_item(host: &dyn Host, nbt: &Compound) -> Option<ItemStack> {
     match nbt.get(&MON_KEY.into()) {
         Some(Tag::Compound(c)) => ItemStack::from_nbt(host, c),
         _ => None,
+    }
+}
+
+fn mon_exact(nbt: &Compound) -> bool {
+    almacen::read_int(nbt, almacen::FILTER_EXACT_KEY) != 0
+}
+
+fn mon_matches(host: &dyn Host, a: &ItemStack, b: &ItemStack, exact: bool) -> bool {
+    if exact {
+        almacen::stack_key(host, a) == almacen::stack_key(host, b)
+    } else {
+        a.item().id(host) == b.item().id(host)
+    }
+}
+
+fn mon_count(host: &mut dyn ServerHost, level: LevelRef, sources: &[almacen::Source], item: &ItemStack, exact: bool) -> u64 {
+    let all = almacen::aggregate(host, level, sources);
+    if exact {
+        almacen::stack_key(&*host, item).and_then(|k| all.get(&k).map(|v| v.1)).unwrap_or(0)
+    } else {
+        let id = item.item().id(&*host);
+        all.values().filter(|(p, _)| p.item().id(&*host) == id).map(|(_, n)| *n).sum()
     }
 }
 
@@ -1347,7 +1370,7 @@ impl BlockPart for StorageMonitor {
         let entity = host.block_entity(level, click.pos)?;
         let saved = entity.data(&*host).unwrap_or_default();
         let shown = mon_item(&*host, &saved)?;
-        if almacen::stack_key(&*host, &shown) != almacen::stack_key(&*host, &held) {
+        if !mon_matches(&*host, &shown, &held, mon_exact(&saved)) {
             return None;
         }
         if click.side != LogicalSide::Server {
@@ -1406,18 +1429,16 @@ impl BlockEntityPart for StorageMonitor {
         }
         let Some((level, net, _, ok)) = net_at(host, pos) else { return };
         let item = mon_item(&*host, &event.entity.nbt);
+        let exact = mon_exact(&event.entity.nbt);
         let count = match (&item, ok) {
-            (Some(it), true) => {
-                let key = almacen::stack_key(&*host, it);
-                let all = almacen::aggregate(host, level, &net.sources());
-                key.and_then(|k| all.get(&k).map(|v| v.1)).unwrap_or(0)
-            }
+            (Some(it), true) => mon_count(host, level, &net.sources(), it, exact),
             _ => 0,
         };
         let mut data = vec![0i32; crate::menu::DATA_FILTER_ID + crate::menu::FILTER_ID_SLOTS];
         data[0] = ok as i32;
         data[1] = (count >> 15).min(32767) as i32;
         data[2] = (count & 0x7FFF) as i32;
+        data[MON_DATA_EXACT] = exact as i32;
         let id = item.as_ref().map(|s| s.item().id(&*host));
         for (i, v) in crate::menu::pack_id(id.as_deref()).into_iter().enumerate() {
             data[crate::menu::DATA_FILTER_ID + i] = v;
@@ -1538,18 +1559,35 @@ impl BlockEntityPart for StorageMonitor {
                     let _ = rsnet::draw(host, level, &net, time, red::COST_PER_16 as u32);
                 }
             }
+            almacen::B_FILTER_EXACT => {
+                almacen::toggle_exact(&mut event.entity.nbt);
+                host.block_entity_sync(pos);
+            }
             _ => {}
         }
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(simple_screen(vec![None], 84.0))
+        Some(Screen {
+            width: TXS_X + W,
+            height: 84.0 + 83.0,
+            slots: crate::slots_of(vec![None]),
+            inventory_y: 84.0,
+            inventory_x: TXS_X + 8.0,
+            own_labels: true,
+            own_background: true,
+            recipe_book: None,
+            recipe_book_toggle: None,
+            ..Default::default()
+        })
     }
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+        let o = [event.origin[0] + TXS_X, event.origin[1]];
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let exact = g(MON_DATA_EXACT) != 0;
         let item = crate::menu::unpack_id(d).and_then(|id| Identifier::parse(&id).ok()).and_then(|i| host.item_key(&i));
         let draw = &mut *event.draw;
+        crate::rscfg::exact_button(draw, o, TXS_RS_BTN, if exact { crate::rscfg::IC_EXACT } else { crate::rscfg::IC_FUZZY });
         frame(draw, o, 84.0, tr!("rsh.storage_monitor"));
         draw_slot(draw, o[0] + MON_GHOST[0], o[1] + MON_GHOST[1]);
         if let Some(k) = item {
@@ -1570,16 +1608,28 @@ impl BlockEntityPart for StorageMonitor {
         }
     }
     fn screen_click(&self, _h: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        if inside_rect(MON_GHOST, event.at) {
+        let at = [event.at[0] - TXS_X, event.at[1]];
+        if inside_rect(TXS_RS_BTN, at) {
+            return Some(almacen::B_FILTER_EXACT);
+        }
+        if inside_rect(MON_GHOST, at) {
             return Some(MB_SET);
         }
-        if inside_rect(MON_B1, event.at) {
+        if inside_rect(MON_B1, at) {
             return Some(MB_TAKE1);
         }
-        if inside_rect(MON_B64, event.at) {
+        if inside_rect(MON_B64, at) {
             return Some(MB_TAKE64);
         }
         None
+    }
+    fn screen_tooltip(&self, _h: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        let at = [event.at[0] - TXS_X, event.at[1]];
+        let exact = event.data.get(MON_DATA_EXACT).copied().unwrap_or(0) != 0;
+        if inside_rect(TXS_RS_BTN, at) {
+            event.lines.push(tr!("rsh.filter_components").into());
+            event.lines.push(crate::rscfg::exact_line(exact));
+        }
     }
 }
 
