@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.4-3b82f6?style=for-the-badge" alt="version 2.6.4">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.5-3b82f6?style=for-the-badge" alt="version 2.6.5">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,17 @@ cargo horizon-mod build --wasm
 SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.5**
+- **Pantallas pequeñas de Refined Storage 3.5.0**, dibujadas encima de la del bloque como en RS:
+  - **Prioridad** (`priority.png`, 172 × 92): campo de cantidad, +1 / +5 / +10 y −1 / −5 / −10, y Cancelar / Restablecer / Aplicar. Se abre con el botón lateral de prioridad de la Unidad de discos, los bloques de almacenamiento, el Almacenamiento externo y el Autocrafteador (CTRL: solo meter, ALT: solo sacar), con el tooltip de RS 3.5.
+  - **Tarjeta de seguridad** (`security_card.png`): una casilla y un botón de restablecer por permiso; se abre con clic derecho sobre una tarjeta en el Gestor de seguridad.
+  - **Detector**: la cantidad se escribe en su propio campo (`amount_with_inventory.png`, 176 × 188, con +1 / +10 / +64 y −1 / −10 / −64).
+- **Importador, Exportador, Constructor, Destructor y Almacenamiento externo** con `generic_filter.png` y las coordenadas de Java de RS 3.5; el Detector y el Almacenamiento externo ya no tienen ranuras de mejora (como en RS 3.5).
+- **Gestor de seguridad** como en RS 3.5: 18 ranuras de tarjeta y una de Tarjeta de respaldo (solo aceptan su tarjeta), modo redstone (inactivo no protege) y ayudas en las ranuras.
+- **Monitor de almacenamiento**: clic izquierdo en el frente saca lo que muestra; inactivo por redstone no muestra nada; tooltips de filtro vacío y de vaciar el filtro.
+- **Transmisores de red e inalámbrico** con las pantallas de RS 3.5 (título, línea de estado con icono de aviso, «Inventario») y texturas actualizadas.
+- Botones laterales de 18 × 18 como `AbstractBaseScreen.addSideButton` de RS 3.5.
 
 **2.6.4**
 - **Rejilla de fluidos** e **Interfaz de fluidos**: migradas al panel oficial de Refined Storage 3.5.0 (`generic_filter.png` / `importer.png`), completando la migración visual de **todas** las interfaces del mod (ya no queda ninguna pantalla usando `machine_frame` plano fuera de los fallbacks).
@@ -257,6 +268,17 @@ cargo horizon-mod build --wasm
 SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.5**
+- **Refined Storage 3.5.0's small screens**, drawn over the block's screen as RS does:
+  - **Priority** (`priority.png`, 172 × 92): amount field, +1 / +5 / +10 and −1 / −5 / −10, and Cancel / Reset / Set. Opened by the priority side button of the Disk Drive, storage blocks, External Storage and Autocrafter (CTRL: insert only, ALT: extract only), with RS 3.5's tooltip.
+  - **Security Card** (`security_card.png`): a checkbox and a reset button per permission; opened by right-clicking a card in the Security Manager.
+  - **Detector**: the amount is typed in its own field (`amount_with_inventory.png`, 176 × 188, with +1 / +10 / +64 and −1 / −10 / −64).
+- **Importer, Exporter, Constructor, Destructor and External Storage** use `generic_filter.png` with RS 3.5's Java coordinates; the Detector and External Storage no longer have upgrade slots (as in RS 3.5).
+- **Security Manager** as in RS 3.5: 18 card slots plus a Fallback Security Card slot (each accepts only its card), redstone mode (inactive means no protection) and slot hints.
+- **Storage Monitor**: left-clicking its front extracts what it shows; inactive by redstone shows nothing; empty-filter and click-to-clear tooltips.
+- **Network and Wireless Transmitters** use RS 3.5's screens (title, status line with warning icon, «Inventory») and updated textures.
+- 18 × 18 side buttons like RS 3.5's `AbstractBaseScreen.addSideButton`.
 
 **2.6.4**
 - **Fluid Grid** and **Fluid Interface**: migrated to the official Refined Storage 3.5.0 panel texture (`generic_filter.png` / `importer.png`), completing the visual migration of **every** screen in the mod (no screen uses a flat `machine_frame` outside fallbacks).

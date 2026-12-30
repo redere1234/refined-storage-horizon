@@ -515,6 +515,21 @@ impl BlockEntityPart for Port {
         }
         let mut nbt = std::mem::take(&mut event.entity.nbt);
         let mut changed = false;
+        // 2.6.5: what RS 3.5's Priority screen (External Storage) or the Detector's amount field
+        // set for this block.
+        if crate::rsui::apply_settings(&dim, pos, &mut nbt) {
+            changed = true;
+        }
+        // 2.6.5: RS 3.5's Detector and External Storage have no upgrade slots: what an older
+        // version left in them drops in front of the block instead of staying trapped.
+        if matches!(kind, K_DETECTOR | K_EXTERNAL) {
+            for i in 0..PORT_UPGRADE_SLOTS.min(event.entity.items.len()) {
+                if let Some(stack) = event.entity.items[i].take() {
+                    let _ = level.pop_resource(host, pos, stack);
+                    changed = true;
+                }
+            }
+        }
         let phase = (pos[0] * 7 + pos[2] * 13 + pos[1]).rem_euclid(10) as i64;
         // 1.16.0: the panel link of 1.13–1.15 is no longer used.
         if nbt.remove(&"panel".into()).is_some() {
@@ -766,7 +781,7 @@ impl BlockEntityPart for Port {
                 recipe_book: None,
                 recipe_book_toggle: None, ..Default::default() });
         }
-        Some(port_screen())
+        Some(port_screen(port_kind(event.block)))
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
@@ -779,6 +794,8 @@ impl BlockEntityPart for Port {
 
     fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
         let start = event.lines.len();
+        // 2.6.5: the priority CTRL / ALT would change, for the priority button's tooltip.
+        PRIO_HELD.store(crate::rscfg::prio_target(_host), std::sync::atomic::Ordering::Relaxed);
         #[allow(clippy::redundant_closure_call)]
         (|| {
         event.lines.extend(port_tooltip(event.block, event.data, event.at));
@@ -1199,29 +1216,50 @@ fn network_count(host: &mut dyn ServerHost, level: LevelRef, sources: &[Source],
 
 // ------------------------------------------------------------------------ port screen
 
-/// 1.19.0: Refined Storage's Importer screen (textures/gui/rs/importer.png, MIT): 176 wide, the
-/// nine filter slots at (8, 20), its upgrade panel to the right (the speed upgrade at 187, 6), and a
-/// 36 px band added under the filter for the status, the energy and the Detector's amount.
-pub const PW: f32 = 210.0;
-const P_BAND: f32 = 36.0;
-pub const PH: f32 = 137.0 + P_BAND;
+/// 2.6.5: RS 3.5's port screens, each with its own texture and Java coordinates:
+/// - Importer, Exporter, Constructor, Destructor (`AbstractFilterScreen`, `generic_filter.png`,
+///   210 × 137): the nine filter slots at (8, 20), the four upgrade slots at (187, 6), the
+///   inventory at 55 («Inventory» at 42), the side buttons at the left;
+/// - External Storage (`ExternalStorageScreen`): the same texture 176 wide (no upgrades);
+/// - Detector (`DetectorScreen`, `amount_with_inventory.png`, 176 × 188): +1 / +10 / +64 at (40, 20),
+///   −1 / −10 / −64 at (40, 70), the amount field at (45, 51), its filter slot at (116, 47), the
+///   inventory at 106 («Inventory» at 94).
+const SX: f32 = crate::rscfg::SIDE_X;
 const P_FILTER: [f32; 2] = [8.0, 20.0];
 const P_FILTER_N: usize = 9;
-const P_MODE: [f32; 4] = [151.0, 40.0, 18.0, 18.0];
-const P_BAR: [f32; 4] = [8.0, 63.0, 98.0, 8.0];
 const P_UP: [f32; 2] = [187.0, 6.0];
-/// The Detector's «−» and «+» (where the others have the energy bar).
-const P_MINUS: [f32; 4] = [8.0, 60.0, 14.0, 13.0];
-const P_PLUS: [f32; 4] = [92.0, 60.0, 14.0, 13.0];
-const P_TEX: &str = "refined_storage_horizon:gui/rs/importer";
+const P_TEX: &str = "refined_storage_horizon:gui/rs/generic_filter";
+const DET_TEX: &str = "refined_storage_horizon:gui/rs/amount_with_inventory";
+const DET_SLOT: [f32; 2] = [116.0, 47.0];
+const DET_FIELD: [f32; 4] = [45.0, 51.0, 53.0, 9.0];
+const DET_INC_TOP: [f32; 2] = [40.0, 20.0];
+const DET_INC_BOTTOM: [f32; 2] = [40.0, 70.0];
+const DET_STEPS: [i64; 3] = [1, 10, 64];
+/// The side button that opens RS's Priority screen (no menu button of its own).
+const SIDE_PRIO: i32 = -1;
 
-pub fn port_screen() -> Screen {
+/// The panel's width and height, and where its inventory is, for each kind.
+fn port_dims(kind: Option<u8>) -> (f32, f32, f32) {
+    match kind {
+        Some(K_DETECTOR) => (176.0, 188.0, 106.0),
+        Some(K_EXTERNAL) => (176.0, 137.0, 55.0),
+        _ => (210.0, 137.0, 55.0),
+    }
+}
+
+fn has_upgrades(kind: Option<u8>) -> bool {
+    !matches!(kind, Some(K_DETECTOR) | Some(K_EXTERNAL))
+}
+
+pub fn port_screen(kind: Option<u8>) -> Screen {
+    let (w, h, inv) = port_dims(kind);
+    let ups = has_upgrades(kind);
     Screen {
-        width: PW,
-        height: PH,
-        slots: crate::slots_of((0..PORT_UPGRADE_SLOTS).map(|i| Some([P_UP[0], P_UP[1] + 18.0 * i as f32])).collect()),
-        inventory_y: 55.0 + P_BAND,
-        inventory_x: 8.0,
+        width: SX + w,
+        height: h,
+        slots: crate::slots_of((0..PORT_UPGRADE_SLOTS).map(|i| ups.then(|| [SX + P_UP[0], P_UP[1] + 18.0 * i as f32])).collect()),
+        inventory_y: inv,
+        inventory_x: SX + 8.0,
         own_labels: true,
         own_background: true,
         recipe_book: None,
@@ -1236,7 +1274,10 @@ fn inside(r: [f32; 4], at: [f32; 2]) -> bool {
     at[0] >= r[0] && at[0] < r[0] + r[2] && at[1] >= r[1] && at[1] < r[1] + r[3]
 }
 
-fn filter_rect() -> [f32; 4] {
+fn filter_rect(kind: Option<u8>) -> [f32; 4] {
+    if kind == Some(K_DETECTOR) {
+        return [DET_SLOT[0] - 1.0, DET_SLOT[1] - 1.0, 18.0, 18.0];
+    }
     [P_FILTER[0] - 1.0, P_FILTER[1] - 1.0, 18.0 * P_FILTER_N as f32, 18.0]
 }
 
@@ -1252,43 +1293,39 @@ fn port_title(block: &str) -> &'static str {
     }
 }
 
-/// Whether the kind has the white / black list button.
-fn has_mode(kind: Option<u8>) -> bool {
-    matches!(kind, Some(K_IMPORT) | Some(K_DESTRUCTOR) | Some(K_EXTERNAL))
-}
-
-/// 1.43.0: RS 2's side buttons of each port (button id, icon), in a column right of the screen.
+/// RS 3.5's side buttons of each port, top to bottom (button id, icon).
 fn side_list(kind: Option<u8>, data: &[i32]) -> Vec<(i32, u8)> {
     use crate::rscfg::*;
     let rs = (B_RS, IC_RS[get(data, P_RS).clamp(0, 2) as usize]);
     let m2 = get(data, P_MODE2).max(0) as usize;
-    // 2.3.1: exact / fuzzy filter (RS 2's fuzzy mode), on every port with an item filter.
-    let ex = (almacen::B_FILTER_EXACT, if get(data, P_FLAGS) & 32 != 0 { IC_EXACT } else { IC_FUZZY });
+    let flags = get(data, P_FLAGS);
+    let mode = (almacen::B_FILTER_MODE, IC_FILTER[(flags & 1 != 0) as usize]);
+    let ex = (almacen::B_FILTER_EXACT, if flags & 32 != 0 { IC_EXACT } else { IC_FUZZY });
     match kind {
-        Some(K_IMPORT) => vec![rs, ex],
-        Some(K_EXPORT) => vec![rs, (B_SCHED, IC_SCHED[m2.min(2)]), ex],
-        Some(K_CONSTRUCTOR) => vec![rs, (B_DROP, IC_DROP[m2.min(1)]), ex],
-        Some(K_DESTRUCTOR) => vec![rs, (B_PICKUP, IC_PICKUP[m2.min(1)]), ex],
-        Some(K_DETECTOR) => vec![ex],
+        Some(K_IMPORT) => vec![rs, mode, ex],
+        Some(K_EXPORT) => vec![rs, ex, (B_SCHED, IC_SCHED[m2.min(2)])],
+        Some(K_CONSTRUCTOR) => vec![rs, ex, (B_DROP, IC_DROP[m2.min(1)])],
+        Some(K_DESTRUCTOR) => vec![rs, mode, (B_PICKUP, IC_PICKUP[m2.min(1)])],
+        Some(K_DETECTOR) => vec![ex, (B_DET_MODE, IC_DET[get(data, P_MODE2).clamp(0, 2) as usize])],
         Some(K_EXTERNAL) => vec![
             rs,
-            (B_ACCESS, IC_ACCESS[get(data, P_ACCESS).clamp(0, 2) as usize]),
-            (B_VOID, IC_VOID[get(data, P_VOID).clamp(0, 1) as usize]),
+            mode,
             ex,
+            (B_ACCESS, IC_ACCESS[get(data, P_ACCESS).clamp(0, 2) as usize]),
+            (SIDE_PRIO, IC_PRIO),
+            (B_VOID, IC_VOID[get(data, P_VOID).clamp(0, 1) as usize]),
         ],
         _ => Vec::new(),
     }
 }
 
-fn side_rect(i: usize) -> [f32; 4] {
-    [186.0, 88.0 + 20.0 * i as f32, 18.0, 18.0]
-}
-
-/// The External storage's priority row (where the Detector has its amount).
-const P_PRIO_ROW: [f32; 4] = [8.0, 60.0, 98.0, 13.0];
-
 fn det_amount_of(data: &[i32]) -> i64 {
     ((get(data, P_DET_HI).max(0) as i64) << 15) | (get(data, P_DET_LO).max(0) as i64 & 0x7FFF)
+}
+
+fn det_inc_rect(top: bool, i: usize) -> [f32; 4] {
+    let p = if top { DET_INC_TOP } else { DET_INC_BOTTOM };
+    [p[0] + 33.0 * i as f32, p[1], 30.0, 20.0]
 }
 
 /// The network line of the status.
@@ -1302,7 +1339,7 @@ pub fn network_line(data: &[i32]) -> String {
     }
 }
 
-/// The status lines under the filter.
+/// The status lines (the port's own extra: RS shows none; a tooltip on the title).
 pub fn status_lines(block: &str, data: &[i32]) -> [String; 2] {
     let ok = get(data, P_FLAGS) & 4 != 0;
     let second = match port_kind(block) {
@@ -1322,11 +1359,12 @@ pub fn status_lines(block: &str, data: &[i32]) -> [String; 2] {
     [network_line(data), second]
 }
 
-fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn DrawContext, o: [f32; 2]) {
-    let at = |x: f32, y: f32| [o[0] + x, o[1] + y];
+fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn DrawContext, origin: [f32; 2]) {
     let filter = almacen::client_touch();
     let kind = port_kind(block);
     if kind == Some(K_INTERFACE) {
+        let o = origin;
+        let at = |x: f32, y: f32| [o[0] + x, o[1] + y];
         if !draw.sprite(IF_TEX, [0.0, 0.0, IF_W, IF_H], [o[0], o[1], IF_W, IF_H], None) {
             almacen::draw_panel_bg(draw, o[0], o[1], 176.0, IF_H);
             for k in 0..IF_N {
@@ -1340,47 +1378,71 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
         for i in 0..PORT_UPGRADE_SLOTS {
             almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
         }
-        almacen::text_fit(draw, tr!("rsh.interface"), at(7.0, 7.0), 162.0, 0xFF40_4040, false);
+        crate::rscfg::title(draw, o, tr!("rsh.interface"));
         // 2.4.2: RS 2 has no label over the exported row.
-        draw.text(tr!("rsh.inventory"), at(7.0, 89.0), 0xFF40_4040, false);
+        crate::rscfg::inventory_label(draw, o, 88.0);
         for k in 0..IF_N {
             let Some((id, n)) = filter.get(k).and_then(|e| e.split_once('*')) else { continue };
             let x = o[0] + 8.0 + 18.0 * k as f32;
             if let Some(key) = Identifier::parse(id).ok().and_then(|i| host.item_key(&i)) {
                 draw.item(key, [x, o[1] + IF_CFG_Y], 16.0);
                 let w = draw.text_width(n);
-                draw.text(n, [x + 17.0 - w, o[1] + IF_CFG_Y + 9.0], 0xFFFF_FFFF, true);
+                draw.text(n, at(17.0 - w + 8.0 + 18.0 * k as f32, IF_CFG_Y + 9.0), 0xFFFF_FFFF, true);
             }
         }
         let _ = data;
         return;
     }
-    // RS's texture: the top with the filter row, a stretched plain row for the band, the bottom
-    // with the inventory; the upgrade panel cut down to one slot.
-    let tex = draw.sprite(P_TEX, [0.0, 0.0, 176.0, 38.0], [o[0], o[1], 176.0, 38.0], None);
-    if tex {
-        draw.sprite(P_TEX, [0.0, 39.0, 176.0, 1.0], [o[0], o[1] + 38.0, 176.0, P_BAND], None);
-        draw.sprite(P_TEX, [0.0, 38.0, 176.0, 99.0], [o[0], o[1] + 38.0 + P_BAND, 176.0, 99.0], None);
-        draw.sprite(P_TEX, [180.0, 0.0, 30.0, 82.0], [o[0] + 180.0, o[1], 30.0, 82.0], None);
-    } else {
-        almacen::draw_panel_bg(draw, o[0], o[1], 176.0, PH);
-        almacen::draw_panel_bg(draw, o[0] + 180.0, o[1], 30.0, 82.0);
+    let o = [origin[0] + SX, origin[1]];
+    let (w, h, inv) = port_dims(kind);
+    for (i, (_, icon)) in side_list(kind, data).iter().enumerate() {
+        crate::rscfg::exact_button(draw, o, crate::rscfg::side(i), *icon);
+    }
+    if kind == Some(K_DETECTOR) {
+        if !draw.sprite(DET_TEX, [0.0, 0.0, w, h], [o[0], o[1], w, h], None) {
+            almacen::draw_panel_bg(draw, o[0], o[1], w, h);
+            almacen::draw_slot(draw, o[0] + DET_SLOT[0], o[1] + DET_SLOT[1]);
+            almacen::player_slots(draw, [o[0], o[1] + inv - 84.0]);
+        }
+    } else if !draw.sprite(P_TEX, [0.0, 0.0, w, h], [o[0], o[1], w, h], None) {
+        almacen::draw_panel_bg(draw, o[0], o[1], 176.0, h);
         for k in 0..P_FILTER_N {
             almacen::draw_slot(draw, o[0] + P_FILTER[0] + k as f32 * 18.0, o[1] + P_FILTER[1]);
         }
-        for i in 0..PORT_UPGRADE_SLOTS {
-            almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
-        }
-        for r in 0..3 {
-            for c in 0..9 {
-                almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 55.0 + P_BAND + r as f32 * 18.0);
+        if has_upgrades(kind) {
+            almacen::draw_panel_bg(draw, o[0] + 180.0, o[1], 30.0, 82.0);
+            for i in 0..PORT_UPGRADE_SLOTS {
+                almacen::draw_slot(draw, o[0] + P_UP[0], o[1] + P_UP[1] + 18.0 * i as f32);
             }
         }
-        for c in 0..9 {
-            almacen::draw_slot(draw, o[0] + 8.0 + c as f32 * 18.0, o[1] + 113.0 + P_BAND);
-        }
+        almacen::player_slots(draw, [o[0], o[1] + inv - 84.0]);
     }
-    almacen::text_fit(draw, port_title(block), at(7.0, 7.0), 162.0, 0xFF40_4040, false);
+    crate::rscfg::title(draw, o, port_title(block));
+    crate::rscfg::inventory_label(draw, o, inv - 12.0);
+    if kind == Some(K_DETECTOR) {
+        // RS's increment buttons (the game's own buttons) and its amount field.
+        let mouse = PORT_MOUSE.lock().map(|m| *m).unwrap_or([-1.0, -1.0]);
+        for (i, n) in DET_STEPS.iter().enumerate() {
+            for (top, label) in [(true, format!("+{n}")), (false, format!("-{n}"))] {
+                let r = det_inc_rect(top, i);
+                let hover = inside(r, [mouse[0] - SX, mouse[1]]);
+                let _ = draw.widget_button([o[0] + r[0], o[1] + r[1], r[2], r[3]], &Text::literal(&label), true, hover);
+            }
+        }
+        let text = crate::rsui::det_text(det_amount_of(data));
+        let color = if crate::rsui::det_valid(&text).is_some() { 0xFFFF_FFFF } else { 0xFFFF_5555 };
+        let shown = almacen::fit_text(draw, &text, DET_FIELD[2]);
+        draw.text(&shown, [o[0] + DET_FIELD[0], o[1] + DET_FIELD[1]], color, true);
+        static BLINK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if (BLINK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) / 18) % 2 == 0 {
+            let tw = draw.text_width(&shown);
+            draw.text("_", [o[0] + DET_FIELD[0] + tw, o[1] + DET_FIELD[1]], color, true);
+        }
+        if let Some(key) = filter.first().and_then(|id| Identifier::parse(id).ok()).and_then(|i| host.item_key(&i)) {
+            draw.item(key, [o[0] + DET_SLOT[0], o[1] + DET_SLOT[1]], 16.0);
+        }
+        return;
+    }
     for k in 0..P_FILTER_N {
         let x = P_FILTER[0] + k as f32 * 18.0;
         if let Some(id) = filter.get(k)
@@ -1389,101 +1451,14 @@ fn port_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn Dr
             draw.item(key, [o[0] + x, o[1] + P_FILTER[1]], 16.0);
         }
     }
-    let flags = get(data, P_FLAGS);
-    if has_mode(kind) {
-        crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_FILTER[(flags & 1 != 0) as usize]);
-        crate::rscfg::exact_mark(draw, o, P_MODE, (flags & 1) | ((flags & 32 != 0) as i32) << 1);
-    }
-    let side = side_list(kind, data);
-    if !side.is_empty() {
-        almacen::draw_panel_bg(draw, o[0] + 180.0, o[1] + 84.0, 30.0, 8.0 + 20.0 * side.len() as f32 - 2.0);
-        for (i, (_, icon)) in side.iter().enumerate() {
-            crate::rscfg::exact_button(draw, o, side_rect(i), *icon);
-        }
-    }
-    if kind == Some(K_EXTERNAL) {
-        let ext = data.get(P_PRIO_EXT).copied().unwrap_or_else(|| get(data, P_PRIO));
-        crate::rscfg::stepper(draw, o, P_PRIO_ROW, &tr!("rsh.priority_2", crate::rscfg::prio_label(get(data, P_PRIO), ext)));
-    }
-    if kind == Some(K_DETECTOR) {
-        crate::rscfg::button(draw, o, P_MODE, crate::rscfg::IC_DET[get(data, P_MODE2).clamp(0, 2) as usize]);
-    }
-    if kind == Some(K_DETECTOR) {
-        // Amount with «−» / «+», on RS's dark field.
-        for (r, t) in [(P_MINUS, "-"), (P_PLUS, "+")] {
-            almacen::draw_inset(draw, [o[0] + r[0], o[1] + r[1], r[2], r[3]], 0xFFA8_A8A8);
-            let w = draw.text_width(t);
-            draw.text(t, at(r[0] + (r[2] - w) / 2.0, r[1] + 3.0), 0xFF20_2020, false);
-        }
-        let field = [P_MINUS[0] + P_MINUS[2] + 2.0, P_MINUS[1], P_PLUS[0] - P_MINUS[0] - P_MINUS[2] - 4.0, P_MINUS[3]];
-        draw.fill([o[0] + field[0], o[1] + field[1], field[2], field[3]], 0xFF8B_8B8B);
-        draw.fill([o[0] + field[0] + 1.0, o[1] + field[1] + 1.0, field[2] - 2.0, field[3] - 2.0], 0xFF00_0000);
-        let cmp = match get(data, P_MODE2) {
-            crate::rscfg::DET_UNDER => "<",
-            crate::rscfg::DET_EQUAL => "=",
-            _ => ">",
-        };
-        let n = format!("{cmp} {}", det_amount_of(data));
-        let w = draw.text_width(&n);
-        draw.text(&n, at(field[0] + (field[2] - w) / 2.0, field[1] + 3.0), 0xFFFF_FFFF, false);
-    } else if false {
-        // 1.22.0: RS's importer has no energy bar; removed.
-        let e = get(data, P_ENERGY).max(0);
-        let emax = get(data, P_ENERGY_MAX).max(1);
-        almacen::draw_inset(draw, [o[0] + P_BAR[0], o[1] + P_BAR[1], P_BAR[2], P_BAR[3]], 0xFF37_3737);
-        let w = ((e.min(emax) as f32) * (P_BAR[2] - 2.0) / emax as f32).ceil();
-        if w > 0.0 {
-            draw.fill([o[0] + P_BAR[0] + 1.0, o[1] + P_BAR[1] + 1.0, w, P_BAR[3] - 2.0], 0xFFC8_2828);
-            draw.fill([o[0] + P_BAR[0] + 1.0, o[1] + P_BAR[1] + 1.0, w, 1.0], 0xFFEF_6B6B);
-        }
-    }
-    let [l1, l2] = status_lines(block, data);
-    let fit = |draw: &mut dyn DrawContext, mut t: String| {
-        while draw.text_width(&t) > 140.0 && t.chars().count() > 1 {
-            t.pop();
-        }
-        t
-    };
-    let (l1, l2) = (fit(draw, l1), fit(draw, l2));
-    draw.text(&l1, at(8.0, 40.0), if get(data, P_LINK) != 1 { 0xFFA0_3030 } else { 0xFF40_4040 }, false);
-    draw.text(&l2, at(8.0, 50.0), 0xFF40_4040, false);
-    if flags & 16 != 0 {
-        almacen::text_fit(draw, tr!("rsh.turned_off_by_redstone"), at(8.0, 63.0), 160.0, 0xFFC0_3030, false);
-    } else if flags & 2 == 0 && kind != Some(K_EXTERNAL) && kind != Some(K_DETECTOR) {
-        draw.text(tr!("rsh.no_energy_2"), at(8.0, 63.0), 0xFFC0_3030, false);
-    }
-    draw.text(tr!("rsh.inventory"), at(7.0, 43.0 + P_BAND), 0xFF40_4040, false);
 }
 
+/// Where the mouse is over a port's screen (for the Detector's buttons' highlight).
+static PORT_MOUSE: std::sync::Mutex<[f32; 2]> = std::sync::Mutex::new([-1.0, -1.0]);
+
 fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool, target: u8) -> Option<i32> {
-    use crate::rscfg::{with_right, B_DET_MINUS as DM, B_DET_PLUS as DP, B_DET_MODE};
+    use crate::rscfg::with_right;
     let kind = port_kind(block);
-    for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
-        if inside(side_rect(i), at) {
-            if *id == almacen::B_FILTER_EXACT {
-                return Some(*id);
-            }
-            return Some(with_right(*id, right));
-        }
-    }
-    if kind == Some(K_EXTERNAL) {
-        match crate::rscfg::step_hit(P_PRIO_ROW, at) {
-            Some(-1) => return Some(crate::rscfg::prio_button(false, target, right)),
-            Some(1) => return Some(crate::rscfg::prio_button(true, target, right)),
-            _ => {}
-        }
-    }
-    if kind == Some(K_DETECTOR) {
-        if inside(P_MODE, at) {
-            return Some(with_right(B_DET_MODE, right));
-        }
-        if inside(P_MINUS, at) {
-            return Some(with_right(DM, right));
-        }
-        if inside(P_PLUS, at) {
-            return Some(with_right(DP, right));
-        }
-    }
     if kind == Some(K_INTERFACE) {
         for k in 0..IF_N {
             if inside([8.0 + 18.0 * k as f32, IF_CFG_Y, 16.0, 16.0], at) {
@@ -1492,32 +1467,56 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool, target: u8) 
         }
         return None;
     }
-    if inside(filter_rect(), at) {
-        return Some(almacen::B_FILTER);
-    }
-    if has_mode(kind) && inside(P_MODE, at) {
-        return Some(if right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
+    let at = [at[0] - SX, at[1]];
+    for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
+        if inside(crate::rscfg::side(i), at) {
+            return match *id {
+                SIDE_PRIO => {
+                    // RS 3.5: the priority button opens the Priority screen (CTRL: insert only,
+                    // ALT: extract only).
+                    let ext = data.get(P_PRIO_EXT).copied().unwrap_or_else(|| get(data, P_PRIO));
+                    let v = if target == 2 { ext } else { get(data, P_PRIO) };
+                    crate::rsui::open_priority(MENU_PORT, target, v);
+                    None
+                }
+                almacen::B_FILTER_EXACT | almacen::B_FILTER_MODE => Some(*id),
+                id => Some(with_right(id, right)),
+            };
+        }
     }
     if kind == Some(K_DETECTOR) {
-        if inside(P_MINUS, at) {
-            return Some(B_DET_MINUS);
+        for (i, n) in DET_STEPS.iter().enumerate() {
+            if inside(det_inc_rect(true, i), at) {
+                crate::rsui::det_step(*n);
+                return None;
+            }
+            if inside(det_inc_rect(false, i), at) {
+                crate::rsui::det_step(-*n);
+                return None;
+            }
         }
-        if inside(P_PLUS, at) {
-            return Some(B_DET_PLUS);
-        }
+    }
+    if inside(filter_rect(kind), at) {
+        return Some(almacen::B_FILTER);
     }
     None
 }
 
 fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     let kind = port_kind(block);
-    if inside(filter_rect(), at) {
+    if kind == Some(K_INTERFACE) {
+        return Vec::new();
+    }
+    if let Ok(mut m) = PORT_MOUSE.lock() {
+        *m = at;
+    }
+    let at = [at[0] - SX, at[1]];
+    if inside(filter_rect(kind), at) {
         let mut v: Vec<String> = vec![tr!("rsh.filter_up_to_9").into()];
         v.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
         v.push(
             match kind {
                 Some(K_EXPORT) => tr!("rsh.exports_only_these_items"),
-                Some(K_INTERFACE) => tr!("rsh.keeps_a_stack_of_each_the_rest_goes_in"),
                 Some(K_CONSTRUCTOR) => tr!("rsh.places_the_first_one_that_is_a_block"),
                 Some(K_DESTRUCTOR) => tr!("rsh.empty_breaks_any_block"),
                 Some(K_DETECTOR) => tr!("rsh.counts_these_items_empty_all"),
@@ -1529,61 +1528,50 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
         return v;
     }
     for (i, (id, _)) in side_list(kind, data).iter().enumerate() {
-        if inside(side_rect(i), at) {
+        if inside(crate::rscfg::side(i), at) {
             let m2 = get(data, P_MODE2);
+            let f = get(data, P_FLAGS);
             return match *id {
-                crate::rscfg::B_RS => crate::rscfg::redstone_tip(get(data, P_RS)),
-                almacen::B_FILTER_EXACT => vec![tr!("rsh.filter_components").into(), crate::rscfg::exact_line(get(data, P_FLAGS) & 32 != 0)],
+                crate::rscfg::B_RS => {
+                    let mut v = crate::rscfg::redstone_tip(get(data, P_RS));
+                    if f & 16 != 0 {
+                        v.push(format!("§c{}", tr!("rsh.turned_off_by_redstone")));
+                    }
+                    v
+                }
+                almacen::B_FILTER_MODE => crate::rscfg::filter_mode_tip(f & 1 != 0),
+                almacen::B_FILTER_EXACT => vec![tr!("rsh.filter_components").into(), crate::rscfg::exact_line(f & 32 != 0)],
                 crate::rscfg::B_ACCESS => crate::rscfg::access_tip(get(data, P_ACCESS)),
                 crate::rscfg::B_VOID => crate::rscfg::void_tip(get(data, P_VOID) != 0),
+                SIDE_PRIO => {
+                    let ext = data.get(P_PRIO_EXT).copied().unwrap_or_else(|| get(data, P_PRIO));
+                    crate::rscfg::prio_side_tip(get(data, P_PRIO), ext, PRIO_HELD.load(std::sync::atomic::Ordering::Relaxed))
+                }
                 crate::rscfg::B_SCHED => vec![
                     tr!("rsh.distribution_mode").into(),
                     format!("§7{}", match m2 { 1 => tr!("rsh.round_robin_the_next_one_each_time"), 2 => tr!("rsh.random"), _ => tr!("rsh.default_the_first_one_that_can") }),
                 ],
                 crate::rscfg::B_DROP => vec![tr!("rsh.drop_items").into(), format!("§7{}", if m2 != 0 { tr!("rsh.yes_drops_the_item_in_front") } else { tr!("rsh.no_places_the_block") })],
                 crate::rscfg::B_PICKUP => vec![tr!("rsh.pick_up_items").into(), format!("§7{}", if m2 != 0 { tr!("rsh.yes_stores_items_dropped_in_front") } else { tr!("rsh.no_3") })],
+                crate::rscfg::B_DET_MODE => vec![
+                    tr!("rsh.detector_mode").into(),
+                    format!(
+                        "§7{}",
+                        match get(data, P_MODE2) {
+                            crate::rscfg::DET_UNDER => tr!("rsh.signal_if_there_is_less_than_the_amount"),
+                            crate::rscfg::DET_EQUAL => tr!("rsh.signal_if_there_is_exactly_the_amount"),
+                            _ => tr!("rsh.signal_if_there_is_more_than_the_amount"),
+                        }
+                    ),
+                ],
                 _ => Vec::new(),
             };
         }
     }
-    if kind == Some(K_EXTERNAL) && inside(P_PRIO_ROW, at) {
-        let ext = data.get(P_PRIO_EXT).copied().unwrap_or_else(|| get(data, P_PRIO));
-        return crate::rscfg::storage_prio_tip(get(data, P_PRIO), ext);
+    if kind == Some(K_DETECTOR) && inside([DET_FIELD[0] - 2.0, DET_FIELD[1] - 2.0, DET_FIELD[2] + 6.0, DET_FIELD[3] + 4.0], at) {
+        return vec![tr!("rsh.amount", det_amount_of(data)), tr!("rsh.gives_a_redstone_signal_of_15_on_all_sid").into()];
     }
-    if kind == Some(K_DETECTOR) && inside(P_MODE, at) {
-        return vec![
-            tr!("rsh.detector_mode").into(),
-            format!(
-                "§7{}",
-                match get(data, P_MODE2) {
-                    crate::rscfg::DET_UNDER => tr!("rsh.signal_if_there_is_less_than_the_amount"),
-                    crate::rscfg::DET_EQUAL => tr!("rsh.signal_if_there_is_exactly_the_amount"),
-                    _ => tr!("rsh.signal_if_there_is_more_than_the_amount"),
-                }
-            ),
-            tr!("rsh.click_change_right_click_back").into(),
-        ];
-    }
-    if has_mode(kind) && inside(P_MODE, at) {
-        let f = get(data, P_FLAGS);
-        return crate::rscfg::filter_mode_tip_packed((f & 1) | ((f & 32 != 0) as i32) << 1);
-    }
-    if kind == Some(K_DETECTOR) {
-        if inside([P_MINUS[0], P_MINUS[1], P_PLUS[0] + P_PLUS[2] - P_MINUS[0], P_MINUS[3]], at) {
-            return vec![
-                tr!("rsh.amount", det_amount_of(data)),
-                tr!("rsh.1_right_click_64").into(),
-                tr!("rsh.gives_a_redstone_signal_of_15_on_all_sid").into(),
-            ];
-        }
-    } else if false && inside(P_BAR, at) {
-        return vec![
-            tr!("rsh.network_energy", crate::extras::thousands(get(data, P_ENERGY).max(0) as u32 * 10)),
-            tr!("rsh.per_16_items_s_idle", COST_PER_16, IDLE_COST),
-            tr!("rsh.given_by_the_controller_recently", get(data, P_MOVED)),
-        ];
-    }
-    if inside([P_UP[0] - 1.0, P_UP[1] - 1.0, 18.0, 18.0 * PORT_UPGRADE_SLOTS as f32], at) {
+    if has_upgrades(kind) && inside([P_UP[0] - 1.0, P_UP[1] - 1.0, 18.0, 18.0 * PORT_UPGRADE_SLOTS as f32], at) {
         let u = PortUps::unpack(get(data, P_SPEED));
         let mut v = vec![
             tr!("rsh.upgrades_4_slots").into(),
@@ -1596,24 +1584,20 @@ fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
         }
         return v;
     }
-    if inside([8.0, 39.0, 140.0, 20.0], at) {
-        let mut v = vec![
-            tr!("rsh.cable_network").into(),
-            tr!("rsh.join_it_with_cable_to_a_controller").into(),
-            tr!("rsh.network_it_uses_the_disks_in_its_disk_dr").into(),
-        ];
-        match kind {
-            Some(K_CONSTRUCTOR) | Some(K_DESTRUCTOR) => v.push(tr!("rsh.acts_on_the_block_in_front_of_its_face").into()),
-            Some(K_DETECTOR) => {}
-            _ => {
-                v.push(tr!("rsh.works_with_the_inventory_behind_it").into());
-                v.push(tr!("rsh.or_if_there_is_none_the_one_in_front").into());
-            }
+    // The port's status (RS shows none on the screen): on the title.
+    if inside([7.0, 5.0, 162.0, 11.0], at) {
+        let [l1, l2] = status_lines(block, data);
+        let mut v = vec![l1, l2];
+        if get(data, P_FLAGS) & 2 == 0 && kind != Some(K_EXTERNAL) && kind != Some(K_DETECTOR) {
+            v.push(format!("§c{}", tr!("rsh.no_energy_2")));
         }
         return v;
     }
     Vec::new()
 }
+
+/// 2.6.5: which priority a click on the priority button would change (for its tooltip).
+pub static PRIO_HELD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub fn our_screen(screen: &ScreenView<'_>) -> bool {
     screen.menu == Some(MENU_PORT) || screen.menu == Some(MENU_INTERFACE)

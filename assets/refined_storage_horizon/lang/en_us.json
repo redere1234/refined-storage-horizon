@@ -1573,5 +1573,19 @@
   "rsh.battery_empty": "Not enough energy in the battery.",
   "rsh.battery_stored": "Energy: %s / %s FE",
   "refined_storage_horizon.setting.bateria_inalambrica": "Wireless items use their battery (RS 2)",
-  "refined_storage_horizon.setting.bateria_inalambrica.tooltip": "The Wireless Grid, Wireless Autocrafting Monitor and Wireless Network Monitor hold 1,000 FE (any energy mod charges them) and spend 5 FE to open and for each insert or extract, as in Refined Storage 2. Off: they show their charge but spend nothing."
+  "refined_storage_horizon.setting.bateria_inalambrica.tooltip": "The Wireless Grid, Wireless Autocrafting Monitor and Wireless Network Monitor hold 1,000 FE (any energy mod charges them) and spend 5 FE to open and for each insert or extract, as in Refined Storage 2. Off: they show their charge but spend nothing.",
+  "rsh.click_to_clear": "Click to clear the filter.",
+  "rsh.empty_filter": "Empty filter",
+  "rsh.extract_priority": "Extract priority",
+  "rsh.fallback_security_card_slot_hint": "Fallback Security Card",
+  "rsh.insert_priority": "Insert priority",
+  "rsh.key": "Key",
+  "rsh.no_fallback_security_card_consequence": "Without it, players with no Security Card of their own are denied everything.",
+  "rsh.prio_storage_help": "Storages with a higher priority are used first.",
+  "rsh.priority_title": "Priority",
+  "rsh.security_manager_redstone_help": "The Security Manager only applies its cards while it is active.",
+  "rsh.set": "Set",
+  "rsh.storage_monitor_filter_help": "Put an item in the filter to show its amount.",
+  "rsh.tx_blocks": "%s blocks",
+  "rsh.tx_unreachable": "Receiver unreachable"
 }

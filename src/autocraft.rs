@@ -2906,7 +2906,7 @@ pub const CD_RS_MODE: usize = 20;
 const CT_BAR: [f32; 4] = [79.0, 19.0, 18.0, 72.0];
 
 /// RS 2's progress bar container (a 3 × 3 nine-slice sprite).
-fn progress_container(draw: &mut dyn DrawContext, r: [f32; 4]) {
+pub(crate) fn progress_container(draw: &mut dyn DrawContext, r: [f32; 4]) {
     let ok = draw.sprite(CT_FRAME, [0.0, 0.0, 1.0, 1.0], [r[0], r[1], 1.0, 1.0], None);
     if ok {
         draw.sprite(CT_FRAME, [1.0, 0.0, 1.0, 1.0], [r[0] + 1.0, r[1], r[2] - 2.0, 1.0], None);

@@ -206,12 +206,22 @@ impl BlockEntityPart for Emitter {
         let draw = &mut *event.draw;
         crate::rscfg::button(draw, o, TXS_RS_BTN, crate::rscfg::IC_RS[g(7).clamp(0, 2) as usize]);
         tx_panel(draw, o, TXS_NETWORK_TEX, W, &[[7.0, 19.0]]);
-        text_fit(draw, tr!("rsh.network_transmitter"), [o[0] + 8.0, o[1] + 6.0], W - 16.0, DARK, false);
-        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 42.0], DARK, false);
-        // RS 2's transmitting icon at (29, 22) and its status beside it.
-        tx_icon(draw, [o[0] + 29.0, o[1] + 22.0], g(1) == TX_TRANSMITTING);
-        let (line, col) = transmitter_status(g(1), g(5));
-        text_fit(draw, &line, [o[0] + 49.0, o[1] + 25.0], W - 57.0, col, false);
+        // 2.6.5: RS 3.5's NetworkTransmitterScreen: title (7, 7), «Inventory» at y 42, the
+        // transmitting icon at (29, 22), the status after it at y 25 (an error with RS's
+        // warning sign and in dark red).
+        crate::rscfg::title(draw, o, tr!("rsh.network_transmitter"));
+        crate::rscfg::inventory_label(draw, o, 42.0);
+        let on = g(1) == TX_TRANSMITTING;
+        tx_icon(draw, [o[0] + 29.0, o[1] + 22.0], on);
+        let x = 25.0 + 4.0 + if on { 20.0 } else { 11.0 } + 4.0;
+        let (line, error) = tx_status_rs(g(1), g(5));
+        if error {
+            if !draw.sprite(TXS_WARNING, [0.0, 0.0, 10.0, 10.0], [o[0] + x, o[1] + 23.0, 10.0, 10.0], None) {
+                draw.fill([o[0] + x, o[1] + 23.0, 10.0, 10.0], 0xFFAA_0000);
+            }
+        }
+        let tx = x + if error { 14.0 } else { 0.0 };
+        text_fit(draw, &line, [o[0] + tx, o[1] + 25.0], W - tx - 7.0, if error { 0xFFAA_0000 } else { DARK }, false);
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
         let at = [e.at[0] - TXS_X, e.at[1]];
@@ -224,7 +234,7 @@ impl BlockEntityPart for Emitter {
         if inside_rect(TXS_RS_BTN, at) {
             e.lines.extend(crate::rscfg::redstone_tip(g(7)));
         } else if inside_rect([29.0, 20.0, W - 37.0, 14.0], at) && g(1) != TX_MISSING_CARD {
-            // Where the card points and what the link uses (shown on the screen before 2.6.0).
+            // Where the card points and what the link uses (the port's extra, in a tooltip).
             e.lines.push(transmitter_status(g(1), g(5)).0);
             e.lines.push(format!("§7→ {} {} {}", g(2), g(3), g(4)));
             if g(6) > 0 {
@@ -234,14 +244,28 @@ impl BlockEntityPart for Emitter {
     }
 }
 
+/// 2.6.5: RS 3.5's status line of the Network Transmitter (`NetworkTransmitterData`): the
+/// text and whether it is an error (warning sign, dark red).
+fn tx_status_rs(state: i32, dist: i32) -> (String, bool) {
+    match state {
+        TX_MISSING_CARD => (tr!("rsh.missing_network_card").into(), true),
+        TX_UNREACHABLE => (tr!("rsh.tx_unreachable").into(), true),
+        TX_OTHER_DIMENSION => (tr!("rsh.receiver_in_a_different_dimension").into(), true),
+        TX_TRANSMITTING => (tr!("rsh.tx_blocks", dist), false),
+        _ => (tr!("rsh.inactive").into(), false),
+    }
+}
+
 // 2.6.0: the transmitters' RS 3.5 screens (the port's own textures, RS's layout).
 const TXS_X: f32 = 24.0;
 const TXS_H: f32 = 137.0;
 const TXS_INV_Y: f32 = 55.0;
-const TXS_RS_BTN: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
+const TXS_RS_BTN: [f32; 4] = [-20.0, 6.0, 18.0, 18.0];
 const TXS_NETWORK_TEX: &str = "refined_storage_horizon:gui/rs/network_transmitter";
 const TXS_WIRELESS_TEX: &str = "refined_storage_horizon:gui/rs/wireless_transmitter";
 const TXS_ICON: &str = "refined_storage_horizon:gui/rs/transmitting";
+/// RS 3.5's warning sprite (10 × 10).
+const TXS_WARNING: &str = "refined_storage_horizon:gui/rs/warning";
 /// The Wireless Transmitter's upgrade panel at the right (RS 3.5's), its first slot's item.
 const TXS_UP_X: f32 = 187.0;
 const TXS_UP_Y: f32 = 6.0;
@@ -249,7 +273,7 @@ const TXS_UP_Y: f32 = 6.0;
 /// A transmitter's background: its texture (`w` wide plus, for the wireless one, the upgrade
 /// panel), else a plain frame with `slots` (top-left frame corners) and the inventory.
 fn tx_panel(draw: &mut dyn DrawContext, o: [f32; 2], tex: &str, w: f32, slots: &[[f32; 2]]) {
-    let full = if tex == TXS_WIRELESS_TEX { 210.0 } else { w };
+    let full = if tex == TXS_WIRELESS_TEX { 211.0 } else { w };
     if draw.sprite(tex, [0.0, 0.0, full, TXS_H], [o[0], o[1], full, TXS_H], None) {
         return;
     }
@@ -260,13 +284,15 @@ fn tx_panel(draw: &mut dyn DrawContext, o: [f32; 2], tex: &str, w: f32, slots: &
     player_slots(draw, [o[0], o[1] + TXS_INV_Y - 84.0]);
 }
 
-/// RS 2's transmitting icon (16 × 12): the port's antenna, its arcs going while it transmits.
+/// RS 3.5's `TransmittingIcon`: not transmitting a short bar (11 wide); transmitting, its three
+/// growing frames, each shown for 20 ticks (the sprites, 20 × 12 cells of `transmitting.png`,
+/// keep RS's offsets).
 fn tx_icon(draw: &mut dyn DrawContext, at: [f32; 2], on: bool) {
     static FRAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let f = if on { (FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed) / 12) % 4 } else { 4 };
-    if !draw.sprite(TXS_ICON, [f as f32 * 16.0, 0.0, 16.0, 12.0], [at[0], at[1], 16.0, 12.0], None) {
-        draw.fill([at[0] + 7.0, at[1] + 2.0, 2.0, 9.0], 0xFF40_4040);
-        draw.fill([at[0] + 7.0, at[1] + 2.0, 2.0, 2.0], if on { 0xFFCD_2D2D } else { 0xFF78_7878 });
+    // Drawn about once a frame: 60 frames ≈ 20 ticks.
+    let f = if on { 1 + (FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed) / 60) % 3 } else { 0 };
+    if !draw.sprite(TXS_ICON, [f as f32 * 20.0, 0.0, 20.0, 12.0], [at[0], at[1], 20.0, 12.0], None) {
+        draw.fill([at[0], at[1] + 4.0, 11.0, 4.0], if on { 0xFF2E_7D32 } else { 0xFF78_7878 });
     }
 }
 
@@ -420,7 +446,7 @@ impl BlockEntityPart for WirelessTransmitter {
         // 2.6.0: RS 3.5's WirelessTransmitterScreen: 176 × 137 with the four upgrade slots in a
         // panel at its right, the inventory at 55.
         let slots = (0..TRANSMITTER_SLOTS).map(|i| Some([TXS_X + TXS_UP_X, TXS_UP_Y + i as f32 * 18.0])).collect();
-        Some(Screen { width: TXS_X + 210.0, height: TXS_H, slots, inventory_y: TXS_INV_Y, inventory_x: TXS_X + 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() })
+        Some(Screen { width: TXS_X + 211.0, height: TXS_H, slots, inventory_y: TXS_INV_Y, inventory_x: TXS_X + 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() })
     }
     fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
         let o = [event.origin[0] + TXS_X, event.origin[1]];
@@ -430,9 +456,10 @@ impl BlockEntityPart for WirelessTransmitter {
         crate::rscfg::button(draw, o, TXS_RS_BTN, crate::rscfg::IC_RS[g(2).clamp(0, 2) as usize]);
         let ups: Vec<[f32; 2]> = (0..TRANSMITTER_SLOTS).map(|i| [TXS_UP_X - 1.0, TXS_UP_Y - 1.0 + i as f32 * 18.0]).collect();
         tx_panel(draw, o, TXS_WIRELESS_TEX, W, &ups);
-        text_fit(draw, tr!("rsh.wireless_transmitter"), [o[0] + 8.0, o[1] + 6.0], W - 16.0, DARK, false);
-        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 43.0], DARK, false);
-        // RS 2: the transmitting icon at (7, 22), then the distance, or «Inactive».
+        // 2.6.5: RS 3.5's WirelessTransmitterScreen: title (7, 7), «Inventory» at y 43, the icon
+        // at (7, 22), then «N block(s)» or «Inactive» at y 25.
+        crate::rscfg::title(draw, o, tr!("rsh.wireless_transmitter"));
+        crate::rscfg::inventory_label(draw, o, 43.0);
         let active = g(1) != 0;
         tx_icon(draw, [o[0] + 7.0, o[1] + 22.0], active);
         let line = if !active {
@@ -442,9 +469,10 @@ impl BlockEntityPart for WirelessTransmitter {
             let s = tr!("rsh.wireless_grid_unlimited_range").to_string();
             s.strip_prefix("§7").unwrap_or(&s).to_string()
         } else {
-            tr!("rsh.range_blocks", g(0))
+            tr!("rsh.tx_blocks", g(0))
         };
-        text_fit(draw, &line, [o[0] + 27.0, o[1] + 25.0], W - 35.0, DARK, false);
+        let x = 7.0 + if active { 20.0 } else { 11.0 } + 4.0;
+        text_fit(draw, &line, [o[0] + x, o[1] + 25.0], W - x - 7.0, DARK, false);
     }
     fn screen_click(&self, _host: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
         let at = [e.at[0] - TXS_X, e.at[1]];
@@ -532,7 +560,11 @@ impl ItemPart for NetworkCard {
 // ----------------------------------------------------------------- Gestor de seguridad
 
 pub const SECURITY_MENU: &str = "refined_storage_horizon:gestor_seguridad";
-pub const SECURITY_SLOTS: usize = 9;
+/// 2.6.5: RS 3.5's Security Manager: 18 Security Card slots and one Fallback Security Card
+/// slot (the port had 9 before; their cards stay in the first 9 slots).
+pub const SECURITY_SLOTS: usize = 19;
+pub const SECURITY_CARD_SLOTS: usize = 18;
+pub const FALLBACK_SLOT: usize = 18;
 const OWNER_KEY: &str = "ayudantes_dueno";
 const OWNER_NAME: &str = "ayudantes_dueno_nombre";
 
@@ -627,6 +659,11 @@ fn net_cards(host: &mut dyn ServerHost, level: LevelRef, net: &rsnet::Net) -> Ve
     let mut v = Vec::new();
     for &p in &net.shape.security {
         let Some(e) = host.block_entity(level, p) else { continue };
+        // 2.6.5: RS 3.5's redstone mode: an inactive Security Manager doesn't protect.
+        let nbt = e.data(&*host).unwrap_or_default();
+        if !crate::rscfg::redstone_ok(&*host, level, p, &nbt) {
+            continue;
+        }
         for i in 0..SECURITY_SLOTS {
             let Some(card) = almacen::be_slot(&*host, e, i) else { continue };
             let id = card.item().id(&*host);
@@ -729,13 +766,42 @@ pub fn guard_break(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) -> Op
     if check_at(host, player, &dim, pos, PERM_BUILD) { None } else { Some(false) }
 }
 
-// 1.46.0: the manager's screen: card slots, then the six checkboxes of the chosen card.
-pub const SEC_INV_Y: f32 = 108.0;
-pub const SB_SELECT: i32 = 100;
-pub const SB_TOGGLE: i32 = 200;
-pub const SB_RESET: i32 = 300;
-fn perm_box(i: usize) -> [f32; 4] {
-    [8.0 + (i % 2) as f32 * 82.0, 60.0 + (i / 2) as f32 * 13.0, 9.0, 9.0]
+// 2.6.5: RS 3.5's SecurityManagerScreen: 197 × 154 (`security_manager.png`), the 18 card
+// slots at (8, 20) in two rows, the fallback card slot at (174, 20), the inventory at 72
+// («Inventory» at 59) and the redstone mode side button. A card's permissions are edited in
+// RS's Security Card screen, opened by right-clicking the card here.
+const SEC_W: f32 = 197.0;
+const SEC_H: f32 = 154.0;
+const SEC_INV_Y: f32 = 72.0;
+const SEC_TEX: &str = "refined_storage_horizon:gui/rs/security_manager";
+/// Menu data: network working, cards, fallback, redstone mode, then each slot's card (−1 none,
+/// else its permissions, + 64 for a fallback card).
+const SD_SLOTS: usize = 4;
+
+fn sec_slot_pos(i: usize) -> [f32; 2] {
+    if i >= FALLBACK_SLOT { [174.0, 20.0] } else { [8.0 + (i % 9) as f32 * 18.0, 20.0 + (i / 9) as f32 * 18.0] }
+}
+
+/// The manager's last menu data on the client (for the right click on a card).
+static SEC_SEEN: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+/// 2.6.5: a right click on a card in the Security Manager's screen opens RS's Security Card
+/// screen for it. True when it did.
+pub fn security_card_click(screen: &ScreenView<'_>) -> bool {
+    let at = [screen.mouse[0] - screen.rect[0] - TXS_X, screen.mouse[1] - screen.rect[1]];
+    let data = SEC_SEEN.lock().map(|d| d.clone()).unwrap_or_default();
+    for i in 0..SECURITY_SLOTS {
+        let p = sec_slot_pos(i);
+        if inside_rect([p[0] - 1.0, p[1] - 1.0, 18.0, 18.0], at) {
+            let v = data.get(SD_SLOTS + i).copied().unwrap_or(-1);
+            if v < 0 {
+                return false;
+            }
+            crate::rsui::open_card(SECURITY_MENU, i, v & PERM_ALL, v & 64 != 0);
+            return true;
+        }
+    }
+    false
 }
 
 pub struct SecurityManager;
@@ -756,6 +822,8 @@ impl BlockPart for SecurityManager {
         if !check_at(host, click.player, &dim, click.pos, PERM_SECURITY) {
             return Some(InteractionResult::Consume);
         }
+        // 2.6.5: the Security Card screen sets the cards of the manager the player has open.
+        crate::rscfg::remember_open(click.player, dim, click.pos);
         None
     }
     fn state_for_placement(&self, _l: &dyn LevelHost, _e: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
@@ -771,6 +839,20 @@ fn is_card(id: &str) -> bool {
     id == SECURITY_CARD || id == FALLBACK_SECURITY_CARD
 }
 
+/// 2.6.5: the manager's slots take only their cards, one each (RS 3.5's `ValidatedSlot`s).
+pub struct SecurityMenu;
+
+#[mod_api::horizon_part]
+impl MenuPart for SecurityMenu {
+    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if matches!(event.container, MenuContainer::Main) && event.slot < SECURITY_SLOTS {
+            let id = event.stack.item().id(host);
+            event.may_place &= if event.slot == FALLBACK_SLOT { id == FALLBACK_SECURITY_CARD } else { id == SECURITY_CARD };
+            event.max_stack = 1;
+        }
+    }
+}
+
 #[mod_api::horizon_part]
 impl BlockEntityPart for SecurityManager {
     fn block_entity_ticks(&self, _h: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
@@ -778,143 +860,136 @@ impl BlockEntityPart for SecurityManager {
     }
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         let pos = event.pos;
-        let Some(level) = host.level(host.dimension()) else { return };
+        let dim = host.dimension().to_string();
+        let Some(level) = host.level(&dim) else { return };
+        if event.entity.items.len() < SECURITY_SLOTS {
+            event.entity.items.resize(SECURITY_SLOTS, None);
+        }
+        // 2.6.5: what RS's Security Card screen set (the cards' permissions).
+        let mut edited = false;
+        for (op, a, b) in crate::rsui::take(&dim, pos) {
+            if op != crate::rsui::OP_CARD_MASK || a < 0 || a as usize >= SECURITY_SLOTS {
+                continue;
+            }
+            let Some(Some(card)) = event.entity.items.get(a as usize).cloned() else { continue };
+            if !is_card(&card.item().id(&*host)) {
+                continue;
+            }
+            if let Some(new) = with_mask(&card, b) {
+                event.entity.items[a as usize] = Some(new);
+                edited = true;
+            }
+        }
+        if edited {
+            bump_parts();
+        }
         let time = level.game_time(&*host).unwrap_or(0);
-        if !every(time, pos, 10) {
+        if !edited && !every(time, pos, 10) {
             *event.reply = BlockEntityTickReply::Unchanged;
             return;
         }
         let ok = net_at(host, pos).is_some_and(|n| n.3) as i32;
         let mut cards = 0;
         let mut fallback = 0;
-        for s in event.entity.items.iter().flatten() {
-            let id = s.item().id(&*host);
-            if id == SECURITY_CARD && card_owner(s).is_some() {
-                cards += 1;
-            } else if id == FALLBACK_SECURITY_CARD {
-                fallback = 1;
-            }
+        let mut slots = Vec::with_capacity(SECURITY_SLOTS);
+        for s in event.entity.items.iter().take(SECURITY_SLOTS) {
+            let v = match s {
+                Some(s) => {
+                    let id = s.item().id(&*host);
+                    if id == SECURITY_CARD {
+                        if card_owner(s).is_some() {
+                            cards += 1;
+                        }
+                        card_mask(s)
+                    } else if id == FALLBACK_SECURITY_CARD {
+                        fallback = 1;
+                        card_mask(s) | 64
+                    } else {
+                        -1
+                    }
+                }
+                None => -1,
+            };
+            slots.push(v);
         }
-        let sel = almacen::read_int(&event.entity.nbt, "sel").clamp(0, SECURITY_SLOTS as i32 - 1);
-        let (mask, kind) = match event.entity.items.get(sel as usize).and_then(|s| s.as_ref()) {
-            Some(c) if is_card(&c.item().id(&*host)) => (card_mask(c), if c.item().id(&*host) == FALLBACK_SECURITY_CARD { 2 } else { 1 }),
-            _ => (-1, 0),
-        };
-        put_data(event, vec![ok, cards, fallback, sel, mask, kind]);
+        let mode = almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2);
+        let mut data = vec![ok, cards, fallback, mode];
+        data.extend(slots);
+        if edited {
+            event.entity.data = data;
+        } else {
+            put_data(event, data);
+        }
     }
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
-        let id = event.context.id;
         let dim = host.dimension().to_string();
         if !check_at(host, event.context.player, &dim, event.context.pos, PERM_SECURITY) {
             return;
         }
-        if (SB_SELECT..SB_SELECT + SECURITY_SLOTS as i32).contains(&id) {
-            event.entity.nbt.insert("sel".into(), Tag::Int(id - SB_SELECT));
-        } else if (SB_TOGGLE..SB_TOGGLE + 6).contains(&id) || id == SB_RESET {
-            let sel = almacen::read_int(&event.entity.nbt, "sel").clamp(0, SECURITY_SLOTS as i32 - 1) as usize;
-            let Some(Some(card)) = event.entity.items.get(sel).cloned() else { return };
-            if !is_card(&card.item().id(&*host)) {
-                return;
+        // RS 3.5's redstone mode side button.
+        if crate::rscfg::handle(event.context.id, &mut event.entity.nbt) {
+            if event.entity.data.len() > 3 {
+                event.entity.data[3] = almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2);
             }
-            let mask = if id == SB_RESET { PERM_ALL } else { card_mask(&card) ^ PERMS[(id - SB_TOGGLE) as usize] };
-            if let Some(new) = with_mask(&card, mask) {
-                event.entity.items[sel] = Some(new);
-            }
-        } else {
-            return;
+            bump_parts();
         }
-        // The screen shows it at once; the networks read the cards again.
-        if event.entity.data.len() >= 6 {
-            let sel = almacen::read_int(&event.entity.nbt, "sel").clamp(0, SECURITY_SLOTS as i32 - 1) as usize;
-            let (m, k) = match event.entity.items.get(sel).and_then(|s| s.as_ref()) {
-                Some(c) if is_card(&c.item().id(&*host)) => (card_mask(c), if c.item().id(&*host) == FALLBACK_SECURITY_CARD { 2 } else { 1 }),
-                _ => (-1, 0),
-            };
-            event.entity.data[3] = sel as i32;
-            event.entity.data[4] = m;
-            event.entity.data[5] = k;
-        }
-        bump_parts();
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(simple_screen((0..SECURITY_SLOTS).map(|i| Some([8.0 + i as f32 * 18.0, 20.0])).collect(), SEC_INV_Y))
+        let slots = (0..SECURITY_SLOTS).map(|i| {
+            let p = sec_slot_pos(i);
+            Some([TXS_X + p[0], p[1]])
+        });
+        Some(Screen {
+            width: TXS_X + SEC_W,
+            height: SEC_H,
+            slots: crate::slots_of(slots.collect()),
+            inventory_y: SEC_INV_Y,
+            inventory_x: TXS_X + 8.0,
+            own_labels: true,
+            own_background: true,
+            recipe_book: None,
+            recipe_book_toggle: None,
+            ..Default::default()
+        })
     }
     fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+        let o = [event.origin[0] + TXS_X, event.origin[1]];
         let d = event.data;
+        if let Ok(mut seen) = SEC_SEEN.lock() {
+            *seen = d.to_vec();
+        }
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let draw = &mut *event.draw;
-        // The network's state goes on the right of the title line, and the title gives way to it.
-        let status_w = if g(0) == 0 { draw.text_width(tr!("rsh.inactive")) } else { 0.0 };
-        let tex = "refined_storage_horizon:gui/rs/importer";
-        let band = SEC_INV_Y - 55.0; // 53.0
-        if draw.sprite(tex, [0.0, 0.0, W, 38.0], [o[0], o[1], W, 38.0], None) {
-            draw.sprite(tex, [0.0, 39.0, W, 1.0], [o[0], o[1] + 38.0, W, band], None);
-            draw.sprite(tex, [0.0, 38.0, W, 99.0], [o[0], o[1] + 38.0 + band, W, 99.0], None);
-            draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + SEC_INV_Y - 12.0], DARK, false);
-        } else {
-            frame(draw, o, SEC_INV_Y, "");
+        crate::rscfg::button(draw, o, crate::rscfg::side(0), crate::rscfg::IC_RS[g(3).clamp(0, 2) as usize]);
+        if !draw.sprite(SEC_TEX, [0.0, 0.0, SEC_W, SEC_H], [o[0], o[1], SEC_W, SEC_H], None) {
+            machine_frame(draw, o, 176.0, SEC_H, "");
             for i in 0..SECURITY_SLOTS {
-                draw_slot(draw, o[0] + 7.0 + i as f32 * 18.0, o[1] + 19.0);
+                let p = sec_slot_pos(i);
+                draw_slot(draw, o[0] + p[0], o[1] + p[1]);
             }
+            player_slots(draw, [o[0], o[1] + SEC_INV_Y - 84.0]);
         }
-        text_fit(draw, tr!("rsh.security_manager"), [o[0] + 7.0, o[1] + 6.0], W - 14.0 - if status_w > 0.0 { status_w + 6.0 } else { 0.0 }, DARK, false);
-        // 1.46.0: a tab under each slot picks the card to edit (green: the chosen one).
-        for i in 0..SECURITY_SLOTS {
-            let x = o[0] + 8.0 + i as f32 * 18.0;
-            draw.fill([x, o[1] + 40.0, 16.0, 5.0], if g(3) == i as i32 { 0xFF2E_7D32 } else { 0xFF8B_8B8B });
-        }
-        let line = if g(5) == 0 {
-            tr!("rsh.click_a_card_to_edit_it")
-        } else if g(5) == 2 {
-            tr!("rsh.fallback_security_card")
-        } else {
-            tr!("rsh.security_card")
-        };
-        text_fit(draw, &line, [o[0] + 8.0, o[1] + 48.0], 92.0, DARK, false);
-        if g(5) != 0 {
-            let m = g(4);
-            for (i, bit) in PERMS.iter().enumerate() {
-                let r = perm_box(i);
-                let (x, y) = (o[0] + r[0], o[1] + r[1]);
-                draw.fill([x, y, 9.0, 9.0], 0xFF37_3737);
-                draw.fill([x + 1.0, y + 1.0, 7.0, 7.0], 0xFFFF_FFFF);
-                if m & bit != 0 {
-                    draw.fill([x + 2.0, y + 2.0, 5.0, 5.0], 0xFF2E_7D32);
-                }
-                draw.text(perm_name(i), [x + 12.0, y + 1.0], DARK, false);
-            }
-            draw.text(tr!("rsh.reset"), [o[0] + 104.0, o[1] + 48.0], 0xFF20_4080, false);
-        } else if g(2) == 0 && g(1) == 0 {
-            text_fit(draw, tr!("rsh.no_cards_the_network_is_open"), [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
-        } else if g(2) == 0 {
-            text_fit(draw, tr!("rsh.no_fallback_card_others_can_t_do_anything"), [o[0] + 8.0, o[1] + 62.0], 160.0, DARK, false);
-        }
-        if g(0) == 0 {
-            draw.text(tr!("rsh.inactive"), [o[0] + W - 7.0 - status_w, o[1] + 6.0], 0xFFB0_2020, false);
-        }
+        crate::rscfg::title(draw, o, tr!("rsh.security_manager"));
+        crate::rscfg::inventory_label(draw, o, 59.0);
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        let at = e.at;
+        let at = [e.at[0] - TXS_X, e.at[1]];
+        inside_rect(crate::rscfg::side(0), at).then(|| crate::rscfg::with_right(crate::rscfg::B_RS, e.right))
+    }
+    fn screen_tooltip(&self, _h: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
+        let at = [e.at[0] - TXS_X, e.at[1]];
         let d = e.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
-        // The tabs under the slots pick the card to edit.
-        if at[1] >= 39.0 && at[1] < 46.0 && at[0] >= 7.0 && at[0] < 7.0 + 18.0 * SECURITY_SLOTS as f32 {
-            return Some(SB_SELECT + (((at[0] - 7.0) / 18.0) as i32).min(SECURITY_SLOTS as i32 - 1));
+        if inside_rect(crate::rscfg::side(0), at) {
+            e.lines.extend(crate::rscfg::redstone_tip(g(3)));
+            e.lines.push(format!("§8{}", tr!("rsh.security_manager_redstone_help")));
+            return;
         }
-        if g(5) == 0 {
-            return None;
+        let p = sec_slot_pos(FALLBACK_SLOT);
+        if inside_rect([p[0] - 1.0, p[1] - 1.0, 18.0, 18.0], at) && d.get(SD_SLOTS + FALLBACK_SLOT).copied().unwrap_or(-1) < 0 {
+            e.lines.push(tr!("rsh.fallback_security_card_slot_hint").into());
+            e.lines.push(format!("§8{}", tr!("rsh.no_fallback_security_card_consequence")));
         }
-        if at[1] >= 47.0 && at[1] < 57.0 && at[0] >= 100.0 && at[0] < 168.0 {
-            return Some(SB_RESET);
-        }
-        for i in 0..6 {
-            let r = perm_box(i);
-            if at[0] >= r[0] && at[0] < r[0] + 78.0 && at[1] >= r[1] && at[1] < r[1] + r[3] + 2.0 {
-                return Some(SB_TOGGLE + i as i32);
-            }
-        }
-        None
     }
 }
 
@@ -1345,12 +1420,13 @@ const VIS_COUNT: &str = "vis_cantidad";
 const MB_SET: i32 = 1;
 const MB_TAKE1: i32 = 2;
 const MB_TAKE64: i32 = 3;
+// 2.6.5: RS 3.5's StorageMonitorScreen: 176 × 137 (`storage_monitor.png`), the filter slot at
+// (80, 20), the inventory at 55 («Inventory» at 43), the redstone mode and fuzzy mode side
+// buttons. Extracting is done on the block, as RS: left click a stack, Shift + left click one.
 const MON_TEX: &str = "refined_storage_horizon:gui/rs/storage_monitor";
-const MON_BAND: f32 = 29.0;
 const MON_GHOST: [f32; 4] = [79.0, 19.0, 18.0, 18.0];
-const MON_B1: [f32; 4] = [40.0, 44.0, 44.0, 14.0];
-const MON_B64: [f32; 4] = [92.0, 44.0, 44.0, 14.0];
 const MON_DATA_EXACT: usize = 3;
+const MON_DATA_RS: usize = 4;
 
 fn mon_item(host: &dyn Host, nbt: &Compound) -> Option<ItemStack> {
     match nbt.get(&MON_KEY.into()) {
@@ -1455,6 +1531,8 @@ impl BlockEntityPart for StorageMonitor {
             return;
         }
         let Some((level, net, _, ok)) = net_at(host, pos) else { return };
+        // 2.6.5: RS 3.5's redstone mode: an inactive monitor shows nothing.
+        let ok = ok && crate::rscfg::redstone_ok(&*host, level, pos, &event.entity.nbt);
         let item = mon_item(&*host, &event.entity.nbt);
         let exact = mon_exact(&event.entity.nbt);
         let count = match (&item, ok) {
@@ -1466,6 +1544,7 @@ impl BlockEntityPart for StorageMonitor {
         data[1] = (count >> 15).min(32767) as i32;
         data[2] = (count & 0x7FFF) as i32;
         data[MON_DATA_EXACT] = exact as i32;
+        data[MON_DATA_RS] = almacen::read_int(&event.entity.nbt, crate::rscfg::K_RS).clamp(0, 2);
         let id = item.as_ref().map(|s| s.item().id(&*host));
         for (i, v) in crate::menu::pack_id(id.as_deref()).into_iter().enumerate() {
             data[crate::menu::DATA_FILTER_ID + i] = v;
@@ -1590,15 +1669,19 @@ impl BlockEntityPart for StorageMonitor {
                 almacen::toggle_exact(&mut event.entity.nbt);
                 host.block_entity_sync(pos);
             }
-            _ => {}
+            id => {
+                if crate::rscfg::handle(id, &mut event.entity.nbt) {
+                    host.block_entity_sync(pos);
+                }
+            }
         }
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
         Some(Screen {
             width: TXS_X + W,
-            height: 84.0 + 83.0,
+            height: TXS_H,
             slots: crate::slots_of(vec![None]),
-            inventory_y: 84.0,
+            inventory_y: TXS_INV_Y,
             inventory_x: TXS_X + 8.0,
             own_labels: true,
             own_background: true,
@@ -1614,57 +1697,107 @@ impl BlockEntityPart for StorageMonitor {
         let exact = g(MON_DATA_EXACT) != 0;
         let item = crate::menu::unpack_id(d).and_then(|id| Identifier::parse(&id).ok()).and_then(|i| host.item_key(&i));
         let draw = &mut *event.draw;
-        crate::rscfg::exact_button(draw, o, TXS_RS_BTN, if exact { crate::rscfg::IC_EXACT } else { crate::rscfg::IC_FUZZY });
-        if draw.sprite(MON_TEX, [0.0, 0.0, W, 38.0], [o[0], o[1], W, 38.0], None) {
-            draw.sprite(MON_TEX, [0.0, 39.0, W, 1.0], [o[0], o[1] + 38.0, W, MON_BAND], None);
-            draw.sprite(MON_TEX, [0.0, 38.0, W, 99.0], [o[0], o[1] + 38.0 + MON_BAND, W, 99.0], None);
-            text_fit(draw, tr!("rsh.storage_monitor"), [o[0] + 8.0, o[1] + 6.0], W - 16.0, DARK, false);
-            draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 43.0 + MON_BAND], DARK, false);
-        } else {
-            frame(draw, o, 84.0, tr!("rsh.storage_monitor"));
-            draw_slot(draw, o[0] + MON_GHOST[0], o[1] + MON_GHOST[1]);
+        crate::rscfg::button(draw, o, crate::rscfg::side(0), crate::rscfg::IC_RS[g(MON_DATA_RS).clamp(0, 2) as usize]);
+        crate::rscfg::exact_button(draw, o, crate::rscfg::side(1), if exact { crate::rscfg::IC_EXACT } else { crate::rscfg::IC_FUZZY });
+        if !draw.sprite(MON_TEX, [0.0, 0.0, W, TXS_H], [o[0], o[1], W, TXS_H], None) {
+            frame(draw, o, TXS_INV_Y, "");
+            draw_slot(draw, o[0] + MON_GHOST[0] + 1.0, o[1] + MON_GHOST[1] + 1.0);
         }
+        crate::rscfg::title(draw, o, tr!("rsh.storage_monitor"));
+        crate::rscfg::inventory_label(draw, o, 43.0);
         if let Some(k) = item {
             draw.item(k, [o[0] + MON_GHOST[0] + 1.0, o[1] + MON_GHOST[1] + 1.0], 16.0);
-            let n = ((g(1) as u64) << 15) | g(2) as u64;
-            let s = tr!("rsh.in_the_network", n);
-            text_fit(draw, &s, [o[0] + 104.0, o[1] + 24.0], 66.0, DARK, false);
-            for (r, label) in [(MON_B1, tr!("rsh.take_1")), (MON_B64, tr!("rsh.take_64"))] {
-                draw_inset(draw, [o[0] + r[0], o[1] + r[1], r[2], r[3]], 0xFFB8_B8B8);
-                let w = draw.text_width(label);
-                draw.text(label, [o[0] + r[0] + (r[2] - w) / 2.0, o[1] + r[1] + 3.0], DARK, false);
-            }
-        } else {
-            text_fit(draw, tr!("rsh.click_the_slot_with_an_item"), [o[0] + 8.0, o[1] + 46.0], 160.0, 0xFF80_8080, false);
-        }
-        if g(0) == 0 {
-            draw.text(tr!("rsh.the_network_is_not_working"), [o[0] + 8.0, o[1] + 62.0], 0xFFB0_2020, false);
         }
     }
     fn screen_click(&self, _h: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
         let at = [event.at[0] - TXS_X, event.at[1]];
-        if inside_rect(TXS_RS_BTN, at) {
+        if inside_rect(crate::rscfg::side(0), at) {
+            return Some(crate::rscfg::with_right(crate::rscfg::B_RS, event.right));
+        }
+        if inside_rect(crate::rscfg::side(1), at) {
             return Some(almacen::B_FILTER_EXACT);
         }
         if inside_rect(MON_GHOST, at) {
             return Some(MB_SET);
         }
-        if inside_rect(MON_B1, at) {
-            return Some(MB_TAKE1);
-        }
-        if inside_rect(MON_B64, at) {
-            return Some(MB_TAKE64);
-        }
         None
     }
     fn screen_tooltip(&self, _h: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
         let at = [event.at[0] - TXS_X, event.at[1]];
-        let exact = event.data.get(MON_DATA_EXACT).copied().unwrap_or(0) != 0;
-        if inside_rect(TXS_RS_BTN, at) {
+        let d = event.data;
+        let g = |i: usize| d.get(i).copied().unwrap_or(0);
+        let exact = g(MON_DATA_EXACT) != 0;
+        if inside_rect(crate::rscfg::side(0), at) {
+            event.lines.extend(crate::rscfg::redstone_tip(g(MON_DATA_RS)));
+        } else if inside_rect(crate::rscfg::side(1), at) {
             event.lines.push(tr!("rsh.filter_components").into());
             event.lines.push(crate::rscfg::exact_line(exact));
+        } else if inside_rect(MON_GHOST, at) {
+            if crate::menu::unpack_id(d).is_some() {
+                let n = ((g(1) as u64) << 15) | g(2) as u64;
+                event.lines.push(tr!("rsh.in_the_network", n));
+                if g(0) == 0 {
+                    event.lines.push(format!("§c{}", tr!("rsh.the_network_is_not_working")));
+                }
+                event.lines.push(format!("§8{}", tr!("rsh.click_to_clear")));
+            } else {
+                event.lines.push(tr!("rsh.empty_filter").into());
+                event.lines.push(format!("§8{}", tr!("rsh.storage_monitor_filter_help")));
+            }
         }
     }
+}
+
+/// 2.6.5: RS 3.5's extraction on the Storage Monitor's front: left click takes a stack of what
+/// it shows, Shift + left click one, into the player's inventory (with the «Extract»
+/// permission). True when the click was on a monitor's front with something to show (the
+/// block then is not dug: it breaks from its other faces).
+pub fn monitor_left_click(host: &mut dyn ServerHost, pos: [i32; 3], face: [i32; 3]) -> bool {
+    let Some(player) = host.players().acting_player() else { return false };
+    let dim = player.dimension(&*host).map(|d| d.to_string()).unwrap_or_else(|| host.dimension().to_string());
+    let Some(level) = host.level(&dim) else { return false };
+    let Some(b) = level.block(&*host, pos) else { return false };
+    if rsnet::canon(&b.id(&*host)) != STORAGE_MONITOR {
+        return false;
+    }
+    let facing = level.block_property(&*host, pos, "facing").unwrap_or_default();
+    let front = match facing.as_str() {
+        "south" => [0, 0, 1],
+        "east" => [1, 0, 0],
+        "west" => [-1, 0, 0],
+        "up" => [0, 1, 0],
+        "down" => [0, -1, 0],
+        _ => [0, 0, -1],
+    };
+    if face != front {
+        return false;
+    }
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    let saved = entity.data(&*host).unwrap_or_default();
+    let Some(proto) = mon_item(&*host, &saved) else { return false };
+    let who = player.uuid();
+    if !check_at(host, who, &dim, pos, PERM_EXTRACT) {
+        return true;
+    }
+    if !crate::rscfg::redstone_ok(&*host, level, pos, &saved) {
+        return true;
+    }
+    let time = level.game_time(&*host).unwrap_or(0);
+    let net = rsnet::network(&*host, level, &dim, pos, time);
+    if !(rsnet::active(&net, time) && rsnet::problem(&net, time).is_none()) {
+        return true;
+    }
+    let want = if red::sneaking(&*host, player) { 1 } else { host.max_stack_size(proto.item()).unwrap_or(64).max(1) };
+    let got = almacen::extract(host, level, &net.sources(), &proto, want);
+    if got > 0 {
+        let mut st = proto.clone();
+        let _ = st.set_count(got);
+        if player.give_stack(host, st.clone()).is_err() {
+            let _ = level.pop_resource(host, pos, st);
+        }
+        let _ = rsnet::draw(host, level, &net, time, (got.div_ceil(16)).saturating_mul(red::COST_PER_16 as u32));
+    }
+    true
 }
 
 fn short_count(n: i64) -> String {

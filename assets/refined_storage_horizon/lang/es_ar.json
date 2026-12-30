@@ -1573,5 +1573,19 @@
   "rsh.battery_empty": "No hay suficiente energía en la batería.",
   "rsh.battery_stored": "Energía: %s / %s FE",
   "refined_storage_horizon.setting.bateria_inalambrica": "Los objetos inalámbricos gastan su batería (RS 2)",
-  "refined_storage_horizon.setting.bateria_inalambrica.tooltip": "La Rejilla inalámbrica, el Monitor de autofabricación inalámbrico y el Monitor de red inalámbrico guardan 1.000 FE (cualquier mod de energía los carga) y gastan 5 FE al abrirse y por cada inserción o extracción, como en Refined Storage 2. Desactivado: muestran su carga pero no gastan nada."
+  "refined_storage_horizon.setting.bateria_inalambrica.tooltip": "La Rejilla inalámbrica, el Monitor de autofabricación inalámbrico y el Monitor de red inalámbrico guardan 1.000 FE (cualquier mod de energía los carga) y gastan 5 FE al abrirse y por cada inserción o extracción, como en Refined Storage 2. Desactivado: muestran su carga pero no gastan nada.",
+  "rsh.click_to_clear": "Clic para vaciar el filtro.",
+  "rsh.empty_filter": "Filtro vacío",
+  "rsh.extract_priority": "Prioridad de sacar",
+  "rsh.fallback_security_card_slot_hint": "Tarjeta de seguridad de respaldo",
+  "rsh.insert_priority": "Prioridad de meter",
+  "rsh.key": "Clave",
+  "rsh.no_fallback_security_card_consequence": "Sin ella, los jugadores sin Tarjeta de seguridad propia no pueden hacer nada.",
+  "rsh.prio_storage_help": "Los almacenes con más prioridad se usan primero.",
+  "rsh.priority_title": "Prioridad",
+  "rsh.security_manager_redstone_help": "El Gestor de seguridad solo aplica sus tarjetas mientras está activo.",
+  "rsh.set": "Aplicar",
+  "rsh.storage_monitor_filter_help": "Pon un objeto en el filtro para ver su cantidad.",
+  "rsh.tx_blocks": "%s bloques",
+  "rsh.tx_unreachable": "Receptor inalcanzable"
 }

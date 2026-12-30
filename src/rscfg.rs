@@ -324,6 +324,79 @@ pub fn remember_open(player: u128, dim: String, pos: [i32; 3]) {
 
 // ------------------------------------------------------------------------- drawing
 
+/// 2.6.5: RS 3.5's side buttons (`AbstractBaseScreen.addSideButton`): 18 × 18, two pixels left
+/// of the panel (x = −20), the first at y = 6 and each next one 20 lower. The screens that have
+/// them are [`SIDE_X`] wider on the left so the buttons stay inside their own screen.
+pub const SIDE_X: f32 = 24.0;
+pub fn side(i: usize) -> [f32; 4] {
+    [-20.0, 6.0 + 20.0 * i as f32, 18.0, 18.0]
+}
+
+/// RS 3.5's `textDark`.
+pub const TEXT_DARK: u32 = 0xFF40_4040;
+
+/// RS 3.5's title (`titleLabelX/Y` = 7, at most 162 wide).
+pub fn title(draw: &mut dyn DrawContext, o: [f32; 2], s: &str) {
+    almacen::text_fit(draw, s, [o[0] + 7.0, o[1] + 7.0], 162.0, TEXT_DARK, false);
+}
+
+/// RS 3.5's «Inventory» label (`inventoryLabelX` = 7).
+pub fn inventory_label(draw: &mut dyn DrawContext, o: [f32; 2], y: f32) {
+    draw.text(tr!("rsh.inventory"), [o[0] + 7.0, o[1] + y], TEXT_DARK, false);
+}
+
+/// RS 3.5's `ProgressBarWidget` (vertical): the container and the fill from the bottom.
+pub fn progress_bar(draw: &mut dyn DrawContext, r: [f32; 4], frac: f32) {
+    crate::autocraft::progress_container(draw, r);
+    let h = ((r[3] - 2.0) * frac.clamp(0.0, 1.0)).floor();
+    if h > 0.0 {
+        let dst = [r[0] + 1.0, r[1] + r[3] - 1.0 - h, r[2] - 2.0, h];
+        if !draw.sprite("refined_storage_horizon:gui/rs/progress_vertical", [0.0, (70.0 - h).max(0.0), 16.0, h.min(70.0)], dst, None) {
+            draw.fill(dst, 0xFF1B_B4C8);
+        }
+    }
+}
+
+/// 2.6.5: sets a storage's priority as RS 3.5's Priority screen does: `target` 0 both, 1 the
+/// insert one, 2 the extract one.
+pub fn set_prio(nbt: &mut Compound, target: i32, v: i32) {
+    let v = v.clamp(-PRIO_MAX, PRIO_MAX);
+    let (ins, ext) = match target {
+        1 => (v, prio_extract(nbt)),
+        2 => (prio_insert(nbt), v),
+        _ => (v, v),
+    };
+    nbt.insert(K_PRIO_INS.into(), Tag::Int(ins));
+    nbt.insert(K_PRIO_EXT.into(), Tag::Int(ext));
+    if ins == ext {
+        nbt.insert(K_PRIO.into(), Tag::Int(ins));
+    }
+}
+
+/// 2.6.5: the Detector's amount, typed in its screen.
+pub fn set_det_amount(nbt: &mut Compound, v: i64) {
+    let m = det_mode(nbt);
+    nbt.insert(K_DET_MODE.into(), Tag::Int(m));
+    nbt.insert(K_DET_N.into(), Tag::Long(v.clamp(0, DET_MAX)));
+}
+
+/// 2.6.5: RS 3.5's storage priority tooltip (`StoragePrioritySideButtonWidget`): the
+/// insert / extract values, the one CTRL / ALT would change in yellow.
+pub fn prio_side_tip(ins: i32, ext: i32, target: u8) -> Vec<String> {
+    let mut v = vec![tr!("rsh.priority_title").to_string()];
+    if ins == ext && target == 0 {
+        v.push(format!("§7{}", tr!("rsh.prio_insert_extract", ins)));
+    } else {
+        v.push(format!("{}{}", if target == 1 { "§e" } else { "§7" }, tr!("rsh.prio_insert", ins)));
+        v.push(format!("{}{}", if target == 2 { "§e" } else { "§7" }, tr!("rsh.prio_extract", ext)));
+    }
+    v.push(format!("§8{}", tr!("rsh.prio_storage_help")));
+    v.push(format!("§8{}", tr!("rsh.prio_click_both")));
+    v.push(format!("§8{}", tr!("rsh.prio_ctrl_insert")));
+    v.push(format!("§8{}", tr!("rsh.prio_alt_extract")));
+    v
+}
+
 /// An RS 2 side button (18 × 18) with its icon.
 pub fn button(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], icon: u8) {
     let (x, y) = (o[0] + r[0], o[1] + r[1]);

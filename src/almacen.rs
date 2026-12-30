@@ -1041,6 +1041,9 @@ pub fn register_payloads(r: &mut dyn Registrar) {
     // 1.43.0: the autocrafter's name, typed in its screen.
     let name_up = view.play_to_server_typed::<crate::autocraft::NameRequest>(PayloadId(format!("{}:nombre_autocrafteador", crate::MOD_ID)), crate::autocraft::serve_name);
     crate::autocraft::set_name_token(name_up);
+    // 2.6.5: what RS 3.5's Priority, Security Card and Detector amount screens set.
+    let ui_up = view.play_to_server_typed::<crate::rsui::UiRequest>(PayloadId(format!("{}:ajuste_rs", crate::MOD_ID)), crate::rsui::serve);
+    crate::rsui::set_token(ui_up);
     if let Ok(mut g) = UP.lock() {
         *g = Some(up);
     }

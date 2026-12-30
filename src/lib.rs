@@ -32,6 +32,7 @@ mod rscfg;
 mod rsextra;
 mod rs2;
 mod rsnet;
+mod rsui;
 mod tank;
 mod transferencia;
 mod visual;
@@ -201,6 +202,7 @@ impl Hooks for Mod {
         let _ = r.block_entity_part(&ty, rs2::Emitter);
         let ty = reg(r, rs2::SECURITY_MANAGER, "gestor_seguridad", rs2::security_container);
         let _ = r.block_entity_part(&ty, rs2::SecurityManager);
+        r.menu_part(rs2::SECURITY_MENU, rs2::SecurityMenu);
         let ty = reg(r, rs2::DISK_INTERFACE, "interfaz_discos", rs2::disk_interface_container);
         let _ = r.block_entity_part(&ty, rs2::DiskInterface);
         let ty = reg(r, rs2::AUTOCRAFTER_MANAGER, "gestor_autocrafteo", rs2::manager_container);
@@ -346,6 +348,11 @@ impl Hooks for Mod {
         if rs2::build_allowed(host, event) { Flow::Continue } else { Flow::Cancel }
     }
 
+    /// 2.6.5: RS 3.5's Storage Monitor: a left click on its front extracts what it shows.
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut LeftClickBlockEvent) -> Flow {
+        if rs2::monitor_left_click(host, event.pos, event.face) { Flow::Cancel } else { Flow::Continue }
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         lang::sync(&*host);
         // 1.46.0: RS 2's keys to open the wireless grid / crafting monitor from the inventory.
@@ -360,9 +367,17 @@ impl Hooks for Mod {
         }
         almacen::client_tick(host);
         autocraft::flush_name(host);
+        rsui::client_tick(host);
     }
 
     fn screen_char_typed_pre(&self, _host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        // 2.6.5: RS 3.5's Priority / Security Card screens over ours, and the Detector's field.
+        if rsui::open() {
+            return if rsui::char_typed(event.c) { Flow::Cancel } else { Flow::Continue };
+        }
+        if event.screen.menu == Some(red::MENU_PORT) && rsui::det_char(event.c) {
+            return Flow::Cancel;
+        }
         if event.screen.menu == Some(autocraft::MENU) && autocraft::edit_char(event.c) {
             return Flow::Cancel;
         }
@@ -376,6 +391,12 @@ impl Hooks for Mod {
     }
 
     fn screen_key_pressed_pre(&self, _host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if rsui::open() {
+            return if rsui::key(event.key) { Flow::Cancel } else { Flow::Continue };
+        }
+        if event.screen.menu == Some(red::MENU_PORT) && rsui::det_key(event.key) {
+            return Flow::Cancel;
+        }
         if event.screen.menu == Some(autocraft::MENU) && autocraft::edit_key(event.key) {
             return Flow::Cancel;
         }
@@ -396,13 +417,27 @@ impl Hooks for Mod {
         if almacen::our_screen(event.screen) && almacen::dialog_open() {
             almacen::draw_dialog(&mut *event.draw, event.screen);
         }
+        rsui::render(&mut *event.draw, event.screen);
     }
 
     fn screen_mouse_button_pressed_pre(&self, _host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if rsui::press(event.screen, event.button) {
+            return Flow::Cancel;
+        }
+        // 2.6.5: RS 3.5: a right click on a card in the Security Manager opens its screen.
+        if event.screen.menu == Some(rs2::SECURITY_MENU) && event.button == 1 && rs2::security_card_click(event.screen) {
+            return Flow::Cancel;
+        }
         if almacen::our_screen(event.screen) && almacen::dialog_press(event.screen, event.button) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_mouse_scrolled_pre(&self, _host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if rsui::open() {
+            return if rsui::scroll(event.scroll[1]) { Flow::Cancel } else { Flow::Continue };
+        }
+        if event.screen.menu == Some(red::MENU_PORT) && rsui::det_scroll(event.scroll[1]) {
+            return Flow::Cancel;
+        }
         if event.screen.menu == Some(rs2::MANAGER_MENU) {
             return if rs2::manager_scroll(_host, event.scroll[1]) { Flow::Cancel } else { Flow::Continue };
         }
@@ -417,6 +452,7 @@ impl Hooks for Mod {
     }
 
     fn screen_closing(&self, _host: &dyn ClientHost, event: &mut ScreenClosingEvent<'_>) {
+        rsui::closed();
         if almacen::our_screen(event.screen) || red::our_screen(event.screen) || autocraft::our_screen(event.screen) {
             almacen::on_close();
             autocraft::stop_editing();
