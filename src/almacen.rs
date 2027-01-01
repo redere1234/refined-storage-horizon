@@ -2372,6 +2372,7 @@ fn join15(hi: i32, lo: i32) -> u64 {
 }
 
 /// Short counts: 950, 1,2k, 64k.
+#[allow(dead_code)] // 2.6.6: RS 3.5 shows the amounts only in the progress bar tooltip
 pub(crate) fn short_count(n: u64) -> String {
     if n < 1000 {
         n.to_string()
@@ -2428,15 +2429,37 @@ impl BlockPart for Drive {
 }
 
 /// 1.19.0: Refined Storage's Disk Drive screen (textures/gui/rs/disk_drive.png, MIT): the eight
-/// disks two by four at (80, 54), the storage bar on the left, the inventory at y 141.
+/// disks two by four at (61, 54), the inventory at y 141.
+/// 2.6.6: as RS 3.5's `DiskDriveScreen` / `StorageBlockScreen` (`AbstractProgressStorageScreen`,
+/// 176 × 223): «Disks» at (60, 42), the `ProgressBarWidget` (18 × 72) at (98, 53) on the Drive and
+/// (79, 53) on a storage block (`storage.png`), «Inventory» at 129, and the side buttons left of
+/// the panel (the screen is [`STORE_X`] wider on the left for them).
 pub const DRIVE_W: f32 = 176.0;
 pub const DRIVE_H: f32 = 223.0;
+/// 2.6.6: the room on the left for RS 3.5's side buttons.
+pub const STORE_X: f32 = crate::rscfg::SIDE_X;
 const DRIVE_SLOT0: [f32; 2] = [61.0, 54.0];
-const DRIVE_INFO: [f32; 4] = [120.0, 53.0, 50.0, 72.0];
-const DRIVE_BAR: [f32; 4] = [99.0, 54.0, 16.0, 70.0];
 const DRIVE_SLOTS_RECT: [f32; 4] = [60.0, 53.0, 36.0, 72.0];
 const DRIVE_INV_Y: f32 = 141.0;
 const DRIVE_TEX: &str = "refined_storage_horizon:gui/rs/disk_drive";
+const STORAGE_TEX: &str = "refined_storage_horizon:gui/rs/storage";
+
+/// 2.6.6: the progress bar (RS 3.5's `ProgressBarWidget` at `progressWidgetX`, 53).
+pub(crate) fn store_bar(disks: bool) -> [f32; 4] {
+    [if disks { 98.0 } else { 79.0 }, 53.0, 18.0, 72.0]
+}
+
+/// 2.6.6: RS 3.5's progress bar tooltip: «Stored: 468 / 65,536 (0%)» (no capacity: «Stored: 468»).
+pub(crate) fn store_bar_tip(d: &[i32]) -> String {
+    let g = |i: usize| d.get(i).copied().unwrap_or(0);
+    let used = join15(g(DD_USED_HI), g(DD_USED_LO));
+    let cap = join15(g(DD_CAP_HI), g(DD_CAP_LO));
+    if cap == 0 {
+        return tr!("rsh.stored_no_capacity", thousands(used));
+    }
+    let pct = (used as u128 * 100 / cap as u128) as u64;
+    tr!("rsh.stored_of", thousands(used), thousands(cap), pct)
+}
 
 fn drive_slot_pos(i: usize) -> [f32; 2] {
     [DRIVE_SLOT0[0] + (i % 2) as f32 * 18.0, DRIVE_SLOT0[1] + (i / 2) as f32 * 18.0]
@@ -2461,7 +2484,9 @@ impl BlockEntityPart for Drive {
         if (time + phase).rem_euclid(5) == 0 {
             crate::rscfg::publish_filter(&(dim.clone(), pos), &event.entity.nbt, true, time);
         }
-        if (time + phase).rem_euclid(20) != 0 {
+        // 2.6.6: what RS 3.5's Priority screen set for this Drive.
+        let applied = crate::rsui::apply_settings(&dim, pos, &mut event.entity.nbt);
+        if (time + phase).rem_euclid(20) != 0 && !applied {
             *event.reply = BlockEntityTickReply::Unchanged;
             return;
         }
@@ -2518,7 +2543,7 @@ impl BlockEntityPart for Drive {
         data.extend(crate::rscfg::store_data(&*host, level, pos, &event.entity.nbt));
         if event.entity.data != data {
             event.entity.data = data;
-        } else if !look_changed {
+        } else if !look_changed && !applied {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -2533,11 +2558,11 @@ impl BlockEntityPart for Drive {
 
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
         Some(Screen {
-            width: DRIVE_W,
             height: DRIVE_H,
-            slots: crate::slots_of((0..DRIVE_SLOTS).map(|i| Some(drive_slot_pos(i))).collect()),
+            width: STORE_X + DRIVE_W,
+            slots: crate::slots_of((0..DRIVE_SLOTS).map(|i| { let p = drive_slot_pos(i); Some([STORE_X + p[0], p[1]]) }).collect()),
             inventory_y: DRIVE_INV_Y,
-            inventory_x: 8.0,
+            inventory_x: STORE_X + 8.0,
             own_labels: true,
             own_background: true,
             recipe_book: None,
@@ -2549,7 +2574,8 @@ impl BlockEntityPart for Drive {
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        crate::rscfg::store_click(event.data, DD_RS, event.at, event.right, crate::rscfg::prio_target(_host))
+        let at = [event.at[0] - STORE_X, event.at[1]];
+        crate::rscfg::store_click(event.data, DD_RS, at, event.right, crate::rscfg::prio_target(_host), DRIVE_MENU)
     }
 
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
@@ -2562,18 +2588,13 @@ impl BlockEntityPart for Drive {
         let start = event.lines.len();
         #[allow(clippy::redundant_closure_call)]
         (|| {
-        let at = event.at;
-        let tip = crate::rscfg::store_tooltip(event.data, DD_RS, at);
+        let at = [event.at[0] - STORE_X, event.at[1]];
+        let tip = crate::rscfg::store_tooltip(event.data, DD_RS, at, crate::rscfg::prio_target(_host));
         if !tip.is_empty() {
             event.lines.extend(tip);
-        } else if inside(DRIVE_INFO, at) || inside(DRIVE_BAR, at) {
-            let d = event.data;
-            let g = |i: usize| d.get(i).copied().unwrap_or(0);
-            let used = join15(g(DD_USED_HI), g(DD_USED_LO));
-            let cap = join15(g(DD_CAP_HI), g(DD_CAP_LO));
+        } else if inside(store_bar(true), at) {
             // 2.4.2: RS 2's one line: «Stored: 468 / 65,536 (0%)».
-            let pct = if cap > 0 { (used as u128 * 100 / cap as u128) as u64 } else { 0 };
-            event.lines.push(tr!("rsh.stored_of", thousands(used as u64), thousands(cap as u64), pct));
+            event.lines.push(store_bar_tip(event.data));
         } else if inside(DRIVE_SLOTS_RECT, at) {
             event.lines.push(tr!("rsh.1k_4k_16k_64k_storage_disks").into());
         }
@@ -2584,48 +2605,40 @@ impl BlockEntityPart for Drive {
 
 
 /// 1.43.0: the Drive's screen, shared with the storage blocks (`disks` false: no disc slots).
-pub(crate) fn storage_screen_draw(_host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2], d: &[i32], title: &str, disks_shown: bool) {
+/// 2.6.6: RS 3.5's layout: `origin` is the screen's corner, the panel starts [`STORE_X`] right.
+pub(crate) fn storage_screen_draw(_host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2], d: &[i32], title: &str, disks_shown: bool) {
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
-        let tex = draw.sprite(DRIVE_TEX, [0.0, 0.0, DRIVE_W, DRIVE_H], [o[0], o[1], DRIVE_W, DRIVE_H], None);
-        if tex {
-            // 1.43.0: RS 2's filter row is the Drive's filter now.
-        } else {
+        let o = [origin[0] + STORE_X, origin[1]];
+        let tex = draw.sprite(if disks_shown { DRIVE_TEX } else { STORAGE_TEX }, [0.0, 0.0, DRIVE_W, DRIVE_H], [o[0], o[1], DRIVE_W, DRIVE_H], None);
+        let tex = tex || (!disks_shown && draw.sprite(DRIVE_TEX, [0.0, 0.0, DRIVE_W, DRIVE_H], [o[0], o[1], DRIVE_W, DRIVE_H], None) && {
+            // An older resource pack without storage.png: the Drive's, its disc slots covered.
+            draw.fill([o[0] + 60.0, o[1] + 53.0, 36.0, 72.0], 0xFFC6_C6C6);
+            true
+        });
+        if !tex {
             machine_frame(draw, o, DRIVE_W, DRIVE_H, "");
-            for i in 0..DRIVE_SLOTS {
-                let p = drive_slot_pos(i);
-                draw_slot(draw, o[0] + p[0], o[1] + p[1]);
+            if disks_shown {
+                for i in 0..DRIVE_SLOTS {
+                    let p = drive_slot_pos(i);
+                    draw_slot(draw, o[0] + p[0], o[1] + p[1]);
+                }
             }
-            inset(draw, [o[0] + DRIVE_BAR[0] - 1.0, o[1] + DRIVE_BAR[1] - 1.0, DRIVE_BAR[2] + 2.0, DRIVE_BAR[3] + 2.0], 0xFFDD_DDDD);
             player_slots(draw, [o[0], o[1] + DRIVE_INV_Y - 84.0]);
             for k in 0..9 {
                 draw_slot(draw, o[0] + 8.0 + 18.0 * k as f32, o[1] + 20.0);
             }
         }
-        text_fit(draw, title, [o[0] + 7.0, o[1] + 7.0], DRIVE_W - 14.0, 0xFF40_4040, false);
+        crate::rscfg::title(draw, o, title);
+        if disks_shown {
+            draw.text(tr!("rsh.disks_label"), [o[0] + 60.0, o[1] + 42.0], crate::rscfg::TEXT_DARK, false);
+        }
         let used = join15(g(DD_USED_HI), g(DD_USED_LO));
         let cap = join15(g(DD_CAP_HI), g(DD_CAP_LO));
-        let disks = g(DD_DISKS).max(0) as u64;
-        let frac = if cap == 0 { 0.0 } else { (used as f32 / cap as f32).clamp(0.0, 1.0) };
-        // RS's storage bar, filled from the bottom (its sprite at 179, 0).
-        let h = (DRIVE_BAR[3] * frac).round();
-        if h > 0.0 {
-            let dst = [o[0] + DRIVE_BAR[0], o[1] + DRIVE_BAR[1] + DRIVE_BAR[3] - h, DRIVE_BAR[2], h];
-            if !draw.sprite(RS_PROGRESS, [0.0, DRIVE_BAR[3] - h, 16.0, h], dst, None) {
-                draw.fill(dst, 0xFF1B_B4C8);
-            }
-        }
-        if !disks_shown {
-            draw.fill([o[0] + 60.0, o[1] + 53.0, 36.0, 72.0], 0xFFC6_C6C6);
-        }
+        let frac = if cap == 0 { 0.0 } else { (used as f64 / cap as f64).clamp(0.0, 1.0) as f32 };
+        let b = store_bar(disks_shown);
+        crate::rscfg::progress_bar(draw, [o[0] + b[0], o[1] + b[1], b[2], b[3]], frac);
         crate::rscfg::store_draw(_host, draw, o, d, DD_RS);
-        let n_disks = if disks_shown { tr!("rsh.disks", disks, DRIVE_SLOTS) } else { String::new() };
-        text_fit(draw, &tr!("rsh.types", n_disks, g(DD_TYPES)), [o[0] + 8.0, o[1] + 43.0], 110.0, 0xFF40_4040, false);
-        let tx = o[0] + DRIVE_INFO[0];
-        draw.text(tr!("rsh.usage"), [tx, o[1] + 55.0], 0xFF40_4040, false);
-        draw.text(&format!("{}%", (frac * 100.0).round() as u32), [tx, o[1] + 66.0], 0xFF40_4040, false);
-        text_fit(draw, &short_count(used), [tx, o[1] + 82.0], 48.0, 0xFF40_4040, false);
-        text_fit(draw, &format!("/{}", short_count(cap)), [tx, o[1] + 93.0], 48.0, 0xFF70_7070, false);
-        draw.text(tr!("rsh.inventory"), [o[0] + 7.0, o[1] + DRIVE_INV_Y - 12.0], 0xFF40_4040, false);
+        crate::rscfg::inventory_label(draw, o, DRIVE_INV_Y - 12.0);
 }
 
 
@@ -3255,8 +3268,15 @@ impl BlockEntityPart for Panel {
                 flags |= F_RS_OFF;
             }
             let [ua, ub] = ups.pack();
+            // 2.6.6: the Portable Grid's slot 0 is its battery (energy + 1, 0 = none), for RS
+            // 3.5's bar.
+            let net_k = if portable {
+                if crate::bateria::portable_spends(&*host, &id) { crate::energia::stored(&nbt).min(crate::bateria::CAPACITY as u64) as i32 + 1 } else { 0 }
+            } else {
+                read_int(&nbt, "red_k")
+            };
             let data = vec![
-                read_int(&nbt, "red_k"),
+                net_k,
                 ups.idle_cost() as i32,
                 ua,
                 r,
@@ -3941,7 +3961,8 @@ pub fn screen_for(block: &str) -> Screen {
     let mut slots = vec![None];
     match kind {
         Kind::Storage => {
-            slots.push(crate::rs2::is_portable(block).then_some(l.input));
+            // 2.6.6: RS 3.5's disc slot at (−19, 8), left of the panel.
+            slots.push(crate::rs2::is_portable(block).then_some(PORTABLE_DISC));
         }
         Kind::Crafting => {
             for i in 0..9 {
@@ -4256,8 +4277,29 @@ pub fn clear_rect_for(l: &Layout, mode: i32) -> [f32; 4] {
     }
 }
 
+/// 2.6.6: RS 3.5's Portable Grid: the disc panel left of the screen (30 × 26 at −27, 3), its
+/// slot at (−19, 8), the battery bar at (171, height − 81) and the side buttons 26 lower.
+pub const RS_PORTABLE_TEX: &str = "refined_storage_horizon:gui/rs/portable_grid";
+const PORTABLE_DISC_W: f32 = 30.0;
+const PORTABLE_DISC_H: f32 = 26.0;
+pub const PORTABLE_DISC: [f32; 2] = [MX - 19.0, 8.0];
+const PORTABLE_BAR: [f32; 4] = [MX + 171.0, 0.0, 18.0, 72.0];
+
+/// The Portable Grid's battery from its menu data (slot 0 holds energy + 1 when it spends one).
+pub fn portable_battery(data: &[i32]) -> Option<u32> {
+    let v = get(data, D_NET_K);
+    (v > 0).then(|| (v - 1).clamp(0, crate::bateria::CAPACITY as i32) as u32)
+}
+
+/// Side button `i` of `block`'s grid (the Portable Grid's start under its disc panel).
+pub fn side_rect_for(block: &str, i: usize) -> [f32; 4] {
+    let r = side_rect(i);
+    if crate::rs2::is_portable(block) { [r[0], r[1] + PORTABLE_DISC_H, r[2], r[3]] } else { r }
+}
+
 pub fn side_rect(i: usize) -> [f32; 4] {
-    [2.0, 6.0 + 20.0 * i as f32, 18.0, 18.0]
+    // 2.6.6: RS 3.5's `addSideButton`: x = −20 from the panel (which starts at MX).
+    [MX - 20.0, 6.0 + 20.0 * i as f32, 18.0, 18.0]
 }
 
 /// Icons of `textures/gui/ayudantes/iconos_rs.png` (16 px each, in a row).
@@ -5072,7 +5114,10 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
         let l = layout(kind, s.size);
         let power = flags & F_POWER != 0;
         // 1.19.0: Refined Storage's own textures, cut the way RS's GridScreen cuts them.
-        let tex = if kind == Kind::Crafting { if plain { RS_CRAFT_TEX } else { RS_PATTERN_TEX } } else { RS_GRID_TEX };
+        // 2.6.6: RS 3.5's Portable Grid with a battery: `portable_grid.png` (room for the bar).
+        let portable = crate::rs2::is_portable(block);
+        let battery = if portable { portable_battery(data) } else { None };
+        let tex = if kind == Kind::Crafting { if plain { RS_CRAFT_TEX } else { RS_PATTERN_TEX } } else if battery.is_some() { RS_PORTABLE_TEX } else { RS_GRID_TEX };
         let bottom_h = if kind == Kind::Crafting { if plain { RS_BOTTOM_CRAFT } else { RS_BOTTOM_PATTERN } } else { RS_BOTTOM_STORAGE };
         let drawn = draw.sprite(tex, [0.0, 0.0, MW, RS_TOP], [o[0] + MX, o[1], MW, RS_TOP], None);
         if drawn {
@@ -5102,18 +5147,20 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
                     draw.sprite(RS_PATTERN_CRAFTING, [0.0, 0.0, 130.0, 54.0], [o[0] + MX + 12.0, o[1] + by + 12.0, 130.0, 54.0], None);
                 }
             }
-            // 2.1.4: RS 2's grids have no side panel; the Rejilla portátil's one-slot panel
-            // holds its disc.
-            if crate::rs2::is_portable(block) {
-                draw.sprite(RS_SIDE_TEX, [180.0, 0.0, 30.0, 5.0], [o[0] + MX + 197.0, o[1] + 86.0, 30.0, 5.0], None);
-                draw.sprite(RS_SIDE_TEX, [180.0, 5.0, 30.0, 18.0], [o[0] + MX + 197.0, o[1] + 91.0, 30.0, 18.0], None);
-                draw.sprite(RS_SIDE_TEX, [180.0, 77.0, 30.0, 5.0], [o[0] + MX + 197.0, o[1] + 109.0, 30.0, 5.0], None);
+            // 2.6.6: RS 3.5's Portable Grid: its disc in a small panel left of the screen, at
+            // (−27, 3) (`portable_grid.png` at 226, 0, 30 × 26).
+            if portable {
+                let p = [o[0] + MX - PORTABLE_DISC_W + 3.0, o[1] + 3.0, PORTABLE_DISC_W, PORTABLE_DISC_H];
+                if !draw.sprite(RS_PORTABLE_TEX, [226.0, 0.0, PORTABLE_DISC_W, PORTABLE_DISC_H], p, None) {
+                    panel_bg(draw, p[0], p[1], p[2], p[3]);
+                    slot_frame(draw, o[0] + PORTABLE_DISC[0], o[1] + PORTABLE_DISC[1]);
+                }
             }
         } else {
             // Without the textures (a resource pack removed them): the old flat look.
             panel_bg(draw, o[0] + MX, o[1], MW, l.h);
-            if crate::rs2::is_portable(block) {
-                panel_bg(draw, o[0] + MX + 197.0, o[1] + 86.0, 30.0, 28.0);
+            if portable {
+                panel_bg(draw, o[0] + MX - PORTABLE_DISC_W + 3.0, o[1] + 3.0, PORTABLE_DISC_W, PORTABLE_DISC_H);
             }
             let gr = grid_rect(&l);
             for r in 0..l.rows {
@@ -5123,8 +5170,8 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
             inset(draw, [o[0] + l.scroll[0], o[1] + l.scroll[1], l.scroll[2], l.scroll[3]], 0xFF8B_8B8B);
             draw.fill([o[0] + l.search[0], o[1] + l.search[1], l.search[2], l.search[3]], 0xFF8B_8B8B);
-            if crate::rs2::is_portable(block) {
-                slot_frame(draw, o[0] + l.input[0], o[1] + l.input[1]);
+            if portable {
+                slot_frame(draw, o[0] + PORTABLE_DISC[0], o[1] + PORTABLE_DISC[1]);
             }
             for r in 0..3 {
                 for c in 0..9 {
@@ -5148,9 +5195,13 @@ fn client_draw(host: &dyn ClientHost, block: &str, data: &[i32], draw: &mut dyn 
             }
         }
         // Side buttons, RS style (icons.png's button at 238,16 / 238,34 when on).
+        // 2.6.6: RS 3.5's battery bar (`ProgressBarWidget` at 171, height − 81).
+        if let Some(e) = battery {
+            crate::rscfg::progress_bar(draw, [o[0] + PORTABLE_BAR[0], o[1] + l.h - 81.0, PORTABLE_BAR[2], PORTABLE_BAR[3]], e as f32 / crate::bateria::CAPACITY as f32);
+        }
         for (i, b) in side_list(block, kind).iter().enumerate() {
             let (ic, on) = side_icon(s, *b, flags);
-            let r = side_rect(i);
+            let r = side_rect_for(block, i);
             if *b == Side::Redstone {
                 // 2.6.0: RS 2's redstone mode sprites (the ports' sheet).
                 crate::rscfg::button(draw, o, r, ic);
@@ -5348,7 +5399,7 @@ fn client_click(host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], 
     with_client(|s| {
         let l = layout(kind, s.size);
         for (i, b) in side_list(block, kind).iter().enumerate() {
-            if !inside(side_rect(i), at) {
+            if !inside(side_rect_for(block, i), at) {
                 continue;
             }
             s.focused = false;
@@ -5511,7 +5562,7 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
     with_client(|s| {
         let l = layout(kind, s.size);
         for (i, b) in side_list(block, kind).iter().enumerate() {
-            if !inside(side_rect(i), at) {
+            if !inside(side_rect_for(block, i), at) {
                 continue;
             }
             return match b {
@@ -5652,8 +5703,13 @@ fn client_tooltip(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2
             }
         }
         // 2.1.4: only the Rejilla portátil has a slot there (its disc).
-        if crate::rs2::is_portable(block) && inside(slot_rect(l.input), at) {
+        if crate::rs2::is_portable(block) && inside(slot_rect(PORTABLE_DISC), at) {
             return vec![tr!("rsh.portable_grid").into(), tr!("rsh.portable_disk_slot").into()];
+        }
+        if let Some(e) = portable_battery(data).filter(|_| crate::rs2::is_portable(block))
+            && inside([PORTABLE_BAR[0], l.h - 81.0, PORTABLE_BAR[2], PORTABLE_BAR[3]], at)
+        {
+            return vec![tr!("rsh.battery_stored", thousands(e as u64), thousands(crate::bateria::CAPACITY as u64))];
         }
         if inside(l.search, at) {
             // 2.4.2: RS 2's search tooltip, word for word.

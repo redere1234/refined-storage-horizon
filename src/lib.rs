@@ -417,7 +417,7 @@ impl Hooks for Mod {
         if almacen::our_screen(event.screen) && almacen::dialog_open() {
             almacen::draw_dialog(&mut *event.draw, event.screen);
         }
-        rsui::render(&mut *event.draw, event.screen);
+        rsui::render(_host, &mut *event.draw, event.screen);
     }
 
     fn screen_mouse_button_pressed_pre(&self, _host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {

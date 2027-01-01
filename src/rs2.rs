@@ -1399,10 +1399,10 @@ impl BlockEntityPart for DiskInterface {
 // RS 3.5 DiskInterfaceScreen layout (textures/gui/disk_interface.png, MIT).
 const DIF_TEX: &str = "refined_storage_horizon:gui/rs/disk_interface";
 const DIF_INV_Y: f32 = 129.0;
-const DIF_RS: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
-const DIF_TRANSFER: [f32; 4] = [-23.0, 25.0, 18.0, 18.0];
-const DIF_MODE: [f32; 4] = [-23.0, 45.0, 18.0, 18.0];
-const DIF_FUZZY: [f32; 4] = [-23.0, 65.0, 18.0, 18.0];
+const DIF_RS: [f32; 4] = [-20.0, 6.0, 18.0, 18.0];
+const DIF_TRANSFER: [f32; 4] = [-20.0, 26.0, 18.0, 18.0];
+const DIF_MODE: [f32; 4] = [-20.0, 46.0, 18.0, 18.0];
+const DIF_FUZZY: [f32; 4] = [-20.0, 66.0, 18.0, 18.0];
 const DIF_FILTER: [f32; 4] = [7.0, 19.0, 162.0, 18.0];
 const DIF_IN_X: f32 = 44.0;
 const DIF_OUT_X: f32 = 116.0;
@@ -1831,7 +1831,7 @@ const MAN_LIST: [f32; 4] = [7.0, 19.0, 162.0, 54.0];
 const MAN_BAR: [f32; 4] = [174.0, 20.0, 12.0, 52.0];
 const MAN_VIS: usize = 3;
 const MAN_VIEW_KEY: &str = "man_vista";
-const MAN_VIEW_BTN: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
+const MAN_VIEW_BTN: [f32; 4] = [-20.0, 6.0, 18.0, 18.0];
 const MB_MAN_VIEW: i32 = 930;
 
 /// 1.43.0: the autocrafters RS 2's manager lists for a view type: 0 visible ones, 1 those
@@ -1850,7 +1850,7 @@ fn man_crafters(host: &dyn Host, level: LevelRef, net: &rsnet::Net, view: i32) -
 }
 const MB_MAN_SLOT: i32 = 10_000;
 const MAN_SEARCH: [f32; 4] = [94.0, 5.0, 76.0, 12.0];
-const MAN_MODE_BTN: [f32; 4] = [-23.0, 27.0, 18.0, 18.0];
+const MAN_MODE_BTN: [f32; 4] = [-20.0, 26.0, 18.0, 18.0];
 
 
 /// Gestor de autofabricación (RS's Autocrafter Manager).

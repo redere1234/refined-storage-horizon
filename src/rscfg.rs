@@ -292,6 +292,7 @@ pub fn prio_target(host: &dyn ClientHost) -> u8 {
 }
 
 /// The button of a click on the priority row's «−» / «+» for a target ([`prio_target`]).
+#[allow(dead_code)] // 2.6.6: the storage screens use RS 3.5's Priority screen
 pub fn prio_button(plus: bool, target: u8, right: bool) -> i32 {
     let id = match (target, plus) {
         (1, false) => B_PRIO_INS_MINUS,
@@ -426,6 +427,7 @@ pub fn exact_button(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], icon: 
 }
 
 /// A «−» value «+» row; returns nothing (the clicks use [`step_hit`]).
+#[allow(dead_code)] // 2.6.6: the storage screens use RS 3.5's Priority screen
 pub fn stepper(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], label: &str) {
     let minus = [r[0], r[1], 12.0, r[3]];
     let plus = [r[0] + r[2] - 12.0, r[1], 12.0, r[3]];
@@ -443,6 +445,7 @@ pub fn stepper(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], label: &str
 }
 
 /// −1 on the «−», +1 on the «+», 0 elsewhere in `r`, None outside.
+#[allow(dead_code)] // 2.6.6: the storage screens use RS 3.5's Priority screen
 pub fn step_hit(r: [f32; 4], at: [f32; 2]) -> Option<i32> {
     if !almacen::inside_rect(r, at) {
         return None;
@@ -577,16 +580,15 @@ pub fn store_data(host: &dyn Host, level: LevelRef, pos: [i32; 3], nbt: &Compoun
 }
 
 /// The priority row's label: one number, or «insert / extract» when they differ.
+#[allow(dead_code)] // 2.6.6: the storage screens use RS 3.5's Priority screen
 pub fn prio_label(ins: i32, ext: i32) -> String {
     if ins == ext { ins.to_string() } else { format!("{ins}/{ext}") }
 }
 
+/// The filter row (RS 3.5's nine filter slots at the top of the Drive and the storage blocks).
 const ST_FILTER: [f32; 4] = [7.0, 19.0, 162.0, 18.0];
-const ST_RS: [f32; 4] = [8.0, 53.0, 18.0, 18.0];
-const ST_ACCESS: [f32; 4] = [30.0, 53.0, 18.0, 18.0];
-const ST_MODE: [f32; 4] = [8.0, 75.0, 18.0, 18.0];
-const ST_VOID: [f32; 4] = [30.0, 75.0, 18.0, 18.0];
-const ST_PRIO: [f32; 4] = [6.0, 97.0, 50.0, 13.0];
+/// 2.6.6: the side button that opens RS 3.5's Priority screen (it has no menu button).
+pub const SIDE_PRIO: i32 = -1;
 
 fn g(data: &[i32], i: usize) -> i32 {
     data.get(i).copied().unwrap_or(0)
@@ -597,7 +599,23 @@ fn ext_or(data: &[i32], b: usize) -> i32 {
     data.get(b + 6).copied().unwrap_or_else(|| g(data, b + 3))
 }
 
-/// The filter row's items, the four buttons and the priority (RS 2's Drive and storage block).
+/// 2.6.6: RS 3.5's side buttons of the Disk Drive and the storage blocks
+/// (`AbstractStorageScreen`), top to bottom: redstone mode, filter mode, fuzzy mode, access mode,
+/// priority and void excess. (button id, icon).
+pub fn store_sides(data: &[i32], b: usize) -> [(i32, u8); 6] {
+    let mode = g(data, b + 4);
+    [
+        (B_RS, IC_RS[g(data, b).clamp(0, 2) as usize]),
+        (almacen::B_FILTER_MODE, IC_FILTER[(mode & 1) as usize]),
+        (almacen::B_FILTER_EXACT, if mode & 2 != 0 { IC_EXACT } else { IC_FUZZY }),
+        (B_ACCESS, IC_ACCESS[g(data, b + 1).clamp(0, 2) as usize]),
+        (SIDE_PRIO, IC_PRIO),
+        (B_VOID, IC_VOID[g(data, b + 2).clamp(0, 1) as usize]),
+    ]
+}
+
+/// The filter row's items and the side buttons. `o` is the panel's corner (the buttons are
+/// left of it).
 pub fn store_draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2], data: &[i32], b: usize) {
     let filter = almacen::client_touch();
     for (k, id) in filter.iter().take(9).enumerate() {
@@ -605,38 +623,36 @@ pub fn store_draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, o: [f32; 2]
             draw.item(key, [o[0] + 8.0 + 18.0 * k as f32, o[1] + 20.0], 16.0);
         }
     }
-    button(draw, o, ST_RS, IC_RS[g(data, b).clamp(0, 2) as usize]);
-    button(draw, o, ST_ACCESS, IC_ACCESS[g(data, b + 1).clamp(0, 2) as usize]);
-    button(draw, o, ST_MODE, IC_FILTER[(g(data, b + 4) & 1) as usize]);
-    exact_mark(draw, o, ST_MODE, g(data, b + 4));
-    button(draw, o, ST_VOID, IC_VOID[g(data, b + 2).clamp(0, 1) as usize]);
-    stepper(draw, o, ST_PRIO, &prio_label(g(data, b + 3), ext_or(data, b)));
-    if g(data, b + 5) != 0 {
-        draw.text(tr!("rsh.off_2"), [o[0] + 8.0, o[1] + 114.0], 0xFFC0_3030, false);
+    for (i, (_, icon)) in store_sides(data, b).iter().enumerate() {
+        exact_button(draw, o, side(i), *icon);
     }
 }
 
-pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool, target: u8) -> Option<i32> {
-    let _ = (data, b);
+/// A click at `at` (from the panel's corner). The priority button opens RS 3.5's Priority screen
+/// over `menu` (CTRL: the insert priority only, ALT: the extract one) and sends nothing.
+pub fn store_click(data: &[i32], b: usize, at: [f32; 2], right: bool, target: u8, menu: &str) -> Option<i32> {
     if almacen::inside_rect(ST_FILTER, at) {
         return Some(almacen::B_FILTER);
     }
-    for (r, id) in [(ST_RS, B_RS), (ST_ACCESS, B_ACCESS), (ST_VOID, B_VOID)] {
-        if almacen::inside_rect(r, at) {
-            return Some(with_right(id, right));
+    for (i, (id, _)) in store_sides(data, b).iter().enumerate() {
+        if !almacen::inside_rect(side(i), at) {
+            continue;
         }
+        return match *id {
+            SIDE_PRIO => {
+                let v = if target == 2 { ext_or(data, b) } else { g(data, b + 3) };
+                crate::rsui::open_priority(menu, target, v);
+                None
+            }
+            almacen::B_FILTER_MODE | almacen::B_FILTER_EXACT => Some(*id),
+            id => Some(with_right(id, right)),
+        };
     }
-    if almacen::inside_rect(ST_MODE, at) {
-        return Some(if right { almacen::B_FILTER_EXACT } else { almacen::B_FILTER_MODE });
-    }
-    match step_hit(ST_PRIO, at) {
-        Some(-1) => Some(prio_button(false, target, right)),
-        Some(1) => Some(prio_button(true, target, right)),
-        _ => None,
-    }
+    None
 }
 
-pub fn store_tooltip(data: &[i32], b: usize, at: [f32; 2]) -> Vec<String> {
+/// The tooltip at `at` (from the panel's corner); `target` is what CTRL / ALT would change.
+pub fn store_tooltip(data: &[i32], b: usize, at: [f32; 2], target: u8) -> Vec<String> {
     if almacen::inside_rect(ST_FILTER, at) {
         let mut v: Vec<String> = vec![tr!("rsh.filter_up_to_9").into()];
         v.extend(almacen::client_filter().iter().map(|f| format!("§7· {f}")));
@@ -644,24 +660,25 @@ pub fn store_tooltip(data: &[i32], b: usize, at: [f32; 2]) -> Vec<String> {
         v.push(tr!("rsh.click_with_an_item_add_remove_empty_clea").into());
         return v;
     }
-    if almacen::inside_rect(ST_RS, at) {
-        let mut v = redstone_tip(g(data, b));
-        if g(data, b + 5) != 0 {
-            v.push(tr!("rsh.off_right_now_the_network_doesn_t_use_it").into());
+    for (i, (id, _)) in store_sides(data, b).iter().enumerate() {
+        if !almacen::inside_rect(side(i), at) {
+            continue;
         }
-        return v;
-    }
-    if almacen::inside_rect(ST_ACCESS, at) {
-        return access_tip(g(data, b + 1));
-    }
-    if almacen::inside_rect(ST_VOID, at) {
-        return void_tip(g(data, b + 2) != 0);
-    }
-    if almacen::inside_rect(ST_MODE, at) {
-        return filter_mode_tip_packed(g(data, b + 4));
-    }
-    if almacen::inside_rect(ST_PRIO, at) {
-        return storage_prio_tip(g(data, b + 3), ext_or(data, b));
+        return match *id {
+            B_RS => {
+                let mut v = redstone_tip(g(data, b));
+                if g(data, b + 5) != 0 {
+                    v.push(format!("§c{}", tr!("rsh.off_right_now_the_network_doesn_t_use_it")));
+                }
+                v
+            }
+            almacen::B_FILTER_MODE => filter_mode_tip(g(data, b + 4) & 1 != 0),
+            almacen::B_FILTER_EXACT => vec![tr!("rsh.filter_components").into(), exact_line(g(data, b + 4) & 2 != 0)],
+            B_ACCESS => access_tip(g(data, b + 1)),
+            SIDE_PRIO => prio_side_tip(g(data, b + 3), ext_or(data, b), target),
+            B_VOID => void_tip(g(data, b + 2) != 0),
+            _ => Vec::new(),
+        };
     }
     Vec::new()
 }

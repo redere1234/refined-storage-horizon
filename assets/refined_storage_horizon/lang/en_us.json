@@ -1587,5 +1587,10 @@
   "rsh.set": "Set",
   "rsh.storage_monitor_filter_help": "Put an item in the filter to show its amount.",
   "rsh.tx_blocks": "%s blocks",
-  "rsh.tx_unreachable": "Receiver unreachable"
+  "rsh.tx_unreachable": "Receiver unreachable",
+  "rsh.disks_label": "Disks",
+  "rsh.stored_no_capacity": "Stored: %s",
+  "rsh.prio_autocrafter_help": "If multiple patterns exist for one resource, autocrafting tasks will prioritize the pattern in the autocrafter with the highest priority.",
+  "rsh.configure_amount": "Configure amount",
+  "rsh.right_click_configure_amount": "Right-click to configure amount"
 }

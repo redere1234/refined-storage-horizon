@@ -1727,7 +1727,9 @@ impl BlockEntityPart for Autocrafter {
                 event.entity.nbt.insert(K_NAME.into(), Tag::String(n.as_str().into()));
             }
         }
-        if !net_changed && renamed.is_none() && (time + phase).rem_euclid(20) != 0 {
+        // 2.6.6: what RS 3.5's Priority screen set for this Autocrafter.
+        let applied = crate::rsui::apply_settings(&dim, pos, &mut event.entity.nbt);
+        if !net_changed && renamed.is_none() && !applied && (time + phase).rem_euclid(20) != 0 {
             *event.reply = BlockEntityTickReply::Unchanged;
             return;
         }
@@ -1767,7 +1769,7 @@ impl BlockEntityPart for Autocrafter {
         data.extend(pack_name(&name));
         if event.entity.data != data {
             event.entity.data = data;
-        } else {
+        } else if !applied && renamed.is_none() {
             *event.reply = BlockEntityTickReply::Unchanged;
         }
     }
@@ -1806,8 +1808,8 @@ impl BlockEntityPart for Autocrafter {
         let draw = &mut *event.draw;
         // 1.43.0: RS 2's side buttons: lock mode, priority, visible to the manager.
         crate::rscfg::button(draw, o, AC_LOCK, 23 + get(24).clamp(0, 5) as u8);
-        crate::rscfg::button(draw, o, AC_VISIBLE, if get(26) != 0 { 29 } else { 30 });
         crate::rscfg::button(draw, o, AC_PRIO, crate::rscfg::IC_PRIO);
+        crate::rscfg::button(draw, o, AC_VISIBLE, if get(26) != 0 { 29 } else { 30 });
         // 1.19.0: Refined Storage's Crafter screen (textures/gui/rs/crafter.png, MIT): the nine
         // patterns in a row at (8, 20), a band for the status, the inventory under it.
         let tex = "refined_storage_horizon:gui/rs/crafter";
@@ -1882,7 +1884,9 @@ impl BlockEntityPart for Autocrafter {
             return Some(B_VISIBLE);
         }
         if almacen::inside_rect(AC_PRIO, at) {
-            return Some(crate::rscfg::with_right(if event.right { crate::rscfg::B_PRIO_MINUS } else { crate::rscfg::B_PRIO_PLUS }, false));
+            // 2.6.6: RS 3.5's priority button opens the Priority screen.
+            crate::rsui::open_priority(MENU, crate::rsui::PRIO_SINGLE, event.data.get(25).copied().unwrap_or(0));
+            return None;
         }
         None
     }
@@ -1929,9 +1933,10 @@ impl BlockEntityPart for Autocrafter {
             return;
         }
         if almacen::inside_rect(AC_PRIO, at) {
-            event.lines.push(tr!("rsh.priority", g(25)));
-            event.lines.push(tr!("rsh.the_one_with_the_highest_priority_is_use").into());
-            event.lines.push(tr!("rsh.click_1_right_click_1").into());
+            // 2.6.6: RS 3.5's `AutocrafterPrioritySideButtonWidget`: title, value, help.
+            event.lines.push(tr!("rsh.priority_title").into());
+            event.lines.push(format!("§7{}", g(25)));
+            event.lines.push(format!("§8{}", tr!("rsh.prio_autocrafter_help")));
             return;
         }
         if almacen::inside_rect(ac_edit(), at) {
@@ -1963,9 +1968,11 @@ pub fn our_screen(screen: &ScreenView<'_>) -> bool {
     screen.menu == Some(MENU) || screen.menu == Some(MONITOR_MENU)
 }
 
-const AC_LOCK: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
-const AC_VISIBLE: [f32; 4] = [-23.0, 27.0, 18.0, 18.0];
-const AC_PRIO: [f32; 4] = [-23.0, 49.0, 18.0, 18.0];
+// 2.6.6: RS 3.5's order and place (`addSideButton`, x = −20, y = 6 + 20i): lock mode,
+// priority, visible to the Autocrafter Manager.
+const AC_LOCK: [f32; 4] = [-20.0, 6.0, 18.0, 18.0];
+const AC_PRIO: [f32; 4] = [-20.0, 26.0, 18.0, 18.0];
+const AC_VISIBLE: [f32; 4] = [-20.0, 46.0, 18.0, 18.0];
 /// 2.4.2: RS 2 puts «Edit» right after the name; where it is drawn is kept for the clicks.
 static AC_EDIT_AT: Mutex<[f32; 4]> = Mutex::new([136.0, 4.0, 34.0, 13.0]);
 fn ac_edit() -> [f32; 4] {
@@ -2894,7 +2901,7 @@ const CT_H: f32 = 189.0;
 const CT_INV_Y: f32 = 107.0;
 /// The side buttons' column left of the screen.
 const CT_X: f32 = 24.0;
-const CT_RS_BTN: [f32; 4] = [-23.0, 5.0, 18.0, 18.0];
+const CT_RS_BTN: [f32; 4] = [-20.0, 6.0, 18.0, 18.0];
 const CT_FILL: &str = "refined_storage_horizon:gui/rs/progress_vertical";
 const CT_FRAME: &str = "refined_storage_horizon:gui/rs/progress_container";
 /// 2.5.0: redstone mode, RS 3.5.0 usage per tick and whether the Controller spends it.

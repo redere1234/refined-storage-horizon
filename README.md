@@ -63,6 +63,13 @@ SDK fijado en `b7fad5b4222906033b3a3621924169e9256b1eee`, API 0.2, Rust 1.99.1.
 ### 📜 Cambios
 
 **2.6.6**
+- **Más pantallas como Refined Storage 3.5.0**:
+  - **Unidad de discos** y **bloques de almacenamiento** (`AbstractProgressStorageScreen`, 176 × 223): la etiqueta «Discos» en (60, 42), la barra de progreso de RS (18 × 72) en (98, 53) en la Unidad y en (79, 53) en los bloques (que ahora usan `storage.png`), con el tooltip «Almacenado: x / y (z %)», y los **botones laterales** de RS 3.5 fuera del panel: modo redstone, modo de filtro, modo difuso, modo de acceso, **prioridad** (abre la pantalla de Prioridad; CTRL: solo meter, ALT: solo sacar) y vaciar excedente. Ya no hay botones ni textos dentro del panel.
+  - **Autofabricador**: el botón de prioridad abre la pantalla de **Prioridad** de RS 3.5 (antes ±1 por clic), en el orden de RS (bloqueo, prioridad, visible en el gestor) y con su ayuda.
+  - **Relé**: la pantalla de RS 3.5 (`generic_filter.png`, 176 × 137, inventario en 55) con los botones laterales a la izquierda: modo redstone, pasar todo y luego energía, seguridad, autofabricación y almacenamiento (ocultos mientras pasa todo).
+  - **Rejilla portátil**: el disco en el panelito a la izquierda (30 × 26 en −27, 3; ranura en −19, 8), los botones laterales debajo de él y, con la batería activada, la **barra de energía** de RS en (171, alto − 81) sobre `portable_grid.png`.
+  - **Pantalla de cantidad** (`ResourceAmountScreen`, `resource_amount.png`, 180 × 99) para la **Interfaz**: clic derecho en una casilla configurada; +1 / +10 / +64, −1 / −10 / −64, el ítem, y Cancelar / Restablecer / Aplicar (1 a 64).
+  - Botones laterales de la **Rejilla**, el **Controlador**, el **Gestor de autofabricación** y la **Interfaz de discos** en el sitio exacto de RS 3.5 (x = −20, y = 6 + 20 · i).
 - **Compilado para la Nightly 2026-12-31 (`b7fad5b`)** con el `cargo-horizon-mod` actual: el `.hmod` principal lleva su tabla de usos de la API, así que `cargo horizon-mod fits` (y el Launcher) saben en qué builds funciona (#4). Los `.hmod` con sufijo `-nightly-2026-12-29` y `-nightly-2026-12-27` son para las anteriores.
 
 **2.6.5**
@@ -273,6 +280,13 @@ SDK pinned to `b7fad5b4222906033b3a3621924169e9256b1eee`, API 0.2, Rust 1.99.1.
 ### 📜 Changelog
 
 **2.6.6**
+- **More screens as in Refined Storage 3.5.0**:
+  - **Disk Drive** and **storage blocks** (`AbstractProgressStorageScreen`, 176 × 223): the «Disks» label at (60, 42), RS's progress bar (18 × 72) at (98, 53) on the Drive and (79, 53) on the blocks (which now use `storage.png`), with the «Stored: x / y (z%)» tooltip, and RS 3.5's **side buttons** outside the panel: redstone mode, filter mode, fuzzy mode, access mode, **priority** (opens the Priority screen; CTRL: insert only, ALT: extract only) and void excess. No more buttons or text inside the panel.
+  - **Autocrafter**: the priority button opens RS 3.5's **Priority** screen (it was ±1 per click), in RS's order (lock, priority, visible to the manager) and with its help text.
+  - **Relay**: RS 3.5's screen (`generic_filter.png`, 176 × 137, inventory at 55) with the side buttons on the left: redstone mode, pass-through, then energy, security, autocrafting and storage (hidden while passing everything).
+  - **Portable Grid**: the disk in the small panel on the left (30 × 26 at −27, 3; slot at −19, 8), the side buttons under it and, with the battery option on, RS's **energy bar** at (171, height − 81) on `portable_grid.png`.
+  - **Resource amount screen** (`ResourceAmountScreen`, `resource_amount.png`, 180 × 99) for the **Interface**: right-click a configured slot; +1 / +10 / +64, −1 / −10 / −64, the item, and Cancel / Reset / Set (1 to 64).
+  - Side buttons of the **Grid**, **Controller**, **Autocrafter Manager** and **Disk Interface** at RS 3.5's exact place (x = −20, y = 6 + 20 · i).
 - **Built for Nightly 2026-12-31 (`b7fad5b`)** with the current `cargo-horizon-mod`: the main `.hmod` records the API it uses, so `cargo horizon-mod fits` (and the Launcher) know which builds it works on (#4). The `.hmod` files with the `-nightly-2026-12-29` and `-nightly-2026-12-27` suffixes are for the previous ones.
 
 **2.6.5**

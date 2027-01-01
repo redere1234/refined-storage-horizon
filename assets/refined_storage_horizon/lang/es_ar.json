@@ -1587,5 +1587,10 @@
   "rsh.set": "Aplicar",
   "rsh.storage_monitor_filter_help": "Pon un objeto en el filtro para ver su cantidad.",
   "rsh.tx_blocks": "%s bloques",
-  "rsh.tx_unreachable": "Receptor inalcanzable"
+  "rsh.tx_unreachable": "Receptor inalcanzable",
+  "rsh.disks_label": "Discos",
+  "rsh.stored_no_capacity": "Almacenado: %s",
+  "rsh.prio_autocrafter_help": "Si hay varios patrones para un mismo recurso, las tareas de autofabricación usan primero el patrón del autofabricador con la prioridad más alta.",
+  "rsh.configure_amount": "Configurar cantidad",
+  "rsh.right_click_configure_amount": "Clic derecho para configurar la cantidad"
 }

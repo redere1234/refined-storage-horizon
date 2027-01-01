@@ -23,6 +23,8 @@ use crate::almacen::{self, with};
 pub const OP_PRIO: i32 = 1;
 pub const OP_DET_AMOUNT: i32 = 2;
 pub const OP_CARD_MASK: i32 = 3;
+/// 2.6.6: an Interface slot's amount (RS 3.5's Resource amount screen): a the slot, b the amount.
+pub const OP_IF_AMOUNT: i32 = 4;
 
 /// One setting typed or clicked in one of these screens (client → server).
 #[derive(Clone, Debug, PartialEq, PayloadCodec)]
@@ -52,7 +54,7 @@ pub fn set_token(up: ToServer<UiRequest>) {
 fn send(op: i32, a: i32, b: i32) {
     if let Ok(mut v) = OUT.lock() {
         // The same setting typed again replaces the one not sent yet.
-        v.retain(|(o, x, _)| !(*o == op && (op != OP_CARD_MASK || *x == a)));
+        v.retain(|(o, x, _)| !(*o == op && ((op != OP_CARD_MASK && op != OP_IF_AMOUNT) || *x == a)));
         v.push((op, a, b));
     }
 }
@@ -74,7 +76,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
 /// Never an error (Horizon disconnects the player for one).
 pub fn serve(req: UiRequest, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let Ok(player) = cx.player() else { return Ok(()) };
-    if !(OP_PRIO..=OP_CARD_MASK).contains(&req.op.0) {
+    if !(OP_PRIO..=OP_IF_AMOUNT).contains(&req.op.0) {
         return Ok(());
     }
     let Some((dim, pos)) = with(&almacen::OPEN, |m| m.get(&player.uuid()).cloned()) else { return Ok(()) };
@@ -111,6 +113,9 @@ pub fn apply_settings(dim: &str, pos: [i32; 3], nbt: &mut Compound) -> bool {
                 crate::rscfg::set_det_amount(nbt, a.max(0) as i64);
                 changed = true;
             }
+            OP_IF_AMOUNT => {
+                changed |= crate::red::set_if_amount(nbt, a, b);
+            }
             _ => {}
         }
     }
@@ -132,6 +137,19 @@ const PRIO_BOTTOM: [f32; 2] = [7.0, 67.0];
 const PRIO_ACTIONS: [f32; 2] = [107.0, 18.0];
 const INC_W: f32 = 30.0;
 
+/// 2.6.6: RS 3.5's `ResourceAmountScreen` (`resource_amount.png`, 180 × 99): +1 / +10 / +64 at
+/// (7, 20), −1 / −10 / −64 at (7, 72), the amount field at (9, 51), the resource at (89, 48) and
+/// Cancel / Reset / Set at (114, 22).
+const AMOUNT_TEX: &str = "refined_storage_horizon:gui/rs/resource_amount";
+const AMOUNT_W: f32 = 180.0;
+const AMOUNT_H: f32 = 99.0;
+const AMOUNT_FIELD: [f32; 4] = [9.0, 51.0, 62.0, 9.0];
+const AMOUNT_TOP: [f32; 2] = [7.0, 20.0];
+const AMOUNT_BOTTOM: [f32; 2] = [7.0, 72.0];
+const AMOUNT_ITEM: [f32; 2] = [89.0, 48.0];
+const AMOUNT_ACTIONS: [f32; 2] = [114.0, 22.0];
+const AMOUNT_STEPS: [i32; 3] = [1, 10, 64];
+
 const CARD_TEX: &str = "refined_storage_horizon:gui/rs/security_card";
 const CARD_W: f32 = 193.0;
 const CARD_ROWS: usize = 6;
@@ -147,6 +165,8 @@ enum Modal {
     Priority { menu: String, target: i32, field: String },
     /// The Security Manager's card in `slot`, its permissions and whether it is the fallback one.
     Card { menu: String, slot: usize, mask: i32, fallback: bool },
+    /// 2.6.6: an Interface slot's amount: the slot, its item id and the field.
+    Amount { menu: String, slot: usize, item: String, field: String },
 }
 
 struct UiState {
@@ -166,6 +186,9 @@ pub fn open() -> bool {
     with_ui(|s| s.modal.is_some())
 }
 
+/// 2.6.6: the Priority screen's target for a block with one priority (the Autocrafter).
+pub const PRIO_SINGLE: u8 = 3;
+
 /// Opens RS's Priority screen over the screen of `menu`.
 pub fn open_priority(menu: &str, target: u8, value: i32) {
     with_ui(|s| s.modal = Some(Modal::Priority { menu: menu.to_string(), target: target as i32, field: value.to_string() }));
@@ -176,6 +199,25 @@ pub fn open_card(menu: &str, slot: usize, mask: i32, fallback: bool) {
     with_ui(|s| s.modal = Some(Modal::Card { menu: menu.to_string(), slot, mask, fallback }));
 }
 
+/// 2.6.6: opens RS's Resource amount screen for the Interface's slot `slot` (holding `item`).
+pub fn open_amount(menu: &str, slot: usize, item: &str, amount: i32) {
+    with_ui(|s| s.modal = Some(Modal::Amount { menu: menu.to_string(), slot, item: item.to_string(), field: amount.to_string() }));
+}
+
+/// The amount typed, when it is one the Interface takes (1 to its most).
+fn parse_amount(s: &str) -> Option<i32> {
+    let v: i64 = s.trim().parse().ok()?;
+    (1..=crate::red::IF_MAX as i64).contains(&v).then_some(v as i32)
+}
+
+/// RS's `changeAmount` for the amount screen: from 1, +10 gives 10 (not 11); kept in 1..max.
+fn amount_step(old: Option<i32>, delta: i32) -> i32 {
+    let max = crate::red::IF_MAX as i32;
+    let o = old.unwrap_or(1);
+    let d = if o == 1 && delta > 1 { delta - 1 } else { delta };
+    (o + d).clamp(1, max)
+}
+
 /// The menu screen closed: so does what was over it.
 pub fn closed() {
     with_ui(|s| s.modal = None);
@@ -184,7 +226,7 @@ pub fn closed() {
 
 fn modal_menu(m: &Modal) -> &str {
     match m {
-        Modal::Priority { menu, .. } | Modal::Card { menu, .. } => menu,
+        Modal::Priority { menu, .. } | Modal::Card { menu, .. } | Modal::Amount { menu, .. } => menu,
     }
 }
 
@@ -217,6 +259,8 @@ fn prio_title(target: i32) -> &'static str {
     match target {
         1 => tr!("rsh.insert_priority"),
         2 => tr!("rsh.extract_priority"),
+        // 2.6.6: one priority (the Autocrafter's), titled «Priority» as RS 3.5.
+        3 => tr!("rsh.priority_title"),
         _ => tr!("rsh.insert_extract_priority"),
     }
 }
@@ -243,7 +287,7 @@ fn plain_button(draw: &mut dyn DrawContext, r: [f32; 4], label: &str, active: bo
 }
 
 /// Draws the open screen over `screen` (from `screen_render_post`).
-pub fn render(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
+pub fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
     let Some(modal) = with_ui(|s| {
         s.frame = s.frame.wrapping_add(1);
         s.modal.clone()
@@ -290,6 +334,39 @@ pub fn render(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
                 action_button(draw, r, label, Some(icon), active, inside(r, mouse));
             }
             let _ = m;
+        }
+        Modal::Amount { item, field, .. } => {
+            let o = [((size[0] - AMOUNT_W) / 2.0).floor(), ((size[1] - AMOUNT_H) / 2.0).floor()];
+            with_ui(|s| s.origin = o);
+            if !draw.sprite(AMOUNT_TEX, [0.0, 0.0, AMOUNT_W, AMOUNT_H], [o[0], o[1], AMOUNT_W, AMOUNT_H], None) {
+                almacen::machine_frame(draw, o, AMOUNT_W, AMOUNT_H, "");
+                almacen::draw_slot(draw, o[0] + AMOUNT_ITEM[0], o[1] + AMOUNT_ITEM[1]);
+            }
+            draw.text(tr!("rsh.configure_amount"), [o[0] + 7.0, o[1] + 7.0], DARK, false);
+            for (i, d) in AMOUNT_STEPS.into_iter().enumerate() {
+                let r = [o[0] + AMOUNT_TOP[0] + 33.0 * i as f32, o[1] + AMOUNT_TOP[1], INC_W, 20.0];
+                plain_button(draw, r, &format!("+{d}"), true, inside(r, mouse));
+                let r = [o[0] + AMOUNT_BOTTOM[0] + 33.0 * i as f32, o[1] + AMOUNT_BOTTOM[1], INC_W, 20.0];
+                plain_button(draw, r, &format!("-{d}"), true, inside(r, mouse));
+            }
+            if let Some(key) = Identifier::parse(&item).ok().and_then(|i| host.item_key(&i)) {
+                draw.item(key, [o[0] + AMOUNT_ITEM[0], o[1] + AMOUNT_ITEM[1]], 16.0);
+            }
+            let valid = parse_amount(&field).is_some();
+            let blink = with_ui(|s| s.frame / 18 % 2 == 0);
+            let shown = almacen::fit_text(draw, &field, AMOUNT_FIELD[2] - 6.0);
+            let (fx, fy) = (o[0] + AMOUNT_FIELD[0], o[1] + AMOUNT_FIELD[1]);
+            draw.text(&shown, [fx, fy], if valid { WHITE } else { TEXT_ERROR }, true);
+            if blink {
+                let w = draw.text_width(&shown);
+                draw.text("_", [fx + w, fy], if valid { WHITE } else { TEXT_ERROR }, true);
+            }
+            let labels = [(tr!("rsh.cancel"), IC_CANCEL), (tr!("rsh.reset"), IC_RESET), (tr!("rsh.set"), if valid { IC_SET } else { IC_ERROR })];
+            for (i, (label, icon)) in labels.into_iter().enumerate() {
+                let r = [o[0] + AMOUNT_ACTIONS[0], o[1] + AMOUNT_ACTIONS[1] + 24.0 * i as f32, 58.0, 20.0];
+                let active = i != 2 || valid;
+                action_button(draw, r, label, Some(icon), active, inside(r, mouse));
+            }
         }
         Modal::Card { mask, fallback, .. } => {
             let h = 19.0 + CARD_ROWS as f32 * 18.0 + 11.0;
@@ -371,12 +448,38 @@ pub fn press(screen: &ScreenView<'_>, button: i32) -> bool {
             }
             if inside(act(2), m) {
                 if let Some(v) = parse(&field) {
-                    send(OP_PRIO, target, v);
+                    send(OP_PRIO, if target == PRIO_SINGLE as i32 { 0 } else { target }, v);
                     with_ui(|s| s.modal = None);
                     }
                 return true;
             }
             with_ui(|s| s.modal = Some(Modal::Priority { menu, target, field }));
+        }
+        Modal::Amount { menu, slot, item, field } => {
+            let mut field = field;
+            for (i, d) in AMOUNT_STEPS.into_iter().enumerate() {
+                if inside([AMOUNT_TOP[0] + 33.0 * i as f32, AMOUNT_TOP[1], INC_W, 20.0], m) {
+                    field = amount_step(parse_amount(&field), d).to_string();
+                } else if inside([AMOUNT_BOTTOM[0] + 33.0 * i as f32, AMOUNT_BOTTOM[1], INC_W, 20.0], m) {
+                    field = amount_step(parse_amount(&field), -d).to_string();
+                }
+            }
+            let act = |i: usize| [AMOUNT_ACTIONS[0], AMOUNT_ACTIONS[1] + 24.0 * i as f32, 58.0, 20.0];
+            if inside(act(0), m) {
+                with_ui(|s| s.modal = None);
+                return true;
+            }
+            if inside(act(1), m) {
+                field = "1".into();
+            }
+            if inside(act(2), m) {
+                if let Some(v) = parse_amount(&field) {
+                    send(OP_IF_AMOUNT, slot as i32, v);
+                    with_ui(|s| s.modal = None);
+                }
+                return true;
+            }
+            with_ui(|s| s.modal = Some(Modal::Amount { menu, slot, item, field }));
         }
         Modal::Card { menu, slot, mut mask, fallback } => {
             for (i, bit) in crate::rs2::PERMS.iter().enumerate() {
@@ -406,13 +509,27 @@ pub fn key(key: &str) -> bool {
             "escape" => with_ui(|s| s.modal = None),
             "enter" | "keypad.enter" => {
                 if let Some(v) = parse(&field) {
-                    send(OP_PRIO, target, v);
+                    send(OP_PRIO, if target == PRIO_SINGLE as i32 { 0 } else { target }, v);
                     with_ui(|s| s.modal = None);
                 }
             }
             "backspace" => {
                 field.pop();
                 with_ui(|s| s.modal = Some(Modal::Priority { menu, target, field }));
+            }
+            _ => {}
+        },
+        Modal::Amount { menu, slot, item, mut field } => match name {
+            "escape" => with_ui(|s| s.modal = None),
+            "enter" | "keypad.enter" => {
+                if let Some(v) = parse_amount(&field) {
+                    send(OP_IF_AMOUNT, slot as i32, v);
+                    with_ui(|s| s.modal = None);
+                }
+            }
+            "backspace" => {
+                field.pop();
+                with_ui(|s| s.modal = Some(Modal::Amount { menu, slot, item, field }));
             }
             _ => {}
         },
@@ -428,11 +545,20 @@ pub fn key(key: &str) -> bool {
 /// Digits and a leading minus go into the priority field.
 pub fn char_typed(c: char) -> bool {
     let Some(modal) = with_ui(|s| s.modal.clone()) else { return false };
-    if let Modal::Priority { menu, target, mut field } = modal {
-        if (c.is_ascii_digit() || (c == '-' && field.is_empty())) && field.len() < 11 {
-            field.push(c);
-            with_ui(|s| s.modal = Some(Modal::Priority { menu, target, field }));
+    match modal {
+        Modal::Priority { menu, target, mut field } => {
+            if (c.is_ascii_digit() || (c == '-' && field.is_empty())) && field.len() < 11 {
+                field.push(c);
+                with_ui(|s| s.modal = Some(Modal::Priority { menu, target, field }));
+            }
         }
+        Modal::Amount { menu, slot, item, mut field } => {
+            if c.is_ascii_digit() && field.len() < 6 {
+                field.push(c);
+                with_ui(|s| s.modal = Some(Modal::Amount { menu, slot, item, field }));
+            }
+        }
+        Modal::Card { .. } => {}
     }
     true
 }
@@ -440,12 +566,20 @@ pub fn char_typed(c: char) -> bool {
 /// The wheel adds or takes one, as RS's amount screens.
 pub fn scroll(amount: f64) -> bool {
     let Some(modal) = with_ui(|s| s.modal.clone()) else { return false };
-    if let Modal::Priority { menu, target, field } = modal {
-        let d = if amount > 0.0 { 1 } else if amount < 0.0 { -1 } else { 0 };
-        if d != 0 {
+    let d = if amount > 0.0 { 1 } else if amount < 0.0 { -1 } else { 0 };
+    if d == 0 {
+        return true;
+    }
+    match modal {
+        Modal::Priority { menu, target, field } => {
             let field = step(parse(&field), d).to_string();
             with_ui(|s| s.modal = Some(Modal::Priority { menu, target, field }));
         }
+        Modal::Amount { menu, slot, item, field } => {
+            let field = amount_step(parse_amount(&field), d).to_string();
+            with_ui(|s| s.modal = Some(Modal::Amount { menu, slot, item, field }));
+        }
+        Modal::Card { .. } => {}
     }
     true
 }

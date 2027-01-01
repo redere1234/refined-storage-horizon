@@ -347,7 +347,9 @@ impl BlockEntityPart for StorageBlock {
         if (time + phase).rem_euclid(5) == 0 {
             crate::rscfg::publish_filter(&(dim.clone(), pos), &event.entity.nbt, true, time);
         }
-        if (time + phase).rem_euclid(20) != 0 {
+        // 2.6.6: what RS 3.5's Priority screen set for this block.
+        let applied = crate::rsui::apply_settings(&dim, pos, &mut event.entity.nbt);
+        if (time + phase).rem_euclid(20) != 0 && !applied {
             *event.reply = BlockEntityTickReply::Unchanged;
             return;
         }
@@ -362,7 +364,7 @@ impl BlockEntityPart for StorageBlock {
         }
         let has_disc = event.entity.items.first().is_some_and(|s| s.is_some());
         if has_disc {
-            if !data_changed {
+            if !data_changed && !applied {
                 *event.reply = BlockEntityTickReply::Unchanged;
             }
             // 1.20.0: what pipes put in a fluid block's small tank goes to its disc.
@@ -376,7 +378,7 @@ impl BlockEntityPart for StorageBlock {
         }
         // 2.1.3: the disc is made once (a block that had one, or came empty, makes none).
         if !should_make_disc(&event.entity.nbt, has_disc) {
-            if !data_changed {
+            if !data_changed && !applied {
                 *event.reply = BlockEntityTickReply::Unchanged;
             }
             return;
@@ -391,7 +393,7 @@ impl BlockEntityPart for StorageBlock {
             (Some(d), Some(slot)) => *slot = Some(d),
             _ => {
                 event.entity.nbt.remove(&K_HAS_HAD_DISC.into());
-                if !data_changed {
+                if !data_changed && !applied {
                     *event.reply = BlockEntityTickReply::Unchanged;
                 }
             }
@@ -414,11 +416,11 @@ impl BlockEntityPart for StorageBlock {
 
     fn screen(&self, _host: &dyn Host, _event: &mut ScreenEvent<'_>) -> Option<Screen> {
         Some(Screen {
-            width: almacen::DRIVE_W,
+            width: almacen::STORE_X + almacen::DRIVE_W,
             height: almacen::DRIVE_H,
             slots: vec![None],
             inventory_y: 141.0,
-            inventory_x: 8.0,
+            inventory_x: almacen::STORE_X + 8.0,
             own_labels: true,
             own_background: true,
             recipe_book: None,
@@ -431,12 +433,18 @@ impl BlockEntityPart for StorageBlock {
     }
 
     fn screen_click(&self, _host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        crate::rscfg::store_click(event.data, almacen::DD_RS, event.at, event.right, crate::rscfg::prio_target(_host))
+        let at = [event.at[0] - almacen::STORE_X, event.at[1]];
+        crate::rscfg::store_click(event.data, almacen::DD_RS, at, event.right, crate::rscfg::prio_target(_host), STORAGE_MENU)
     }
 
     fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
-        let tip = crate::rscfg::store_tooltip(event.data, almacen::DD_RS, event.at);
-        event.lines.extend(tip);
+        let at = [event.at[0] - almacen::STORE_X, event.at[1]];
+        let tip = crate::rscfg::store_tooltip(event.data, almacen::DD_RS, at, crate::rscfg::prio_target(_host));
+        if !tip.is_empty() {
+            event.lines.extend(tip);
+        } else if almacen::inside_rect(almacen::store_bar(false), at) {
+            event.lines.push(almacen::store_bar_tip(event.data));
+        }
     }
 
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
@@ -735,8 +743,20 @@ fn publish_relay(dim: &str, pos: [i32; 3], cfg: (i32, i32)) {
     }
 }
 
+/// 2.6.6: RS 3.5's `RelayScreen` (`AbstractFilterScreen` without upgrades, `generic_filter.png`,
+/// 176 × 137, «Inventory» at 42, the inventory at 55) with its side buttons at the left
+/// (`addSideButton`: x = −20, y = 6 + 20i): redstone mode, pass-through, then energy, security,
+/// autocrafting and storage (kept in their places, hidden while passing everything).
+const RELAY_X: f32 = crate::rscfg::SIDE_X;
+const RELAY_W: f32 = 176.0;
+const RELAY_H: f32 = 137.0;
+const RELAY_INV_Y: f32 = 55.0;
+/// The pass buttons in RS 3.5's order, as indexes of `RB_PASS` / `RB_BITS`.
+const RELAY_ORDER: [usize; 5] = [0, 1, 2, 4, 3];
+
+/// Side button `i` (0 redstone, 1.. the pass buttons in [`RELAY_ORDER`]), from the panel.
 fn relay_button_rect(i: usize) -> [f32; 4] {
-    [8.0 + 20.0 * i as f32, 46.0, 18.0, 18.0]
+    crate::rscfg::side(i)
 }
 
 /// The relay's screen: RS 2's side buttons (redstone, pass-through, energy, security,
@@ -800,36 +820,47 @@ impl BlockEntityPart for RelayEntity {
         crate::energia::bump();
     }
     fn screen(&self, _h: &dyn Host, _e: &mut ScreenEvent<'_>) -> Option<Screen> {
-        Some(Screen { width: 176.0, height: 167.0, slots: vec![None], inventory_y: 84.0, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() })
+        Some(Screen {
+            width: RELAY_X + RELAY_W,
+            height: RELAY_H,
+            slots: vec![None],
+            inventory_y: RELAY_INV_Y,
+            inventory_x: RELAY_X + 8.0,
+            own_labels: true,
+            own_background: true,
+            recipe_book: None,
+            recipe_book_toggle: None,
+            ..Default::default()
+        })
     }
     fn screen_draw(&self, _h: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        let o = event.origin;
+        let o = [event.origin[0] + RELAY_X, event.origin[1]];
         let d = event.data;
         let g = |i: usize| d.get(i).copied().unwrap_or(0);
         let (rs, pass, on) = (if d.is_empty() { RELAY_DEFAULT_RS } else { g(0) }, if d.is_empty() { RELAY_DEFAULT_PASS } else { g(1) }, g(2) != 0);
         let draw = &mut *event.draw;
-        let tex = "refined_storage_horizon:gui/rs/importer";
-        let dark = 0xFF40_4040;
-        if draw.sprite(tex, [0.0, 0.0, 176.0, 18.0], [o[0], o[1], 176.0, 18.0], None) {
-            draw.sprite(tex, [0.0, 39.0, 176.0, 1.0], [o[0], o[1] + 18.0, 176.0, 49.0], None);
-            draw.sprite(tex, [0.0, 38.0, 176.0, 99.0], [o[0], o[1] + 67.0, 176.0, 99.0], None);
+        let tex = "refined_storage_horizon:gui/rs/generic_filter";
+        let dark = crate::rscfg::TEXT_DARK;
+        if draw.sprite(tex, [0.0, 0.0, RELAY_W, RELAY_H], [o[0], o[1], RELAY_W, RELAY_H], None) {
+            // The port's relay has no filter: its row shows the relay's state instead.
+            draw.fill([o[0] + 7.0, o[1] + 19.0, 162.0, 18.0], 0xFFC6_C6C6);
         } else {
-            almacen::machine_frame(draw, o, 176.0, 167.0, "");
-            almacen::player_slots(draw, [o[0], o[1]]);
+            almacen::draw_panel_bg(draw, o[0], o[1], RELAY_W, RELAY_H);
+            almacen::player_slots(draw, [o[0], o[1] + RELAY_INV_Y - 84.0]);
         }
-        almacen::text_fit(draw, tr!("rsh.relay"), [o[0] + 7.0, o[1] + 6.0], 162.0, dark, false);
-        draw.text(tr!("rsh.inventory"), [o[0] + 8.0, o[1] + 72.0], dark, false);
+        crate::rscfg::title(draw, o, tr!("rsh.relay"));
+        crate::rscfg::inventory_label(draw, o, RELAY_INV_Y - 13.0);
         crate::rscfg::button(draw, o, relay_button_rect(0), crate::rscfg::IC_RS[rs.clamp(0, 2) as usize]);
         let through = pass & PASS_THROUGH != 0;
-        for i in 0..5 {
+        for (slot, &i) in RELAY_ORDER.iter().enumerate() {
             if i > 0 && through {
                 continue;
             }
             let yes = pass & RB_BITS[i] != 0;
-            almacen::draw_side_button(draw, o, relay_button_rect(i + 1), 108 + 2 * i as u8 + (!yes) as u8, yes);
+            almacen::draw_side_button(draw, o, relay_button_rect(slot + 1), 108 + 2 * i as u8 + (!yes) as u8, yes);
         }
         let state = if on { (tr!("rsh.active_joins_the_two_networks"), 0xFF2E_7D32) } else { (tr!("rsh.inactive_by_redstone_splits_the_network"), 0xFFB0_2020) };
-        almacen::text_fit(draw, state.0, [o[0] + 8.0, o[1] + 20.0], 160.0, state.1, false);
+        almacen::text_fit(draw, state.0, [o[0] + 8.0, o[1] + 19.0], 160.0, state.1, false);
         let line = if through {
             tr!("rsh.pass_all_the_network_passes_as_is").to_string()
         } else {
@@ -837,26 +868,27 @@ impl BlockEntityPart for RelayEntity {
             let on: Vec<&str> = (0..4).filter(|&i| pass & RB_BITS[i + 1] != 0).map(|i| names[i]).collect();
             if on.is_empty() { tr!("rsh.only_joins_the_network_nothing_else_pass").into() } else { tr!("rsh.passes", on.join(", ")) }
         };
-        almacen::text_fit(draw, &line, [o[0] + 8.0, o[1] + 34.0], 160.0, dark, false);
+        almacen::text_fit(draw, &line, [o[0] + 8.0, o[1] + 29.0], 160.0, dark, false);
     }
     fn screen_click(&self, _h: &dyn ClientHost, e: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        let at = e.at;
+        let at = [e.at[0] - RELAY_X, e.at[1]];
         let through = e.data.get(1).copied().unwrap_or(RELAY_DEFAULT_PASS) & PASS_THROUGH != 0;
         if almacen::inside_rect(relay_button_rect(0), at) {
             return Some(if e.right { RB_RS + 100 } else { RB_RS });
         }
-        for i in 0..5 {
-            if (i == 0 || !through) && almacen::inside_rect(relay_button_rect(i + 1), at) {
+        for (slot, &i) in RELAY_ORDER.iter().enumerate() {
+            if (i == 0 || !through) && almacen::inside_rect(relay_button_rect(slot + 1), at) {
                 return Some(RB_PASS[i]);
             }
         }
         None
     }
     fn screen_tooltip(&self, _h: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
-        let at = event.at;
+        let at = [event.at[0] - RELAY_X, event.at[1]];
         let d = event.data;
         let rs = d.first().copied().unwrap_or(RELAY_DEFAULT_RS);
         let pass = d.get(1).copied().unwrap_or(RELAY_DEFAULT_PASS);
+        let through = pass & PASS_THROUGH != 0;
         let lines: Vec<String> = if almacen::inside_rect(relay_button_rect(0), at) {
             crate::rscfg::redstone_tip(rs)
         } else {
@@ -867,7 +899,12 @@ impl BlockEntityPart for RelayEntity {
                 (tr!("rsh.pass_storage"), tr!("rsh.passes_storage_from_the_input_network_to")),
                 (tr!("rsh.pass_autocrafting"), tr!("rsh.passes_autocrafting_patterns_from_the_in")),
             ];
-            match (0..5).find(|&i| almacen::inside_rect(relay_button_rect(i + 1), at)) {
+            let hit = RELAY_ORDER
+                .iter()
+                .enumerate()
+                .find(|&(slot, &i)| (i == 0 || !through) && almacen::inside_rect(relay_button_rect(slot + 1), at))
+                .map(|(_, &i)| i);
+            match hit {
                 Some(i) => vec![format!("{}: {}", t[i].0, if pass & RB_BITS[i] != 0 { tr!("rsh.yes") } else { tr!("rsh.no") }), format!("§7{}", t[i].1)],
                 None => return,
             }

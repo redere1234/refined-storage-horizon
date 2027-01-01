@@ -122,8 +122,8 @@ jobs:
         if: matrix.mode == 'sdk'
         working-directory: ${{ steps.prep.outputs.dir }}
         run: |
-          cargo horizon-mod fits "$GITHUB_WORKSPACE/$OUT" | tee fits.txt
-          cargo horizon-mod fits "$GITHUB_WORKSPACE/$OUT" --build "${{ matrix.horizon_commit }}" || true
+          # Falla si el .hmod no dice qué usa o no cabe en la Nightly actual.
+          cargo horizon-mod fits "$GITHUB_WORKSPACE/$OUT"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -267,6 +267,26 @@ pub fn if_cfg(nbt: &Compound) -> Vec<Option<(String, u32)>> {
     v
 }
 
+/// 2.6.6: the largest amount an Interface slot keeps (RS 3.5's Resource amount screen caps it).
+pub const IF_MAX: u32 = 64;
+
+/// 2.6.6: sets the amount of export slot `k` (what RS 3.5's Resource amount screen set); a slot
+/// with nothing configured stays empty. Whether it changed.
+pub fn set_if_amount(nbt: &mut Compound, k: i32, n: i32) -> bool {
+    if k < 0 || k as usize >= IF_N {
+        return false;
+    }
+    let mut cfg = if_cfg(nbt);
+    let Some((id, old)) = cfg[k as usize].clone() else { return false };
+    let n = (n.max(1) as u32).min(IF_MAX);
+    if n == old {
+        return false;
+    }
+    cfg[k as usize] = Some((id, n));
+    if_cfg_write(nbt, &cfg);
+    true
+}
+
 fn if_cfg_write(nbt: &mut Compound, cfg: &[Option<(String, u32)>]) {
     let s: Vec<String> = cfg.iter().map(|c| c.as_ref().map(|(i, n)| format!("{i}*{n}")).unwrap_or_default()).collect();
     nbt.insert("if_cfg".into(), Tag::String(s.join("|").as_str().into()));
@@ -832,7 +852,7 @@ impl BlockEntityPart for Port {
                             Some((old, n)) if *old == id => n + stack.count(),
                             _ => stack.count(),
                         };
-                        Some((id, n.min(64)))
+                        Some((id, n.min(IF_MAX)))
                     }
                     None => None,
                 };
@@ -1462,6 +1482,15 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool, target: u8) 
     if kind == Some(K_INTERFACE) {
         for k in 0..IF_N {
             if inside([8.0 + 18.0 * k as f32, IF_CFG_Y, 16.0, 16.0], at) {
+                // 2.6.6: RS 3.5's Resource amount screen for a configured slot (a right click:
+                // the client can't tell whether the hand is empty).
+                if right
+                    && let Some((id, n)) = almacen::client_touch().get(k).and_then(|e| e.split_once('*')).map(|(i, n)| (i.to_string(), n.parse::<i32>().unwrap_or(1)))
+                    && !id.is_empty()
+                {
+                    crate::rsui::open_amount(MENU_INTERFACE, k, &id, n);
+                    return None;
+                }
                 return Some(B_IF_CFG + k as i32);
             }
         }
@@ -1505,6 +1534,14 @@ fn port_click(block: &str, data: &[i32], at: [f32; 2], right: bool, target: u8) 
 fn port_tooltip(block: &str, data: &[i32], at: [f32; 2]) -> Vec<String> {
     let kind = port_kind(block);
     if kind == Some(K_INTERFACE) {
+        // 2.6.6: a configured slot says how to open RS 3.5's Resource amount screen.
+        for k in 0..IF_N {
+            if inside([8.0 + 18.0 * k as f32, IF_CFG_Y, 16.0, 16.0], at)
+                && let Some((_, n)) = almacen::client_touch().get(k).and_then(|e| e.split_once('*')).map(|(i, n)| (i.to_string(), n.to_string()))
+            {
+                return vec![tr!("rsh.amount", n), format!("§8{}", tr!("rsh.right_click_configure_amount"))];
+            }
+        }
         return Vec::new();
     }
     if let Ok(mut m) = PORT_MOUSE.lock() {
