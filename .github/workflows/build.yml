@@ -95,6 +95,8 @@ jobs:
             sed -i 's#^sdk = ".*"#sdk = "${{ matrix.horizon_commit }}"#' "$dir/Cargo.toml"
           else
             dir=mod
+            # El .hmod principal: SDK publicado de este build, así lleva su tabla de usos.
+            sed -i 's#^sdk = ".*"#sdk = "${{ matrix.horizon_commit }}"#' "$dir/Cargo.toml"
           fi
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
@@ -111,6 +113,17 @@ jobs:
           cargo horizon-mod check "$GITHUB_WORKSPACE/$out"
           (cd "$GITHUB_WORKSPACE" && sha256sum "$out" | tee "$out.sha256")
           echo "OUT=$out" >> "$GITHUB_ENV"
+          if [ "${{ matrix.mode }}" = "sdk" ]; then
+            # Debe llevar la tabla de usos (uses.json) del cargo-horizon-mod actual.
+            unzip -l "$GITHUB_WORKSPACE/$out" | grep -q 'uses.json' || { echo "::error::$out no lleva uses.json"; exit 1; }
+          fi
+
+      - name: cargo horizon-mod fits
+        if: matrix.mode == 'sdk'
+        working-directory: ${{ steps.prep.outputs.dir }}
+        run: |
+          cargo horizon-mod fits "$GITHUB_WORKSPACE/$OUT" | tee fits.txt
+          cargo horizon-mod fits "$GITHUB_WORKSPACE/$OUT" --build "${{ matrix.horizon_commit }}" || true
 
       - uses: actions/upload-artifact@v4
         with:

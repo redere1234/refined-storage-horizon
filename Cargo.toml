@@ -1,6 +1,6 @@
 [package]
 name = "mod-refined_storage_horizon"
-version = "2.6.5"
+version = "2.6.6"
 edition = "2024"
 
 [dependencies]
@@ -11,6 +11,6 @@ horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
 
 # The SDK build this mod is made for: `cargo horizon-mod update` moves it.
 [package.metadata.horizon]
-sdk = "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"
+sdk = "b7fad5b4222906033b3a3621924169e9256b1eee"
 
 [workspace]

@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.5-3b82f6?style=for-the-badge" alt="version 2.6.5">
-  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--27-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-27">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.6-3b82f6?style=for-the-badge" alt="version 2.6.6">
+  <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--31-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-31">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
 </p>
@@ -48,7 +48,7 @@
 
 Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo para tu SDK): compílalo tú con los pasos de abajo y coloca el `.hmod` resultante en tu carpeta de mods.
 
-1. Usa **Horizon Nightly 2026-12-25** (build `0342a42`).
+1. Usa **Horizon Nightly 2026-12-31** (build `b7fad5b`).
 2. Compila (ver *Compilar*) y pon el `.hmod` en tu carpeta de mods de Horizon.
 3. Abre el juego.
 
@@ -58,9 +58,12 @@ Este zip trae el **código fuente** (sin `mod.wasm`, porque hay que compilarlo p
 cargo horizon-mod build --wasm
 ```
 
-SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
+SDK fijado en `b7fad5b4222906033b3a3621924169e9256b1eee`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.6**
+- **Compilado para la Nightly 2026-12-31 (`b7fad5b`)** con el `cargo-horizon-mod` actual: el `.hmod` principal lleva su tabla de usos de la API, así que `cargo horizon-mod fits` (y el Launcher) saben en qué builds funciona (#4). Los `.hmod` con sufijo `-nightly-2026-12-29` y `-nightly-2026-12-27` son para las anteriores.
 
 **2.6.5**
 - **Pantallas pequeñas de Refined Storage 3.5.0**, dibujadas encima de la del bloque como en RS:
@@ -255,7 +258,7 @@ SDK fijado en `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
 
 This zip contains the **source code** (no `mod.wasm`, it has to be built for your SDK): build it yourself with the steps below and drop the resulting `.hmod` into your mods folder.
 
-1. Run **Horizon Nightly 2026-12-25** (build `0342a42`).
+1. Run **Horizon Nightly 2026-12-31** (build `b7fad5b`).
 2. Build (see *Build*) and drop the `.hmod` in your Horizon mods folder.
 3. Launch the game.
 
@@ -265,9 +268,12 @@ This zip contains the **source code** (no `mod.wasm`, it has to be built for you
 cargo horizon-mod build --wasm
 ```
 
-SDK pinned to `0342a42bd8279d6d5ba4b06ef6f3271b797f5667`, API 0.2, Rust 1.99.1.
+SDK pinned to `b7fad5b4222906033b3a3621924169e9256b1eee`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.6**
+- **Built for Nightly 2026-12-31 (`b7fad5b`)** with the current `cargo-horizon-mod`: the main `.hmod` records the API it uses, so `cargo horizon-mod fits` (and the Launcher) know which builds it works on (#4). The `.hmod` files with the `-nightly-2026-12-29` and `-nightly-2026-12-27` suffixes are for the previous ones.
 
 **2.6.5**
 - **Refined Storage 3.5.0's small screens**, drawn over the block's screen as RS does:

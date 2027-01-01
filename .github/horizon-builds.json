@@ -1,12 +1,19 @@
 {
-  "_comment": "Builds de Horizon para los que se compila el mod. Para compilar solo uno, pon \"enabled\": false en el otro. El build en modo \"sdk\" debe ser el que fija Cargo.toml ([package.metadata.horizon] sdk).",
+  "_comment": "Builds de Horizon para los que se compila el mod. Para compilar solo uno, pon \"enabled\": false en el otro. El build en modo \"sdk\" es el principal: usa el SDK publicado que fija Cargo.toml ([package.metadata.horizon] sdk), con el cargo-horizon-mod de ese mismo commit, así el .hmod lleva su tabla de usos (uses.json) y `cargo horizon-mod fits` funciona. Los builds en modo \"checkout\" compilan dentro del código del juego y no llevan tabla de usos (solo valen para su build).",
   "builds": [
+    {
+      "name": "nightly-2026-12-31",
+      "enabled": true,
+      "horizon_commit": "b7fad5b4222906033b3a3621924169e9256b1eee",
+      "mode": "sdk",
+      "asset_suffix": ""
+    },
     {
       "name": "nightly-2026-12-29",
       "enabled": true,
       "horizon_commit": "fbf1ec3bd1fa6b7749fb4e9c66f58f94a2e6c5b6",
       "mode": "checkout",
-      "asset_suffix": ""
+      "asset_suffix": "-nightly-2026-12-29"
     },
     {
       "name": "nightly-2026-12-27",
@@ -17,9 +24,9 @@
     },
     {
       "name": "nightly-2026-12-25",
-      "enabled": true,
+      "enabled": false,
       "horizon_commit": "0342a42bd8279d6d5ba4b06ef6f3271b797f5667",
-      "mode": "sdk",
+      "mode": "checkout",
       "asset_suffix": "-nightly-2026-12-25"
     },
     {
