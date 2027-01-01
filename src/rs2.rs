@@ -71,10 +71,6 @@ use crate::{fluidos, red, rsnet};
 const W: f32 = 176.0;
 const DARK: u32 = 0xFF40_4040;
 
-fn simple_screen(slots: Vec<Option<[f32; 2]>>, inv_y: f32) -> Screen {
-    Screen { width: W, height: inv_y + 83.0, slots: crate::slots_of(slots), inventory_y: inv_y, inventory_x: 8.0, own_labels: true, own_background: true, recipe_book: None, recipe_book_toggle: None, ..Default::default() }
-}
-
 fn frame(draw: &mut dyn DrawContext, o: [f32; 2], inv_y: f32, title: &str) {
     machine_frame(draw, o, W, inv_y + 83.0, "");
     text_fit(draw, title, [o[0] + 7.0, o[1] + 6.0], W - 14.0, DARK, false);
@@ -264,8 +260,9 @@ const TXS_RS_BTN: [f32; 4] = [-20.0, 6.0, 18.0, 18.0];
 const TXS_NETWORK_TEX: &str = "refined_storage_horizon:gui/rs/network_transmitter";
 const TXS_WIRELESS_TEX: &str = "refined_storage_horizon:gui/rs/wireless_transmitter";
 const TXS_ICON: &str = "refined_storage_horizon:gui/rs/transmitting";
-/// RS 3.5's warning sprite (10 × 10).
-const TXS_WARNING: &str = "refined_storage_horizon:gui/rs/warning";
+/// RS 3.5's warning sign (10 × 10). 2.6.7: drawn from the game's own sprite (RS 3.5 ships a copy
+/// of it), so the mod carries no Mojang art.
+const TXS_WARNING: &str = "minecraft:icon/unseen_notification";
 /// The Wireless Transmitter's upgrade panel at the right (RS 3.5's), its first slot's item.
 const TXS_UP_X: f32 = 187.0;
 const TXS_UP_Y: f32 = 6.0;
@@ -562,8 +559,9 @@ impl ItemPart for NetworkCard {
 pub const SECURITY_MENU: &str = "refined_storage_horizon:gestor_seguridad";
 /// 2.6.5: RS 3.5's Security Manager: 18 Security Card slots and one Fallback Security Card
 /// slot (the port had 9 before; their cards stay in the first 9 slots).
+/// 2.6.7: `menu/gestor_seguridad.json` must declare the same 19 slots (and 4 + 19 data slots),
+/// or Horizon drops the menu and the block only says «… is not available yet».
 pub const SECURITY_SLOTS: usize = 19;
-pub const SECURITY_CARD_SLOTS: usize = 18;
 pub const FALLBACK_SLOT: usize = 18;
 const OWNER_KEY: &str = "ayudantes_dueno";
 const OWNER_NAME: &str = "ayudantes_dueno_nombre";

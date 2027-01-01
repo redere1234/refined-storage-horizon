@@ -529,31 +529,7 @@ pub fn filter_mode_packed(nbt: &Compound) -> i32 {
     (read_int(nbt, "filtro_gen_modo") != 0) as i32 | ((read_int(nbt, almacen::FILTER_EXACT_KEY) != 0) as i32) << 1
 }
 
-/// 2.3.1: a small mark on the filter mode button while the filter is exact.
-pub fn exact_mark(draw: &mut dyn DrawContext, o: [f32; 2], r: [f32; 4], packed: i32) {
-    if packed & 2 != 0 {
-        draw.text("=", [o[0] + r[0] + r[2] - 6.0, o[1] + r[1] + r[3] - 8.0], 0xFFFF_FF55, true);
-    }
-}
-
-/// 2.5.0: RS 2's storage priority tooltip: insert and extract apart, CTRL / ALT to change one.
-pub fn storage_prio_tip(ins: i32, ext: i32) -> Vec<String> {
-    let mut v = vec![tr!("rsh.insert_extract_priority").into()];
-    if ins == ext {
-        v.push(format!("§7{}", tr!("rsh.prio_insert_extract", ins)));
-    } else {
-        v.push(format!("§7{}", tr!("rsh.prio_insert", ins)));
-        v.push(format!("§7{}", tr!("rsh.prio_extract", ext)));
-    }
-    v.push(tr!("rsh.the_network_inserts_into_and_extracts_fr").into());
-    v.push(tr!("rsh.the_highest_priority_first").into());
-    v.push(format!("§8{}", tr!("rsh.prio_click_both")));
-    v.push(format!("§8{}", tr!("rsh.prio_ctrl_insert")));
-    v.push(format!("§8{}", tr!("rsh.prio_alt_extract")));
-    v
-}
-
-#[allow(dead_code)] // single-priority tooltip, superseded by storage_prio_tip
+#[allow(dead_code)] // single-priority tooltip, superseded by RS 3.5's Priority screen
 pub fn prio_tip(p: i32) -> Vec<String> {
     vec![
         tr!("rsh.priority", p),

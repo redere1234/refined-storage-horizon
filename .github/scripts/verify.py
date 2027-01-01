@@ -41,6 +41,22 @@ if "en_us" in langs:
         if missing:
             print(f"aviso: {name} no traduce {len(missing)} claves de en_us (p. ej. {sorted(missing)[:3]})")
 
+# 2.6.7: a block container whose slot count differs from its menu type's loses its menu in
+# Horizon (the block then says «… is not available yet»). Checks rs2.rs's `container(N, MENU)`.
+src = "\n".join(p.read_text(encoding="utf-8") for p in (root / "src").glob("*.rs"))
+consts = {n: v for n, v in re.findall(r'const (\w+): &str = "refined_storage_horizon:(\w+)";', src)}
+sizes = {n: int(v) for n, v in re.findall(r'const (\w+): usize = (\d+);', src)}
+rs2 = (root / "src" / "rs2.rs").read_text(encoding="utf-8")
+for n, menu in re.findall(r'container\((\w+), (\w+_MENU)\)', rs2):
+    slots = int(n) if n.isdigit() else sizes.get(n)
+    name = consts.get(menu)
+    path = root / "data" / "refined_storage_horizon" / "horizon" / "menu" / f"{name}.json"
+    if slots is None or name is None or not path.exists():
+        continue
+    declared = json.loads(path.read_text(encoding="utf-8")).get("slots")
+    if declared != slots:
+        errors.append(f"menu/{name}.json declara {declared} ranuras pero el código usa {slots}")
+
 tag = sys.argv[1] if len(sys.argv) > 1 else ""
 if tag.startswith("v") and tag[1:] != version:
     errors.append(f"El tag {tag} no coincide con la versión {version}")

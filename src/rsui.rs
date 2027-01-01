@@ -156,7 +156,10 @@ const CARD_ROWS: usize = 6;
 
 const IC_CANCEL: &str = "refined_storage_horizon:gui/rs/cancel";
 const IC_RESET: &str = "refined_storage_horizon:gui/rs/reset";
-const IC_SET: &str = "refined_storage_horizon:gui/rs/set";
+/// RS 3.5's «set» icon is the game's checkmark (9 × 8) in a 12 × 12 box. 2.6.7: drawn from the
+/// game's own sprite, so the mod carries no Mojang art.
+const IC_SET: &str = "minecraft:icon/checkmark";
+const IC_SET_SIZE: [f32; 2] = [9.0, 8.0];
 const IC_ERROR: &str = "refined_storage_horizon:gui/rs/error";
 
 #[derive(Clone)]
@@ -270,7 +273,12 @@ fn prio_title(target: i32) -> &'static str {
 fn action_button(draw: &mut dyn DrawContext, r: [f32; 4], label: &str, icon: Option<&str>, active: bool, hover: bool) {
     let _ = draw.widget_button(r, &Text::literal(""), active, hover && active);
     let left = if let Some(ic) = icon {
-        draw.sprite(ic, [0.0, 0.0, 12.0, 12.0], [r[0] + 4.0, r[1] + 4.0, 12.0, 12.0], None);
+        if ic == IC_SET {
+            let [w, h] = IC_SET_SIZE;
+            draw.sprite(ic, [0.0, 0.0, w, h], [r[0] + 6.0, r[1] + 6.0, w, h], None);
+        } else {
+            draw.sprite(ic, [0.0, 0.0, 12.0, 12.0], [r[0] + 4.0, r[1] + 4.0, 12.0, 12.0], None);
+        }
         r[0] + 2.0 + 16.0
     } else {
         r[0] + 2.0

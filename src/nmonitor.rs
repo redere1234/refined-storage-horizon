@@ -626,7 +626,8 @@ impl BlockEntityPart for NetworkMonitor {
 const MAIN_TEX: &str = "refined_storage_horizon:gui/rs/network_monitor";
 const DEV_TEX: &str = "refined_storage_horizon:gui/rs/nm_devices";
 const ICONS: &str = "refined_storage_horizon:gui/rs/nm_botones";
-const SEARCH_ICON: &str = "refined_storage_horizon:gui/rs/search";
+/// 2.6.7: the game's own search sprite (12 × 12); RS 3.5 ships a recoloured copy of it.
+const SEARCH_ICON: &str = "minecraft:icon/search";
 const DARK: u32 = 0xFF40_4040;
 const LIGHT: u32 = 0xFFFF_FFFF;
 const GRAY: u32 = 0xFF70_7070;

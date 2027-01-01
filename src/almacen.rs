@@ -2351,14 +2351,12 @@ pub struct DriveMenu;
 /// 1.15.4: live drives (heard from in the last seconds), for the Controller.
 pub(crate) static DRIVES: Mutex<Option<HashMap<Key, i64>>> = Mutex::new(None);
 
-/// Drive menu data slots (`menu/drive_almacen.json`): each value stays under 2^15, so the
+/// Drive menu data slots (`menu/drive_almacen.json`; 0 is the disc count, 5 the types): each value stays under 2^15, so the
 /// item counts travel split in two.
-pub const DD_DISKS: usize = 0;
 pub const DD_USED_HI: usize = 1;
 pub const DD_USED_LO: usize = 2;
 pub const DD_CAP_HI: usize = 3;
 pub const DD_CAP_LO: usize = 4;
-pub const DD_TYPES: usize = 5;
 /// 1.43.0: RS 2's storage settings (redstone, access, void, priority, filter mode, off).
 pub const DD_RS: usize = 6;
 
@@ -4195,10 +4193,8 @@ pub const RS_PATTERN_TEX: &str = "refined_storage_horizon:gui/rs/pattern_grid";
 /// 1.25.0: Refined Storage 2's sprites.
 pub const RS_ROW: &str = "refined_storage_horizon:gui/rs/grid_row";
 pub const RS_PATTERN_CRAFTING: &str = "refined_storage_horizon:gui/rs/pattern_crafting";
-pub const RS_SIDE_TEX: &str = "refined_storage_horizon:gui/rs/importer";
 pub const RS_SIDE_BUTTON: &str = "refined_storage_horizon:gui/rs/side_button";
 pub const RS_SIDE_BUTTON_ON: &str = "refined_storage_horizon:gui/rs/side_button_on";
-pub const RS_PROGRESS: &str = "refined_storage_horizon:gui/rs/progress_bar";
 
 /// The side buttons, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

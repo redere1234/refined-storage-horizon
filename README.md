@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.6-3b82f6?style=for-the-badge" alt="version 2.6.6">
+  <img src="https://img.shields.io/badge/versi%C3%B3n-2.6.7-3b82f6?style=for-the-badge" alt="version 2.6.7">
   <img src="https://img.shields.io/badge/Horizon-Nightly%202026--12--31-8b5cf6?style=for-the-badge" alt="Horizon Nightly 2026-12-31">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-22c55e?style=for-the-badge" alt="Minecraft 26.4.1">
   <img src="https://img.shields.io/badge/licencia-MIT-f59e0b?style=for-the-badge" alt="MIT">
@@ -61,6 +61,11 @@ cargo horizon-mod build --wasm
 SDK fijado en `b7fad5b4222906033b3a3621924169e9256b1eee`, API 0.2, Rust 1.99.1.
 
 ### 📜 Cambios
+
+**2.6.7**
+- **Arreglado: el Gestor de seguridad no abría su pantalla** («… is not available yet» en la barra de acción). Desde la 2.6.5 tiene 18 ranuras de tarjeta + 1 de tarjeta de respaldo (19), pero `menu/gestor_seguridad.json` seguía declarando 9 ranuras y 6 datos; Horizon descarta el menú de un contenedor cuyo tamaño no coincide con el de su tipo de menú. Ahora declara 19 ranuras y 23 datos (estado, tarjetas, respaldo, modo redstone y una por ranura). Revisados los demás bloques con menú: todos coinciden. `verify.py` comprueba ahora que las ranuras de cada menú coinciden con el código.
+- **Sin arte de Mojang**: se quitan `warning.png`, `search.png`, `set.png` y `slot.png` (copias de los sprites del juego que trae RS 3.5.0); el aviso del Transmisor de red, la lupa del Monitor de red y la marca de «Aplicar» se dibujan con los sprites del propio juego `minecraft:icon/unseen_notification`, `minecraft:icon/search` y `minecraft:icon/checkmark` (`slot.png` no se usaba).
+- Sin avisos de compilación (constantes y funciones sin usar) y GitHub Actions en sus versiones para Node 24 (`checkout@v7`, `setup-python@v7`, `cache@v6`, `upload-artifact@v7`, `download-artifact@v8`).
 
 **2.6.6**
 - **Más pantallas como Refined Storage 3.5.0**:
@@ -278,6 +283,11 @@ cargo horizon-mod build --wasm
 SDK pinned to `b7fad5b4222906033b3a3621924169e9256b1eee`, API 0.2, Rust 1.99.1.
 
 ### 📜 Changelog
+
+**2.6.7**
+- **Fixed: the Security Manager did not open its screen** («… is not available yet» on the action bar). Since 2.6.5 it has 18 card slots + 1 Fallback Security Card slot (19), but `menu/gestor_seguridad.json` still declared 9 slots and 6 data slots; Horizon drops the menu of a container whose size differs from its menu type's. It now declares 19 slots and 23 data slots (status, cards, fallback, redstone mode and one per slot). The other blocks with a menu were checked: they all match. `verify.py` now checks that each menu's slots match the code.
+- **No Mojang art**: removed `warning.png`, `search.png`, `set.png` and `slot.png` (copies of the game's sprites that RS 3.5.0 ships); the Network Transmitter's warning, the Network Monitor's magnifier and the «Set» checkmark are drawn from the game's own sprites `minecraft:icon/unseen_notification`, `minecraft:icon/search` and `minecraft:icon/checkmark` (`slot.png` was unused).
+- No build warnings (unused constants and functions) and GitHub Actions on their Node 24 versions (`checkout@v7`, `setup-python@v7`, `cache@v6`, `upload-artifact@v7`, `download-artifact@v8`).
 
 **2.6.6**
 - **More screens as in Refined Storage 3.5.0**:

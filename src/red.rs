@@ -356,9 +356,7 @@ pub fn port_energy() -> ModEnergyBuffer {
     ModEnergyBuffer { capacity: CAPACITY, max_insert: CAPACITY, max_extract: 0, insert_faces: [true; 6], extract_faces: [false; 6], ..Default::default() }
 }
 
-// Data slots (menu/puerto_almacen.json, 12).
-pub const P_ENERGY: usize = 0;
-pub const P_ENERGY_MAX: usize = 1;
+// Data slots (menu/puerto_almacen.json; 0 and 1 are the energy, 9 the items moved).
 #[allow(dead_code)]
 pub const P_KIND: usize = 2;
 /// 1.16.0: 1 network working, 0 no network, 2 no controller, 3 controller without power,
@@ -370,7 +368,6 @@ pub const P_DZ: usize = 6;
 pub const P_SPEED: usize = 7;
 /// bit 0 blacklist, 1 power, 2 something to work on, 3 detector signal on.
 pub const P_FLAGS: usize = 8;
-pub const P_MOVED: usize = 9;
 pub const P_COUNT: usize = 11;
 /// 1.43.0: RS 2's settings, for the side buttons.
 pub const P_RS: usize = 12;
